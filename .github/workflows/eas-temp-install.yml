@@ -1,0 +1,36 @@
+name: EAS Temp Install Debug
+
+on:
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install dependencies and capture log
+        run: |
+          set -e
+          echo "Running: pnpm install"
+          pnpm install 2>&1 | tee pnpm-install.log || true
+          echo "---- last 200 lines of pnpm-install.log ----"
+          tail -n 200 pnpm-install.log || true
+
+      - name: Upload pnpm install log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnpm-install-log
+          path: pnpm-install.log

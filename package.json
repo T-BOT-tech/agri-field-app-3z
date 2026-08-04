@@ -1,0 +1,31 @@
+{
+  "name": "agri-field-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --parallel dev",
+    "build": "pnpm --filter=!worker build",
+    "typecheck": "pnpm --parallel typecheck",
+    "deploy:worker": "pnpm --filter=worker deploy",
+    "deploy:all": "pnpm run deploy:worker && pnpm run build && pnpm --filter=web deploy",
+    "test": "pnpm --parallel test"
+  },
+  "devDependencies": {
+    "pnpm": "^10.0.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "brace-expansion": "5.0.9",
+      "js-yaml": "4.3.1",
+      "uuid@7.0.3": "11.1.1",
+      "postcss": "8.5.25",
+      "sharp": "0.35.3"
+    },
+    "onlyBuiltDependencies": [
+      "@swc/core",
+      "esbuild",
+      "expo-modules-autolinking",
+      "sharp"
+    ]
+  }
+}

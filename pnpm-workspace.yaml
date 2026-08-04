@@ -1,0 +1,6 @@
+packages:
+  - mobile
+  - worker
+  - shared
+  - scripts
+  - web  # future
