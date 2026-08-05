@@ -1,4 +1,4 @@
-import { Users, MapPinned, ClipboardList, RefreshCw, ShieldCheck, AlertTriangle, Sprout, Scale } from "lucide-react";
+import { Users, MapPinned, ClipboardList, RefreshCw, ShieldCheck, TriangleAlert as AlertTriangle, Sprout, Scale } from "lucide-react";
 import { StatCard } from "@/components/stat-card";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";

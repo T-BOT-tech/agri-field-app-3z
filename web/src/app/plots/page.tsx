@@ -1,4 +1,4 @@
-import { MapPin, Layers, AlertTriangle, ShieldCheck } from "lucide-react";
+import { MapPin, Layers, TriangleAlert as AlertTriangle, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fetchPlots } from "@/lib/api";

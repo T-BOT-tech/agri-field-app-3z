@@ -2,14 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Users,
-  Map as MapIcon,
-  ClipboardList,
-  FileBarChart,
-  Sprout,
-} from "lucide-react";
+import { LayoutDashboard, Users, Map as MapIcon, ClipboardList, ChartBar as FileBarChart, Sprout } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [

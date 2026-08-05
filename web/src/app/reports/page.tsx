@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileBarChart, Download, ShieldCheck, AlertTriangle, FileX, Clock } from "lucide-react";
+import { ChartBar as FileBarChart, Download, ShieldCheck, TriangleAlert as AlertTriangle, FileX, Clock } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
