@@ -5,6 +5,7 @@ import { ChartBar as FileBarChart, Download, ShieldCheck, TriangleAlert as Alert
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EudrReportButton } from "@/components/eudr-report-button";
 import {
   Select,
   SelectContent,
@@ -122,6 +123,59 @@ export default function ReportsPage() {
     }
   };
 
+  const generateEudrPdf = () => {
+    const rows = eudrRows
+      .map(
+        (r) => `
+          <tr>
+            <td>${r.plot_name}</td>
+            <td>${r.farmer}</td>
+            <td>${r.area_hectares} ha</td>
+            <td>${r.geometry_type}</td>
+            <td>${r.primary_crop || "—"}</td>
+            <td class="risk risk-${r.eudr_risk}">${r.eudr_risk}</td>
+          </tr>`
+      )
+      .join("");
+
+    const html = `<!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>EUDR Compliance Report</title>
+          <style>
+            * { font-family: -apple-system, Segoe UI, Roboto, sans-serif; color: #14261c; }
+            body { margin: 32px; }
+            h1 { font-size: 20px; margin: 0 0 4px; }
+            p.sub { color: #5a6b60; margin: 0 0 24px; font-size: 12px; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #d8e0da; }
+            th { text-transform: uppercase; font-size: 10px; letter-spacing: .04em; color: #5a6b60; }
+            .risk { font-weight: 700; }
+            .risk-PASS { color: #2e7d32; }
+            .risk-WARNING { color: #b26a00; }
+            .risk-FAIL, .risk-UNKNOWN { color: #c62828; }
+          </style>
+        </head>
+        <body>
+          <h1>EUDR Compliance Report</h1>
+          <p class="sub">Generated ${new Date().toLocaleString()} · Threshold: 4 ha requires full polygon</p>
+          <table>
+            <thead>
+              <tr><th>Plot</th><th>Farmer</th><th>Area</th><th>Geometry</th><th>Crop</th><th>EUDR Risk</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <script>window.onload = () => { window.print(); }</script>
+        </body>
+      </html>`;
+
+    const win = window.open("", "_blank");
+    if (!win) return;
+    win.document.write(html);
+    win.document.close();
+  };
+
   const eudrStats = {
     pass: plots.filter((p) => p.eudr_deforestation_risk === "PASS").length,
     warning: plots.filter((p) => p.eudr_deforestation_risk === "WARNING").length,
@@ -152,10 +206,13 @@ export default function ReportsPage() {
               <SelectItem value="summary">Summary</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={handleDownload}>
+          <Button variant="outline" onClick={handleDownload}>
             <Download className="h-4 w-4" />
             Download CSV
           </Button>
+          {reportType === "eudr" && (
+            <EudrReportButton onGenerate={generateEudrPdf} label="Download PDF" />
+          )}
         </div>
       </div>
 

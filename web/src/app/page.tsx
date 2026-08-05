@@ -1,5 +1,5 @@
-import { Users, MapPinned, ClipboardList, RefreshCw, ShieldCheck, TriangleAlert as AlertTriangle, Sprout, Scale } from "lucide-react";
-import { StatCard } from "@/components/stat-card";
+import { ShieldCheck, TriangleAlert as AlertTriangle, Sprout, Scale } from "lucide-react";
+import { StatsCards } from "@/components/stats-cards";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fetchDashboardStats, fetchSurveys, fetchPlots } from "@/lib/api";
@@ -29,33 +29,17 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stat cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total Farmers"
-          value={stats.totalFarmers}
-          icon={Users}
-          hint="Registered in the system"
-        />
-        <StatCard
-          label="Total Plots"
-          value={stats.totalPlots}
-          icon={MapPinned}
-          hint={`${stats.totalAreaHa} ha mapped`}
-        />
-        <StatCard
-          label="Surveys Collected"
-          value={stats.totalSurveys}
-          icon={ClipboardList}
-          hint={`${formatNumber(stats.totalEstimatedYield)} kg est. yield`}
-        />
-        <StatCard
-          label="Pending Sync"
-          value={stats.pendingSync}
-          icon={RefreshCw}
-          tone={stats.pendingSync > 0 ? "warning" : "success"}
-          hint={stats.pendingSync > 0 ? "Awaiting upload" : "All synced"}
-        />
-      </div>
+      <StatsCards
+        totalFarmers={stats.totalFarmers}
+        totalPlots={stats.totalPlots}
+        totalSurveys={stats.totalSurveys}
+        pendingSync={stats.pendingSync}
+        hints={{
+          farmers: "Registered in the system",
+          plots: `${stats.totalAreaHa} ha mapped`,
+          surveys: `${formatNumber(stats.totalEstimatedYield)} kg est. yield`,
+        }}
+      />
 
       {/* Two-column: EUDR + recent surveys */}
       <div className="grid gap-6 lg:grid-cols-3">
