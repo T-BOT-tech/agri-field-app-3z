@@ -3,7 +3,7 @@ packages:
   - worker
   - shared
   - scripts
-  - web # future
+  - web
 allowBuilds:
   esbuild: set this to true or false
   protobufjs: set this to true or false
