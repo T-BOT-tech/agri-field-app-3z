@@ -13,9 +13,20 @@ import {
   tableForEntity,
 } from '@agri-field/shared';
 
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Entity-Type",
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Handle preflight OPTIONS request — MUST be first
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders });
+    }
 
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') {
       return handleSyncIngest(request, env);
@@ -30,7 +41,7 @@ export default {
       return handleModelDownload(url, env);
     }
 
-    return new Response('Not found', { status: 404 });
+    return new Response('Not found', { status: 404, headers: corsHeaders });
   },
 };
 
@@ -117,9 +128,9 @@ export async function handleTemplates(env) {
 async function handleModelDownload(url, env) {
   const key = url.pathname.replace(/^\/models\//, '');
   const object = await env.MODELS.get(key);
-  if (!object) return new Response('Not found', { status: 404 });
+  if (!object) return new Response('Not found', { status: 404, headers: corsHeaders });
   return new Response(object.body, {
-    headers: { 'Content-Type': 'application/octet-stream' },
+    headers: { 'Content-Type': 'application/octet-stream', ...corsHeaders },
   });
 }
 
@@ -139,6 +150,6 @@ async function upsert(db, table, idField, payload) {
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...corsHeaders },
   });
 }
