@@ -9,12 +9,17 @@ const ENTITY_TABLES = {
   SURVEY: { table: 'surveys', id: 'survey_id' },
 };
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
+const SHA256_RE = /^[a-f0-9]{64}$/i;
 
 export async function handleEvidenceConflictApi(request, env, context, url) {
   if (url.pathname.startsWith('/api/v1/evidence')) return handleEvidence(request, env, context, url);
   if (url.pathname.startsWith('/api/v1/conflicts')) return handleConflicts(request, env, context, url);
   if (url.pathname.startsWith('/api/v1/audit')) return handleAudit(request, env, context, url);
   return null;
+}
+
+function evidenceBucket(env) {
+  return env.EVIDENCE || null;
 }
 
 async function handleEvidence(request, env, context, url) {
@@ -57,13 +62,15 @@ async function handleEvidence(request, env, context, url) {
     const entityType = String(body.entity_type).toUpperCase();
     if (!ENTITY_TABLES[entityType]) return json({ error: 'invalid_entity_type' }, 400);
     if (!EVIDENCE_TYPES.has(String(body.evidence_type).toUpperCase())) return json({ error: 'invalid_evidence_type' }, 400);
+    const contentHash = String(body.content_hash).toLowerCase();
+    if (!SHA256_RE.test(contentHash)) return json({ error: 'invalid_content_hash' }, 400);
     if (!(await entityBelongsToProject(env, context, projectId, entityType, String(body.entity_id)))) return json({ error: 'entity_not_found' }, 404);
     const evidenceId = String(body.evidence_id || crypto.randomUUID());
     const storageKey = normalizeEvidenceKey(body.storage_key, context.organizationId, projectId, evidenceId);
     if (!storageKey) return json({ error: 'invalid_storage_key' }, 400);
     const deviceId = request.headers.get('X-Device-ID') || null;
     const now = new Date().toISOString();
-    const values = [evidenceId, context.organizationId, projectId, entityType, String(body.entity_id), String(body.evidence_type).toUpperCase(), storageKey, String(body.content_hash), body.captured_at || null, context.userId, deviceId, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
+    const values = [evidenceId, context.organizationId, projectId, entityType, String(body.entity_id), String(body.evidence_type).toUpperCase(), storageKey, contentHash, body.captured_at || null, context.userId, deviceId, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
     try {
       await env.DB.prepare(`INSERT INTO evidence (evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, captured_at, captured_by, device_id, latitude, longitude, accuracy_meters, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values).run();
     } catch (err) {
@@ -111,26 +118,51 @@ async function getEvidence(env, context, projectId, evidenceId) {
 async function uploadEvidence(request, env, context, projectId, evidenceId) {
   const evidence = await getEvidence(env, context, projectId, evidenceId);
   if (!evidence) return json({ error: 'not_found' }, 404);
-  if (!env.MODELS || typeof env.MODELS.put !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
+  const bucket = evidenceBucket(env);
+  if (!bucket || typeof bucket.put !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
+  if (evidence.status !== 'PENDING') return json({ error: 'evidence_status_locked', status: evidence.status }, 409);
   const lengthHeader = request.headers.get('Content-Length');
   if (!lengthHeader) return json({ error: 'content_length_required' }, 411);
   const length = Number(lengthHeader);
-  if (!Number.isInteger(length) || length < 1) return json({ error: 'invalid_content_length' }, 400);
+  if (!Number.isSafeInteger(length) || length < 1) return json({ error: 'invalid_content_length' }, 400);
   if (length > MAX_EVIDENCE_BYTES) return json({ error: 'file_too_large', max_bytes: MAX_EVIDENCE_BYTES }, 413);
   if (!request.body) return json({ error: 'empty_body' }, 400);
   const contentType = request.headers.get('Content-Type') || 'application/octet-stream';
   if (contentType.length > 200) return json({ error: 'invalid_content_type' }, 400);
-  const object = await env.MODELS.put(evidence.storage_key, request.body, { httpMetadata: { contentType } });
-  await audit(env, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, device_id: request.headers.get('X-Device-ID') || null });
-  return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null }, 201);
+
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength !== length) return json({ error: 'content_length_mismatch', declared: length, received: bytes.byteLength }, 400);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actualHash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  if (actualHash !== String(evidence.content_hash).toLowerCase()) return json({ error: 'content_hash_mismatch' }, 422);
+
+  const object = await bucket.put(evidence.storage_key, bytes, {
+    httpMetadata: { contentType, contentLength: length },
+    customMetadata: {
+      evidenceId: evidence.evidence_id,
+      organizationId: evidence.organization_id,
+      projectId: evidence.project_id,
+      contentHash: actualHash,
+    },
+  });
+  const now = new Date().toISOString();
+  await env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId).run();
+  await audit(env, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null });
+  return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null, content_hash: actualHash }, 201);
 }
 
 async function downloadEvidence(env, context, projectId, evidenceId) {
   const evidence = await getEvidence(env, context, projectId, evidenceId);
   if (!evidence) return json({ error: 'not_found' }, 404);
-  if (!env.MODELS || typeof env.MODELS.get !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
-  const object = await env.MODELS.get(evidence.storage_key);
+  const bucket = evidenceBucket(env);
+  if (!bucket || typeof bucket.get !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
+  const object = await bucket.get(evidence.storage_key);
   if (!object) return json({ error: 'object_not_found' }, 404);
+  const metadata = object.customMetadata || {};
+  if (metadata.evidenceId !== evidence.evidence_id || metadata.organizationId !== evidence.organization_id || metadata.projectId !== evidence.project_id || String(metadata.contentHash || '').toLowerCase() !== String(evidence.content_hash).toLowerCase()) {
+    return json({ error: 'object_metadata_mismatch' }, 409);
+  }
+  if (evidence.storage_etag && object.httpEtag && evidence.storage_etag !== object.httpEtag) return json({ error: 'object_etag_mismatch' }, 409);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set('ETag', object.httpEtag);
