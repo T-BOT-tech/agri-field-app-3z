@@ -69,8 +69,10 @@ export const syncQueueTable = createTable('sync_queue', {
   entity_type: schema.text().oneOf(['FARMER', 'PLOT', 'SURVEY', 'MEDIA', 'SCHEMA']).notNull(),
   entity_id: schema.text().notNull(),
   action: schema.text().oneOf(['CREATE', 'UPDATE', 'DELETE']).notNull(),
-  priority: schema.number().oneOf([1, 2, 3]).default(2), // 1=farmer/plot, 2=survey, 3=media
+  priority: schema.number().oneOf([1, 2, 3]).default(2),
   payload_json: schema.text().notNull(),
+  // Stable across retries. Legacy rows may leave this empty; sync-manager derives it from queue_id.
+  idempotency_key: schema.text(),
   status: schema.text().oneOf(['PENDING', 'PROCESSING', 'FAILED', 'SYNCED']).default('PENDING'),
   retry_count: schema.number().default(0),
   last_error: schema.text(),
