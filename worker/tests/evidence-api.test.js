@@ -11,6 +11,7 @@ function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
             return {
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
                 if (sql.includes('FROM farmers')) return farmerExists ? { farmer_id: args[0] } : null;
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 return null;
@@ -81,7 +82,7 @@ describe('evidence metadata', () => {
 describe('evidence upload', () => {
   it('requires an explicit content length before writing to R2', async () => {
     const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
-    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload');
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
     const env = mockEnv({ evidence });
     const response = await handleEvidenceConflictApi(
       new Request(url, { method: 'PUT', body: 'image-bytes', headers: { 'Content-Type': 'image/jpeg' } }),
@@ -96,7 +97,7 @@ describe('evidence upload', () => {
 
   it('rejects uploads larger than the evidence limit without touching storage', async () => {
     const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
-    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload');
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
     let putCalled = false;
     const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
     const response = await handleEvidenceConflictApi(
