@@ -1,14 +1,8 @@
 // worker/index.js — Cloudflare Worker backend
 // Bindings: DB, MODELS, JWT_SECRET. Optional: JWT_ISSUER, JWT_AUDIENCE.
 
-import {
-  EUDR_POLYGON_THRESHOLD_HA,
-  idFieldForEntity,
-  sha256Hex,
-  surveyMerklePayload,
-  tableForEntity,
-} from '@agri-field/shared';
-import { authenticateRequest, requireProjectAccess, authError } from './auth.js';
+import { EUDR_POLYGON_THRESHOLD_HA, idFieldForEntity, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
+import { authenticateRequest, requireProjectAccess } from './auth.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,18 +19,10 @@ export default {
     if (!auth.ok) return withCors(auth.response);
     const context = auth.context;
 
-    if (url.pathname === '/api/sync/ingest' && request.method === 'POST') {
-      return handleSyncIngest(request, env, context);
-    }
-    if (url.pathname === '/api/schemas/latest' && request.method === 'GET') {
-      return handleSchemasLatest(url, env, context);
-    }
-    if (url.pathname === '/api/v1/templates' && request.method === 'GET') {
-      return handleTemplates(env, context);
-    }
-    if (url.pathname.startsWith('/models/') && url.pathname.endsWith('.onnx')) {
-      return handleModelDownload(url, env);
-    }
+    if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
+    if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
+    if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
+    if (url.pathname.startsWith('/models/') && url.pathname.endsWith('.onnx')) return handleModelDownload(url, env);
     return new Response('Not found', { status: 404, headers: corsHeaders });
   },
 };
@@ -45,7 +31,7 @@ async function handleSyncIngest(request, env, context) {
   const entityType = request.headers.get('X-Entity-Type');
   const table = tableForEntity(entityType);
   const idField = idFieldForEntity(entityType);
-  if (!table || !idField) return json({ status: 'REJECTED', reason: 'unknown_entity_type' }, 400);
+  if (!table || !idField || !['FARMER', 'PLOT', 'SURVEY', 'SCHEMA'].includes(entityType)) return json({ status: 'REJECTED', reason: 'unknown_entity_type' }, 400);
 
   let payload;
   try { payload = await request.json(); } catch { return json({ status: 'REJECTED', reason: 'invalid_json' }, 400); }
@@ -54,7 +40,6 @@ async function handleSyncIngest(request, env, context) {
   const access = await requireProjectAccess(context, projectId, env, 'write');
   if (!access.ok) return withCors(access.response);
 
-  // The tenant is derived from the authenticated user, never trusted from payload.
   payload.organization_id = context.organizationId;
   payload.project_id = projectId;
   payload.updated_by = context.userId;
@@ -67,31 +52,21 @@ async function handleSyncIngest(request, env, context) {
   if (entityType === 'PLOT') {
     try {
       const geojson = JSON.parse(payload.geojson_data);
-      if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) {
-        payload.eudr_deforestation_risk = 'WARNING';
-      }
-    } catch {
-      return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422);
-    }
+      if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) payload.eudr_deforestation_risk = 'WARNING';
+    } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
   }
 
   const entityId = payload[idField];
   if (!entityId) return json({ status: 'REJECTED', reason: 'missing_entity_id' }, 400);
 
   try {
-    const existing = await env.DB.prepare(
-      `SELECT organization_id, project_id, updated_at, version FROM ${table} WHERE ${idField} = ? LIMIT 1`
-    ).bind(entityId).first();
-
-    if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) {
-      return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
-    }
+    const existing = await env.DB.prepare(`SELECT organization_id, project_id, updated_at, version FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
+    if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
 
     if (!existing || new Date(payload.updated_at || 0) >= new Date(existing.updated_at || 0)) {
-      await upsert(env.DB, table, idField, payload);
+      await upsert(env.DB, entityType, table, idField, payload);
       return json({ status: 'SUCCESS', version: Number(payload.version || existing?.version || 1) });
     }
-
     return json({ status: 'CONFLICT', reason: 'stale_version', server_version: existing.version }, 409);
   } catch (err) {
     return json({ status: 'ERROR', reason: String(err.message || err) }, 500);
@@ -105,30 +80,17 @@ async function handleSchemasLatest(url, env, context) {
     const access = await requireProjectAccess(context, projectId, env, 'read');
     if (!access.ok) return withCors(access.response);
   }
-  const row = await env.DB.prepare(`
-    SELECT * FROM survey_schemas
-    WHERE schema_id = ? AND organization_id = ?
-      AND (? IS NULL OR project_id = ?)
-    ORDER BY version DESC LIMIT 1
-  `).bind(schemaId, context.organizationId, projectId, projectId).first();
+  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (? IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first();
   if (!row) return json({ error: 'not_found' }, 404);
   return json(row);
 }
 
 export async function handleTemplates(env, context) {
   try {
-    const { results } = await env.DB.prepare(`
-      SELECT schema_id AS template_id, title AS name, schema_json AS manifest,
-             version, created_at, updated_at
-      FROM survey_schemas
-      WHERE is_active = 1 AND organization_id = ?
-      ORDER BY version DESC, created_at DESC
-    `).bind(context.organizationId).all();
+    const { results } = await env.DB.prepare(`SELECT schema_id AS template_id, title AS name, schema_json AS manifest, version, created_at, updated_at FROM survey_schemas WHERE is_active = 1 AND organization_id = ? ORDER BY version DESC, created_at DESC`).bind(context.organizationId).all();
     return json(results || []);
-  } catch (err) {
-    const fallback = await env.DB.prepare(`
-      SELECT * FROM marketplace_templates WHERE organization_id = ?
-    `).bind(context.organizationId).all();
+  } catch {
+    const fallback = await env.DB.prepare(`SELECT * FROM marketplace_templates WHERE organization_id = ?`).bind(context.organizationId).all();
     return json(fallback.results || []);
   }
 }
@@ -140,18 +102,20 @@ async function handleModelDownload(url, env) {
   return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream', ...corsHeaders } });
 }
 
-async function upsert(db, table, idField, payload) {
-  const allowed = {
-    FARMER: ['farmer_id', 'name', 'phone', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version', 'updated_at'],
-    PLOT: ['plot_id', 'farmer_id', 'geojson_data', 'area_hectares', 'eudr_deforestation_risk', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version', 'updated_at'],
-    SURVEY: ['survey_id', 'farmer_id', 'plot_id', 'schema_id', 'answers_json', 'merkle_proof_hash', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version', 'updated_at'],
-  };
-  const entity = Object.keys(allowed).find(k => idField === idFieldForEntity(k));
-  const columns = (allowed[entity] || []).filter(c => Object.prototype.hasOwnProperty.call(payload, c));
+const ALLOWED_COLUMNS = {
+  FARMER: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'sync_status', 'created_at', 'updated_at', 'deleted_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  PLOT: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  SURVEY: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  SCHEMA: ['schema_id', 'version', 'title', 'description', 'schema_json', 'is_active', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by'],
+};
+
+async function upsert(db, entityType, table, idField, payload) {
+  const columns = ALLOWED_COLUMNS[entityType].filter(c => Object.prototype.hasOwnProperty.call(payload, c));
   if (!columns.includes(idField)) throw new Error('missing_allowed_id');
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', ');
-  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT(${idField}) DO UPDATE SET ${updates}`;
+  const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`;
+  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates}`;
   await db.prepare(stmt).bind(...columns.map(c => payload[c])).run();
 }
 
