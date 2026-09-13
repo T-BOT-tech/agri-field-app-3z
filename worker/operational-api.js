@@ -9,10 +9,14 @@ const RESOURCE_CONFIG = {
     table: 'plots', id: 'plot_id', fields: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
     required: ['area_hectares','geometry_type','geojson_data'],
   },
+  surveys: {
+    table: 'surveys', id: 'survey_id', fields: ['survey_id','plot_id','farmer_id','agent_id','schema_id','schema_version','estimated_yield_kg','actual_harvest_kg','pest_infestation_level','survey_duration_seconds','form_data_json','confidence_rating','photo_manifest_json','merkle_proof_hash','gps_latitude','gps_longitude','gps_accuracy_meters','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
+    required: [],
+  },
 };
 
 export async function handleOperationalApi(request, env, context, url) {
-  const match = url.pathname.match(/^\/api\/v1\/(farmers|plots)(?:\/([^/]+))?$/);
+  const match = url.pathname.match(/^\/api\/v1\/(farmers|plots|surveys)(?:\/([^/]+))?$/);
   if (!match) return null;
   const resource = match[1];
   const id = match[2] || null;
@@ -24,6 +28,7 @@ export async function handleOperationalApi(request, env, context, url) {
   if (!access.ok) return withCors(access.response);
 
   if (request.method === 'GET') return listOrGet(env, context, url, config, projectId, id);
+  if (resource === 'surveys') return json({ error: 'method_not_allowed' }, 405);
   if (request.method === 'POST' && !id) return create(request, env, context, config, projectId);
   if (request.method === 'PUT' && id) return update(request, env, context, config, projectId, id);
   if (request.method === 'DELETE' && id) return remove(request, env, context, config, projectId, id);
