@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { establishSession } from './auth-client';
+import { setRefreshToken } from './session';
 import { getOidcConfig } from './oidc-config';
 
 const DISCOVERY_KEY = 'agri.oidc.discovery';
@@ -95,6 +96,6 @@ export async function completeOidcLogin(callbackUrl, preferredProjectId = null) 
 
   await SecureStore.deleteItemAsync(STATE_KEY);
   await SecureStore.deleteItemAsync(VERIFIER_KEY);
-  if (tokens.refresh_token) await SecureStore.setItemAsync('agri.auth.refresh_token', tokens.refresh_token, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK });
+  if (tokens.refresh_token) await setRefreshToken(tokens.refresh_token);
   return establishSession(tokens.access_token, preferredProjectId);
 }
