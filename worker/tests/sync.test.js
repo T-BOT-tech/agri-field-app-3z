@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { handleSyncIngest } from '../index.js';
+
+const context = {
+  userId: 'user-1',
+  organizationId: 'org-1',
+  role: 'FIELD_AGENT',
+  claims: { sub: 'user-1' },
+};
+
+function request(payload, key = 'event-1') {
+  return new Request('https://example.test/api/sync/ingest', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Entity-Type': 'FARMER',
+      'X-Project-ID': 'project-1',
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+function mockDb({ replay = null, existing = null } = {}) {
+  const calls = [];
+  const db = {
+    calls,
+    prepare(query) {
+      calls.push(query);
+      return {
+        bind(...args) {
+          calls.push({ query, args });
+          return {
+            async first() {
+              if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+              if (query.includes('FROM project_members')) return { role: 'FIELD_AGENT', status: 'ACTIVE' };
+              if (query.includes('FROM sync_events')) return replay;
+              if (query.includes('FROM farmers')) return existing;
+              return null;
+            },
+            async run() { return { success: true }; },
+            async all() { return { results: [] }; },
+          };
+        },
+      };
+    },
+    async batch(statements) {
+      calls.push({ batch: statements.length });
+      return statements.map(() => ({ success: true }));
+    },
+  };
+  return db;
+}
+
+describe('handleSyncIngest', () => {
+  it('requires an idempotency key', async () => {
+    const req = new Request('https://example.test/api/sync/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Entity-Type': 'FARMER', 'X-Project-ID': 'project-1' },
+      body: JSON.stringify({ farmer_id: 'farmer-1' }),
+    });
+    const response = await handleSyncIngest(req, { DB: mockDb() }, context);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ reason: 'missing_idempotency_key' });
+  });
+
+  it('returns the original result without reapplying a duplicate event', async () => {
+    const db = mockDb({ replay: { sync_event_id: 'event-original', status: 'APPLIED', client_version: '2', error_json: null, payload_json: '{"version":2}' } });
+    const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', version: 2 }), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'SUCCESS', event_id: 'event-original', version: 2 });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('preserves stale writes as conflicts', async () => {
+    const db = mockDb({ existing: {
+      farmer_id: 'farmer-1', organization_id: 'org-1', project_id: 'project-1', version: 5,
+      first_name: 'Existing', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-1',
+    } });
+    const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-2', version: 4 }, 'event-stale'), { DB: db }, context);
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.status).toBe('CONFLICT');
+    expect(body.server_version).toBe(5);
+    expect(body.conflict_id).toBeTruthy();
+    expect(db.calls.some(call => typeof call === 'object' && call.batch === 3)).toBe(true);
+  });
+
+  it('rejects an entity owned by another organization', async () => {
+    const db = mockDb({ existing: { farmer_id: 'farmer-1', organization_id: 'org-2', project_id: 'project-2', version: 2 } });
+    const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', version: 3 }, 'event-cross-tenant'), { DB: db }, context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: 'tenant_boundary_violation' });
+  });
+});

@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { handleOperationalApi } from '../operational-api.js';
+
+const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
+
+function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true } = {}) {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            calls.push({ sql, args });
+            return {
+              async first() {
+                if (sql.includes('FROM projects')) return project ? { id: args[0], organization_id: 'org-1', status: 'ACTIVE' } : null;
+                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: 'MANAGER' };
+                if (sql.includes('FROM farmers') && sql.includes('farmer_id')) return farmer;
+                if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2 };
+                return null;
+              },
+              async all() { return { results: [] }; },
+              async run() { return { meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+    },
+    _calls: calls,
+  };
+  return env;
+}
+
+function url(path) { return new URL(`https://worker.test${path}`); }
+
+function request(method, path, body, headers = {}) {
+  return new Request(url(path), {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+describe('operational API boundaries', () => {
+  it('requires a project boundary', async () => {
+    const response = await handleOperationalApi(request('GET', '/api/v1/farmers'), mockEnv(), context, url('/api/v1/farmers'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'project_id_required' });
+  });
+
+  it('does not expose soft-deleted farmers in list queries', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/farmers?project_id=project-1');
+    await handleOperationalApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(env._calls.find((call) => call.sql.includes('FROM farmers') && call.sql.includes('ORDER BY')).sql).toContain('deleted_at IS NULL');
+  });
+
+  it('rejects a stale farmer update before writing', async () => {
+    const env = mockEnv({ farmer: { farmer_id: 'farmer-1', version: 2, deleted_at: null } });
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, { first_name: 'Updated', version: 1 }), env, context, target);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'version_conflict', current_version: 2 });
+    expect(env._calls.filter((call) => call.sql.startsWith('UPDATE farmers SET'))).toHaveLength(0);
+  });
+
+  it('rejects a plot update referencing a farmer outside the authorized project', async () => {
+    const env = mockEnv({ farmer: null });
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, { farmer_id: 'farmer-other', version: 2 }), env, context, target);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'farmer_not_found' });
+  });
+
+  it('forces tenant and actor fields on farmer creation', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/farmers?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      farmer_id: 'farmer-new', first_name: 'A', last_name: 'B', village_name: 'Village',
+      organization_id: 'attacker-org', project_id: 'attacker-project', created_by: 'attacker-user', updated_by: 'attacker-user', version: 99,
+    }), env, context, target);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.organization_id).toBe('org-1');
+    expect(body.project_id).toBe('project-1');
+    expect(body.created_by).toBe('user-1');
+    expect(body.updated_by).toBe('user-1');
+    expect(body.version).toBe(1);
+  });
+});
