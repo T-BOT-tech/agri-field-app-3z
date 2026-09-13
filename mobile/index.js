@@ -7,6 +7,7 @@ import { createStackNavigator } from '@react-navigation/stack';
 
 import { db } from './src/core/database';
 import { OfflineSyncManager } from './src/core/sync-manager';
+import { getAuthToken, getDeviceId, getProjectId, hasAuthenticatedSession } from './src/core/session';
 import { EdgeModelLoader } from './src/core/model-loader';
 import { MarketplaceClient } from './src/features/marketplace/MarketplaceClient';
 
@@ -18,7 +19,13 @@ import SurveyFormScreen from './src/features/forms/SurveyFormScreen';
 import SurveyList from './src/features/forms/SurveyList';
 import SettingsScreen from './src/features/settings/SettingsScreen';
 
-const syncManager = new OfflineSyncManager(db);
+const syncManager = new OfflineSyncManager(db, {
+  getAuthToken,
+  getProjectId,
+  getDeviceId,
+  onAuthRequired: () => console.warn('[SyncManager] Authentication required; sync paused.'),
+  onConflict: ({ conflictId }) => console.warn('[SyncManager] Conflict preserved:', conflictId),
+});
 const modelLoader = new EdgeModelLoader(db);
 const marketplaceClient = new MarketplaceClient(db);
 
@@ -28,8 +35,24 @@ function App() {
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    syncManager.startBackgroundSync();
-    marketplaceClient.syncInstalledTemplates();
+    let mounted = true;
+
+    async function bootstrap() {
+      const authenticated = await hasAuthenticatedSession();
+      if (!mounted) return;
+
+      // Never start background sync without an authenticated tenant/project context.
+      if (authenticated) syncManager.startBackgroundSync();
+      else console.info('[SyncManager] Background sync disabled until authentication and project selection are available.');
+
+      marketplaceClient.syncInstalledTemplates();
+      setIsReady(true);
+    }
+
+    bootstrap().catch((err) => {
+      console.error('[APP] Bootstrap failed', err);
+      if (mounted) setIsReady(true);
+    });
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
@@ -38,8 +61,10 @@ function App() {
         .catch((err) => console.warn('[SW] Registration failed:', err));
     }
 
-    setIsReady(true);
-    return () => syncManager.stopBackgroundSync();
+    return () => {
+      mounted = false;
+      syncManager.stopBackgroundSync();
+    };
   }, []);
 
   if (!isReady) return null;
