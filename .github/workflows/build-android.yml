@@ -26,13 +26,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup Expo and EAS
-        run: |
-          npm install -g expo-cli eas-cli
-          eas login --token ${{ secrets.EXPO_TOKEN }}
+      - name: Setup EAS
+        run: npm install -g eas-cli
 
       - name: Build Android APK
         working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: eas build --platform android --profile preview --non-interactive
 
       - name: Upload APK as artifact
