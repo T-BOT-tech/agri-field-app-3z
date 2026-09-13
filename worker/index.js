@@ -7,7 +7,7 @@ import { authenticateRequest, requireProjectAccess } from './auth.js';
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID',
 };
 
 const SUPPORTED_ENTITIES = ['FARMER', 'PLOT', 'SURVEY', 'SCHEMA'];
@@ -19,6 +19,8 @@ export default {
     const auth = await authenticateRequest(request, env);
     if (!auth.ok) return withCors(auth.response);
     const context = auth.context;
+    if (url.pathname === '/api/auth/me' && request.method === 'GET') return handleAuthMe(env, context);
+    if (url.pathname === '/api/v1/projects' && request.method === 'GET') return handleProjects(env, context);
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
     if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
     if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
@@ -26,6 +28,27 @@ export default {
     return new Response('Not found', { status: 404, headers: corsHeaders });
   },
 };
+
+async function handleAuthMe(env, context) {
+  const user = await env.DB.prepare(`SELECT id, username, role, status, organization_id, created_at FROM users WHERE id = ? LIMIT 1`).bind(context.userId).first();
+  const organization = await env.DB.prepare(`SELECT id, name, status FROM organizations WHERE id = ? LIMIT 1`).bind(context.organizationId).first();
+  if (!user || !organization) return json({ error: 'session_context_not_found' }, 404);
+  return json({ user, organization });
+}
+
+async function handleProjects(env, context) {
+  const { results } = await env.DB.prepare(`
+    SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
+           CASE WHEN p.organization_id = ? THEN 1 ELSE 0 END AS same_organization
+    FROM projects p
+    LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = ? AND pm.status = 'ACTIVE'
+    WHERE p.organization_id = ?
+      AND p.status = 'ACTIVE'
+      AND (pm.user_id IS NOT NULL OR ? IN ('OWNER', 'ADMIN'))
+    ORDER BY p.name ASC, p.id ASC
+  `).bind(context.organizationId, context.userId, context.organizationId, context.role).all();
+  return json({ projects: (results || []).map(({ same_organization, ...project }) => project) });
+}
 
 export async function handleSyncIngest(request, env, context) {
   const entityType = request.headers.get('X-Entity-Type');
@@ -138,12 +161,6 @@ const ALLOWED_COLUMNS = {
 function auditStatement(db, context, projectId, entityType, entityId, action, detail) {
   return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
 }
-
-async function writeAudit(db, context, projectId, entityType, entityId, action, detail) {
-  await auditStatement(db, context, projectId, entityType, entityId, action, detail).run();
-}
-
-function isUniqueConstraintError(err) { return /unique|constraint/i.test(String(err?.message || err)); }
 
 async function handleSchemasLatest(url, env, context) {
   const schemaId = url.searchParams.get('schema_id');
