@@ -27,7 +27,7 @@ export default {
   },
 };
 
-async function handleSyncIngest(request, env, context) {
+export async function handleSyncIngest(request, env, context) {
   const entityType = request.headers.get('X-Entity-Type');
   const table = tableForEntity(entityType);
   const idField = idFieldForEntity(entityType);
@@ -80,21 +80,18 @@ async function handleSyncIngest(request, env, context) {
     if (existing && incomingVersion <= currentVersion) {
       const conflictId = crypto.randomUUID();
       const conflictError = { reason: 'stale_version', conflict_id: conflictId, server_version: currentVersion, incoming_version: incomingVersion };
-      const conflictStmt = env.DB.prepare(`INSERT INTO conflicts (conflict_id, organization_id, project_id, entity_type, entity_id, incoming_event_id, current_version, incoming_version, current_payload_json, incoming_payload_json, resolution_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`)
-        .bind(conflictId, context.organizationId, projectId, entityType, entityId, eventId, currentVersion, incomingVersion, JSON.stringify(existing), payloadJson, receivedAt);
-      const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status, error_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFLICT', ?)`)
-        .bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt, JSON.stringify(conflictError));
-      await env.DB.batch([conflictStmt, eventStmt]);
-      await writeAudit(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: currentVersion, sync_event_id: eventId });
+      const conflictStmt = env.DB.prepare(`INSERT INTO conflicts (conflict_id, organization_id, project_id, entity_type, entity_id, incoming_event_id, current_version, incoming_version, current_payload_json, incoming_payload_json, resolution_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`).bind(conflictId, context.organizationId, projectId, entityType, entityId, eventId, currentVersion, incomingVersion, JSON.stringify(existing), payloadJson, receivedAt);
+      const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status, error_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFLICT', ?)`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt, JSON.stringify(conflictError));
+      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: currentVersion, sync_event_id: eventId });
+      await env.DB.batch([conflictStmt, eventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'stale_version', conflict_id: conflictId, event_id: eventId, server_version: currentVersion }, 409);
     }
 
     const upsertStmt = buildUpsertStatement(env.DB, entityType, table, idField, payload);
-    const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`)
-      .bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
-    await env.DB.batch([eventStmt, upsertStmt]);
-    await env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId).run();
-    await writeAudit(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId });
+    const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
+    const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
+    const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId });
+    await env.DB.batch([eventStmt, upsertStmt, appliedEventStmt, auditStmt]);
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
     if (isUniqueConstraintError(err)) {
@@ -131,14 +128,22 @@ function buildUpsertStatement(db, entityType, table, idField, payload) {
   return db.prepare(stmt).bind(...columns.map(c => payload[c]));
 }
 
-async function writeAudit(db, context, projectId, entityType, entityId, action, detail) {
-  await db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {})).run();
+const ALLOWED_COLUMNS = {
+  FARMER: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'sync_status', 'created_at', 'updated_at', 'deleted_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  PLOT: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  SURVEY: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
+  SCHEMA: ['schema_id', 'version', 'title', 'description', 'schema_json', 'is_active', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by'],
+};
+
+function auditStatement(db, context, projectId, entityType, entityId, action, detail) {
+  return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
 }
 
-function isUniqueConstraintError(err) {
-  return /unique|constraint/i.test(String(err?.message || err));
+async function writeAudit(db, context, projectId, entityType, entityId, action, detail) {
+  await auditStatement(db, context, projectId, entityType, entityId, action, detail).run();
 }
+
+function isUniqueConstraintError(err) { return /unique|constraint/i.test(String(err?.message || err)); }
 
 async function handleSchemasLatest(url, env, context) {
   const schemaId = url.searchParams.get('schema_id');
@@ -168,13 +173,6 @@ async function handleModelDownload(url, env) {
   if (!object) return new Response('Not found', { status: 404, headers: corsHeaders });
   return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream', ...corsHeaders } });
 }
-
-const ALLOWED_COLUMNS = {
-  FARMER: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'sync_status', 'created_at', 'updated_at', 'deleted_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  PLOT: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SURVEY: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SCHEMA: ['schema_id', 'version', 'title', 'description', 'schema_json', 'is_active', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by'],
-};
 
 function withCors(response) {
   const headers = new Headers(response.headers);
