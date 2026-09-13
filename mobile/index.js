@@ -9,6 +9,7 @@ import { db } from './src/core/database';
 import { OfflineSyncManager } from './src/core/sync-manager';
 import { EdgeModelLoader } from './src/core/model-loader';
 import { MarketplaceClient } from './src/features/marketplace/MarketplaceClient';
+import { getAuthToken, getDeviceId, getProjectId, hasAuthenticatedSession } from './src/core/session';
 
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
@@ -18,7 +19,13 @@ import SurveyFormScreen from './src/features/forms/SurveyFormScreen';
 import SurveyList from './src/features/forms/SurveyList';
 import SettingsScreen from './src/features/settings/SettingsScreen';
 
-const syncManager = new OfflineSyncManager(db);
+const syncManager = new OfflineSyncManager(db, {
+  getAuthToken,
+  getProjectId,
+  getDeviceId,
+  onAuthRequired: () => console.warn('[SyncManager] Authentication required; sync paused.'),
+  onConflict: ({ conflictId }) => console.warn('[SyncManager] Conflict preserved:', conflictId),
+});
 const modelLoader = new EdgeModelLoader(db);
 const marketplaceClient = new MarketplaceClient(db);
 
@@ -28,18 +35,31 @@ function App() {
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    syncManager.startBackgroundSync();
-    marketplaceClient.syncInstalledTemplates();
+    let mounted = true;
+    async function bootstrap() {
+      try {
+        const authenticated = await hasAuthenticatedSession();
+        if (authenticated) syncManager.startBackgroundSync();
+        else console.info('[SyncManager] Background sync disabled until authentication and project selection are available.');
+        await marketplaceClient.syncInstalledTemplates();
+      } catch (error) {
+        console.warn('[Bootstrap] initialization failed:', error);
+      } finally {
+        if (mounted) setIsReady(true);
+      }
+    }
+    bootstrap();
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .register('/sw.js')
+      navigator.serviceWorker.register('/sw.js')
         .then(() => console.log('[SW] Registered'))
         .catch((err) => console.warn('[SW] Registration failed:', err));
     }
 
-    setIsReady(true);
-    return () => syncManager.stopBackgroundSync();
+    return () => {
+      mounted = false;
+      syncManager.stopBackgroundSync();
+    };
   }, []);
 
   if (!isReady) return null;
@@ -62,9 +82,7 @@ function App() {
 registerRootComponent(App);
 
 if (typeof ErrorUtils !== 'undefined') {
-  ErrorUtils.setGlobalHandler((error, isFatal) => {
-    console.error('[GLOBAL ERROR]', error, isFatal);
-  });
+  ErrorUtils.setGlobalHandler((error, isFatal) => console.error('[GLOBAL ERROR]', error, isFatal));
 }
 
 export { modelLoader };
