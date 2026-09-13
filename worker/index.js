@@ -3,6 +3,7 @@
 
 import { EUDR_POLYGON_THRESHOLD_HA, idFieldForEntity, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
+import { handleEvidenceConflictApi } from './evidence-api.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,6 +22,8 @@ export default {
     const context = auth.context;
     if (url.pathname === '/api/auth/me' && request.method === 'GET') return handleAuthMe(env, context);
     if (url.pathname === '/api/v1/projects' && request.method === 'GET') return handleProjects(env, context);
+    const evidenceConflict = await handleEvidenceConflictApi(request, env, context, url);
+    if (evidenceConflict) return evidenceConflict;
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
     if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
     if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
@@ -55,51 +58,38 @@ export async function handleSyncIngest(request, env, context) {
   const table = tableForEntity(entityType);
   const idField = idFieldForEntity(entityType);
   if (!table || !idField || !SUPPORTED_ENTITIES.includes(entityType)) return json({ status: 'REJECTED', reason: 'unknown_entity_type' }, 400);
-
   const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
   if (!idempotencyKey) return json({ status: 'REJECTED', reason: 'missing_idempotency_key' }, 400);
   if (idempotencyKey.length > 200) return json({ status: 'REJECTED', reason: 'idempotency_key_too_long' }, 400);
-
   let payload;
   try { payload = await request.json(); } catch { return json({ status: 'REJECTED', reason: 'invalid_json' }, 400); }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({ status: 'REJECTED', reason: 'invalid_payload' }, 400);
-
   const projectId = request.headers.get('X-Project-ID') || payload.project_id;
   const access = await requireProjectAccess(context, projectId, env, 'write');
   if (!access.ok) return withCors(access.response);
   const entityId = payload[idField];
   if (!entityId) return json({ status: 'REJECTED', reason: 'missing_entity_id' }, 400);
   if (payload.action && !['CREATE', 'UPDATE'].includes(payload.action)) return json({ status: 'REJECTED', reason: 'unsupported_operation' }, 400);
-
   payload.organization_id = context.organizationId;
   payload.project_id = projectId;
   payload.updated_by = context.userId;
-
   if (entityType === 'SURVEY') {
     const expectedHash = await sha256Hex(surveyMerklePayload(payload));
     if (expectedHash !== payload.merkle_proof_hash) return json({ status: 'REJECTED', reason: 'tampered_data' }, 422);
   }
   if (entityType === 'PLOT') {
-    try {
-      const geojson = JSON.parse(payload.geojson_data);
-      if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) payload.eudr_deforestation_risk = 'WARNING';
-    } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
+    try { const geojson = JSON.parse(payload.geojson_data); if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) payload.eudr_deforestation_risk = 'WARNING'; }
+    catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
   }
-
   try {
     const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first();
     if (replay) return replayResponse(replay);
-
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
-
     const incomingVersion = normalizeVersion(payload.version, 1);
     const currentVersion = existing ? normalizeVersion(existing.version, 1) : null;
     const operation = existing ? 'UPDATE' : 'CREATE';
-    const eventId = crypto.randomUUID();
-    const receivedAt = new Date().toISOString();
-    const payloadJson = JSON.stringify(payload);
-
+    const eventId = crypto.randomUUID(); const receivedAt = new Date().toISOString(); const payloadJson = JSON.stringify(payload);
     if (existing && incomingVersion <= currentVersion) {
       const conflictId = crypto.randomUUID();
       const conflictError = { reason: 'stale_version', conflict_id: conflictId, server_version: currentVersion, incoming_version: incomingVersion };
@@ -109,7 +99,6 @@ export async function handleSyncIngest(request, env, context) {
       await env.DB.batch([conflictStmt, eventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'stale_version', conflict_id: conflictId, event_id: eventId, server_version: currentVersion }, 409);
     }
-
     const upsertStmt = buildUpsertStatement(env.DB, entityType, table, idField, payload);
     const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
     const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
@@ -117,86 +106,17 @@ export async function handleSyncIngest(request, env, context) {
     await env.DB.batch([eventStmt, upsertStmt, appliedEventStmt, auditStmt]);
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
-    if (isUniqueConstraintError(err)) {
-      const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first();
-      if (replay) return replayResponse(replay);
-    }
+    if (/unique|constraint/i.test(String(err?.message || err))) { const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first(); if (replay) return replayResponse(replay); }
     return json({ status: 'ERROR', reason: String(err.message || err) }, 500);
   }
 }
-
-function replayResponse(event) {
-  let detail = {};
-  try { detail = event.error_json ? JSON.parse(event.error_json) : {}; } catch { detail = {}; }
-  let version = Number(event.client_version || 1);
-  try { version = Number(event.client_version || JSON.parse(event.payload_json || '{}').version || 1); } catch {}
-  if (event.status === 'CONFLICT') return json({ status: 'CONFLICT', reason: detail.reason || 'stale_version', conflict_id: detail.conflict_id, event_id: event.sync_event_id, server_version: detail.server_version }, 409);
-  if (event.status === 'APPLIED') return json({ status: 'SUCCESS', event_id: event.sync_event_id, version });
-  if (event.status === 'REJECTED') return json({ status: 'REJECTED', event_id: event.sync_event_id, ...detail }, 422);
-  return json({ status: 'RECEIVED', event_id: event.sync_event_id, version }, 202);
-}
-
-function normalizeVersion(value, fallback) {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback;
-}
-
-function buildUpsertStatement(db, entityType, table, idField, payload) {
-  const columns = ALLOWED_COLUMNS[entityType].filter(c => Object.prototype.hasOwnProperty.call(payload, c));
-  if (!columns.includes(idField)) throw new Error('missing_allowed_id');
-  const placeholders = columns.map(() => '?').join(', ');
-  const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', ');
-  const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`;
-  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates}`;
-  return db.prepare(stmt).bind(...columns.map(c => payload[c]));
-}
-
-const ALLOWED_COLUMNS = {
-  FARMER: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'sync_status', 'created_at', 'updated_at', 'deleted_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  PLOT: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SURVEY: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SCHEMA: ['schema_id', 'version', 'title', 'description', 'schema_json', 'is_active', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by'],
-};
-
-function auditStatement(db, context, projectId, entityType, entityId, action, detail) {
-  return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
-}
-
-async function handleSchemasLatest(url, env, context) {
-  const schemaId = url.searchParams.get('schema_id');
-  const projectId = url.searchParams.get('project_id');
-  if (projectId) {
-    const access = await requireProjectAccess(context, projectId, env, 'read');
-    if (!access.ok) return withCors(access.response);
-  }
-  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (? IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first();
-  if (!row) return json({ error: 'not_found' }, 404);
-  return json(row);
-}
-
-export async function handleTemplates(env, context) {
-  try {
-    const { results } = await env.DB.prepare(`SELECT schema_id AS template_id, title AS name, schema_json AS manifest, version, created_at, updated_at FROM survey_schemas WHERE is_active = 1 AND organization_id = ? ORDER BY version DESC, created_at DESC`).bind(context.organizationId).all();
-    return json(results || []);
-  } catch {
-    const fallback = await env.DB.prepare(`SELECT * FROM marketplace_templates WHERE organization_id = ?`).bind(context.organizationId).all();
-    return json(fallback.results || []);
-  }
-}
-
-async function handleModelDownload(url, env) {
-  const key = url.pathname.replace(/^\/models\//, '');
-  const object = await env.MODELS.get(key);
-  if (!object) return new Response('Not found', { status: 404, headers: corsHeaders });
-  return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream', ...corsHeaders } });
-}
-
-function withCors(response) {
-  const headers = new Headers(response.headers);
-  Object.entries(corsHeaders).forEach(([k, v]) => headers.set(k, v));
-  return new Response(response.body, { status: response.status, headers });
-}
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-}
+function replayResponse(event) { let detail = {}; try { detail = event.error_json ? JSON.parse(event.error_json) : {}; } catch {} let version = Number(event.client_version || 1); try { version = Number(event.client_version || JSON.parse(event.payload_json || '{}').version || 1); } catch {} if (event.status === 'CONFLICT') return json({ status: 'CONFLICT', reason: detail.reason || 'stale_version', conflict_id: detail.conflict_id, event_id: event.sync_event_id, server_version: detail.server_version }, 409); if (event.status === 'APPLIED') return json({ status: 'SUCCESS', event_id: event.sync_event_id, version }); if (event.status === 'REJECTED') return json({ status: 'REJECTED', event_id: event.sync_event_id, ...detail }, 422); return json({ status: 'RECEIVED', event_id: event.sync_event_id, version }, 202); }
+function normalizeVersion(value, fallback) { const parsed = Number(value); return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback; }
+function buildUpsertStatement(db, entityType, table, idField, payload) { const columns = ALLOWED_COLUMNS[entityType].filter(c => Object.prototype.hasOwnProperty.call(payload, c)); if (!columns.includes(idField)) throw new Error('missing_allowed_id'); const placeholders = columns.map(() => '?').join(', '); const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', '); const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`; return db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates}`).bind(...columns.map(c => payload[c])); }
+const ALLOWED_COLUMNS = { FARMER: ['farmer_id','national_id','first_name','last_name','phone_number','gender','date_of_birth','village_name','cooperative_id','qr_code_hash','biometric_voice_hash','credit_score','sync_status','created_at','updated_at','deleted_at','organization_id','project_id','created_by','updated_by','device_id','version'], PLOT: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'], SURVEY: ['survey_id','plot_id','farmer_id','agent_id','schema_id','schema_version','estimated_yield_kg','actual_harvest_kg','pest_infestation_level','survey_duration_seconds','form_data_json','confidence_rating','photo_manifest_json','merkle_proof_hash','gps_latitude','gps_longitude','gps_accuracy_meters','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'], SCHEMA: ['schema_id','version','title','description','schema_json','is_active','created_at','updated_at','organization_id','project_id','created_by'] };
+function auditStatement(db, context, projectId, entityType, entityId, action, detail) { return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {})); }
+async function handleSchemasLatest(url, env, context) { const schemaId = url.searchParams.get('schema_id'); const projectId = url.searchParams.get('project_id'); if (!schemaId) return json({ error: 'schema_id_required' }, 400); if (projectId) { const access = await requireProjectAccess(context, projectId, env, 'read'); if (!access.ok) return withCors(access.response); } const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (? IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first(); if (!row) return json({ error: 'not_found' }, 404); return json(row); }
+export async function handleTemplates(env, context) { try { const { results } = await env.DB.prepare(`SELECT schema_id AS template_id, title AS name, schema_json AS manifest, version, created_at, updated_at FROM survey_schemas WHERE is_active = 1 AND organization_id = ? ORDER BY version DESC, created_at DESC`).bind(context.organizationId).all(); return json(results || []); } catch { const fallback = await env.DB.prepare(`SELECT * FROM marketplace_templates WHERE organization_id = ?`).bind(context.organizationId).all(); return json(fallback.results || []); } }
+async function handleModelDownload(url, env) { const key = url.pathname.replace(/^\/models\//, ''); const object = await env.MODELS.get(key); if (!object) return new Response('Not found', { status: 404, headers: corsHeaders }); return new Response(object.body, { headers: { 'Content-Type': 'application/octet-stream', ...corsHeaders } }); }
+function withCors(response) { const headers = new Headers(response.headers); Object.entries(corsHeaders).forEach(([k,v]) => headers.set(k,v)); return new Response(response.body, { status: response.status, headers }); }
+function json(body, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }); }
