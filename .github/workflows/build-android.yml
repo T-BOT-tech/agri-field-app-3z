@@ -1,4 +1,4 @@
-name: Build Android APK on Push
+name: Mobile CI
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ main, master ]
 
 jobs:
-  build:
+  mobile:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -26,19 +26,5 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup Expo and EAS
-        run: |
-          npm install -g expo-cli eas-cli
-          eas login --token ${{ secrets.EXPO_TOKEN }}
-
-      - name: Build Android APK
-        working-directory: mobile
-        run: eas build --platform android --profile preview --non-interactive
-
-      - name: Upload APK as artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-release.apk
-          path: |
-            *.apk
-            **/*.apk
+      - name: Run mobile tests
+        run: pnpm --filter=@agri-field/mobile test
