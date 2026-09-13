@@ -29,6 +29,12 @@ jobs:
       - name: Setup EAS
         run: npm install -g eas-cli
 
+      - name: Link EAS project
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas init --account Afri-Chain --force --non-interactive
+
       - name: Build Android APK
         working-directory: mobile
         env:
