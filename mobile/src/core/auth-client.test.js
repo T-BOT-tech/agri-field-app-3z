@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const secureStore = {
+  getItemAsync: vi.fn(),
+  setItemAsync: vi.fn(),
+  deleteItemAsync: vi.fn(),
+};
+
+vi.mock('expo-secure-store', () => secureStore);
+
+const session = {
+  getAuthToken: vi.fn(),
+  setAuthToken: vi.fn(),
+  setProjectId: vi.fn(),
+  clearAuthSession: vi.fn(),
+};
+
+vi.mock('./session', () => session);
+
+describe('auth client', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    session.getAuthToken.mockResolvedValue('access-token');
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setProjectId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    global.fetch = vi.fn();
+  });
+
+  it('sends the bearer token to the authenticated session endpoint', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ user: { id: 1 }, organization: { id: 2 } }),
+    });
+
+    const { getSession } = await import('./auth-client');
+    const result = await getSession();
+
+    expect(result.user.id).toBe(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/auth/me'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer access-token' }),
+      }),
+    );
+  });
+
+  it('clears the session when the Worker returns 401', async () => {
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: 'invalid_token' }),
+    });
+
+    const { getSession, AuthRequiredError } = await import('./auth-client');
+
+    await expect(getSession()).rejects.toBeInstanceOf(AuthRequiredError);
+    expect(session.clearAuthSession).toHaveBeenCalledOnce();
+  });
+
+  it('persists a project only after the server authorizes it', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ projects: [{ id: 7, name: 'Coffee Pilot', status: 'ACTIVE' }] }),
+    });
+
+    const { selectProject } = await import('./auth-client');
+    const result = await selectProject(7);
+
+    expect(result.id).toBe(7);
+    expect(session.setProjectId).toHaveBeenCalledWith(7);
+  });
+
+  it('refuses to persist an unauthorized project', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ projects: [{ id: 8, name: 'Other Project', status: 'ACTIVE' }] }),
+    });
+
+    const { selectProject } = await import('./auth-client');
+
+    await expect(selectProject(7)).rejects.toThrow('project_not_authorized');
+    expect(session.setProjectId).not.toHaveBeenCalled();
+  });
+});
