@@ -21,6 +21,7 @@ describe('auth client', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
     session.getAuthToken.mockResolvedValue('access-token');
     session.setAuthToken.mockResolvedValue(undefined);
     session.setProjectId.mockResolvedValue(undefined);
