@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { handleEvidenceConflictApi } from '../evidence-api.js';
 
+const HASH = 'a'.repeat(64);
+
 function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
   const rows = [];
   const env = {
@@ -23,7 +25,7 @@ function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
         };
       },
     },
-    MODELS: upload || {
+    EVIDENCE: upload || {
       async put() { return { etag: 'etag-1' }; },
       async get() { return null; },
     },
@@ -51,7 +53,7 @@ describe('evidence metadata', () => {
     const response = await handleEvidenceConflictApi(
       new Request(url, {
         method: 'POST',
-        body: JSON.stringify({ entity_type: 'ORGANIZATION', entity_id: 'org-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: 'hash-1' }),
+        body: JSON.stringify({ entity_type: 'ORGANIZATION', entity_id: 'org-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
         headers: { 'Content-Type': 'application/json' },
       }),
       mockEnv(),
@@ -67,7 +69,7 @@ describe('evidence metadata', () => {
     const response = await handleEvidenceConflictApi(
       new Request(url, {
         method: 'POST',
-        body: JSON.stringify({ entity_type: 'FARMER', entity_id: 'farmer-404', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: 'hash-1' }),
+        body: JSON.stringify({ entity_type: 'FARMER', entity_id: 'farmer-404', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
         headers: { 'Content-Type': 'application/json' },
       }),
       mockEnv({ farmerExists: false }),
@@ -77,11 +79,27 @@ describe('evidence metadata', () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'entity_not_found' });
   });
+
+  it('requires a SHA-256 evidence hash', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'FARMER', entity_id: 'farmer-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: 'not-a-sha256' }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      mockEnv(),
+      context,
+      url,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid_content_hash' });
+  });
 });
 
 describe('evidence upload', () => {
   it('requires an explicit content length before writing to R2', async () => {
-    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'PENDING' };
     const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
     const env = mockEnv({ evidence });
     const response = await handleEvidenceConflictApi(
@@ -96,7 +114,7 @@ describe('evidence upload', () => {
   });
 
   it('rejects uploads larger than the evidence limit without touching storage', async () => {
-    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'PENDING' };
     const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
     let putCalled = false;
     const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
@@ -108,5 +126,48 @@ describe('evidence upload', () => {
     );
     expect(response.status).toBe(413);
     expect(putCalled).toBe(false);
+  });
+
+  it('rejects a body whose SHA-256 does not match metadata before storage write', async () => {
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'PENDING' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
+    let putCalled = false;
+    const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
+    const body = 'image-bytes';
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(new TextEncoder().encode(body).byteLength) } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'content_hash_mismatch' });
+    expect(putCalled).toBe(false);
+  });
+
+  it('locks uploads after review status changes', async () => {
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'VERIFIED' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
+    let putCalled = false;
+    const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body: 'x', headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '1' } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(putCalled).toBe(false);
+  });
+});
+
+describe('evidence download', () => {
+  it('rejects an R2 object whose provenance metadata does not match the DB record', async () => {
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'PENDING' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/download?project_id=project-1');
+    const env = mockEnv({ evidence, upload: { async put() {}, async get() { return { customMetadata: { evidenceId: 'ev-wrong', organizationId: 'org-1', projectId: 'project-1', contentHash: HASH }, writeHttpMetadata() {}, httpEtag: 'etag-1', body: 'x' }; } } });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'GET' }), env, context, url);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'object_metadata_mismatch' });
   });
 });

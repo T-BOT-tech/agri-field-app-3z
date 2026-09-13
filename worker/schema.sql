@@ -237,6 +237,10 @@ CREATE TABLE IF NOT EXISTS evidence (
   accuracy_meters REAL,
   metadata_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'PENDING',
+  content_type TEXT,
+  content_length INTEGER,
+  storage_etag TEXT,
+  uploaded_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (organization_id, content_hash)
