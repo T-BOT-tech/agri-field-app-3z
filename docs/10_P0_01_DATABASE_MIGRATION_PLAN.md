@@ -1,0 +1,78 @@
+# P0-01 Database Migration Plan
+
+## Objective
+
+Establish the minimum multi-tenant and provenance foundation for the agricultural field platform without replacing the existing offline-first data model.
+
+## Implemented migration
+
+`worker/migrations/0001_platform_foundation.sql`
+
+The migration adds:
+
+- `organizations` — SaaS security boundary.
+- `users` — organization-scoped identities and top-level roles.
+- `projects` — operational boundary inside an organization.
+- `project_members` — project-level access.
+- tenant/provenance columns on existing farmer, plot, survey, schema, template, sync, and audit records.
+- `sync_events` — server-side idempotency/event ledger.
+- `conflicts` — preserved competing writes for later review.
+- `evidence` — first-class evidence metadata while binary objects remain in R2.
+- tenant and operational indexes.
+
+## Backward-compatibility rule
+
+The migration deliberately leaves the new organization/project columns nullable on legacy operational tables. Existing records must not be guessed into a tenant.
+
+Before production tenant enforcement is enabled:
+
+1. Create or identify the owning organization.
+2. Create or identify the owning project.
+3. Backfill legacy farmer records.
+4. Backfill plots and surveys from their existing relationships.
+5. Verify counts and orphan records.
+6. Only then introduce NOT NULL/tenant enforcement in a later migration.
+
+## Sync implications
+
+The existing mobile queue can continue to operate while the backend moves to authenticated sync. New sync events should carry:
+
+- `sync_event_id`
+- `idempotency_key`
+- `organization_id`
+- `project_id`
+- `actor_id`
+- `device_id`
+- `entity_type`
+- `entity_id`
+- `operation`
+- `client_version`
+- payload
+
+Retries with the same idempotency key must resolve to the same server-side event rather than creating duplicate writes.
+
+## Important implementation constraint
+
+Do not change the mobile database schema to require organization/project fields until the authentication/bootstrap flow can reliably provide them offline. The mobile app must remain usable offline during the transition.
+
+## Next migration gates
+
+### P0-01B — bootstrap and verification
+
+- Add an explicit bootstrap command/script.
+- Detect whether D1 contains legacy rows.
+- Create the initial organization/project only with operator intent.
+- Backfill related records.
+- Verify farmer → plot → survey ownership consistency.
+
+### P0-02 — authentication and tenant middleware
+
+Request flow must become:
+
+`authenticate → resolve user → resolve organization → resolve project membership → authorize → validate → execute`
+
+No client-supplied organization/project ID is trusted by itself.
+
+### P0-03 — authenticated idempotent sync
+
+Replace the current trust-based ingest path with authenticated, tenant-scoped, idempotent event processing and explicit conflict preservation.
