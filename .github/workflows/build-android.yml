@@ -33,7 +33,7 @@ jobs:
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: eas init --account Afri-Chain --force --non-interactive
+        run: eas init --force --non-interactive
 
       - name: Build Android APK
         working-directory: mobile
