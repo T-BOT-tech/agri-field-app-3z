@@ -2,6 +2,13 @@ import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
 const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED']);
+const REVIEW_ROLES = new Set(['OWNER', 'ADMIN', 'MANAGER', 'REVIEWER']);
+const ENTITY_TABLES = {
+  FARMER: { table: 'farmers', id: 'farmer_id' },
+  PLOT: { table: 'plots', id: 'plot_id' },
+  SURVEY: { table: 'surveys', id: 'survey_id' },
+};
+const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
 
 export async function handleEvidenceConflictApi(request, env, context, url) {
   if (url.pathname.startsWith('/api/v1/evidence')) return handleEvidence(request, env, context, url);
@@ -11,17 +18,21 @@ export async function handleEvidenceConflictApi(request, env, context, url) {
 }
 
 async function handleEvidence(request, env, context, url) {
-  const match = url.pathname.match(/^\/api\/v1\/evidence(?:\/([^/]+))?$/);
+  const match = url.pathname.match(/^\/api\/v1\/evidence(?:\/([^/]+)(?:\/(upload|download))?)?$/);
   if (!match) return json({ error: 'not_found' }, 404);
   const id = match[1];
+  const action = match[2];
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
   const access = await requireProjectAccess(context, projectId, env, request.method === 'GET' ? 'read' : 'write');
   if (!access.ok) return withCors(access.response);
 
+  if (request.method === 'GET' && action === 'download' && id) return downloadEvidence(env, context, projectId, id);
+  if (request.method === 'PUT' && action === 'upload' && id) return uploadEvidence(request, env, context, projectId, id);
+
   if (request.method === 'GET') {
     if (id) {
-      const row = await env.DB.prepare(`SELECT * FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
+      const row = await getEvidence(env, context, projectId, id);
       return row ? json(row) : json({ error: 'not_found' }, 404);
     }
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 50), 1), 100);
@@ -40,36 +51,92 @@ async function handleEvidence(request, env, context, url) {
     const parsed = await parseJson(request);
     if (!parsed.ok) return parsed.response;
     const body = parsed.value;
-    for (const field of ['entity_type','entity_id','evidence_type','storage_key','content_hash']) {
+    for (const field of ['entity_type', 'entity_id', 'evidence_type', 'storage_key', 'content_hash']) {
       if (body[field] === undefined || body[field] === null || body[field] === '') return json({ error: 'missing_field', field }, 400);
     }
-    if (!EVIDENCE_TYPES.has(String(body.evidence_type))) return json({ error: 'invalid_evidence_type' }, 400);
+    const entityType = String(body.entity_type).toUpperCase();
+    if (!ENTITY_TABLES[entityType]) return json({ error: 'invalid_entity_type' }, 400);
+    if (!EVIDENCE_TYPES.has(String(body.evidence_type).toUpperCase())) return json({ error: 'invalid_evidence_type' }, 400);
+    if (!(await entityBelongsToProject(env, context, projectId, entityType, String(body.entity_id)))) return json({ error: 'entity_not_found' }, 404);
     const evidenceId = String(body.evidence_id || crypto.randomUUID());
+    const storageKey = normalizeEvidenceKey(body.storage_key, context.organizationId, projectId, evidenceId);
+    if (!storageKey) return json({ error: 'invalid_storage_key' }, 400);
+    const deviceId = request.headers.get('X-Device-ID') || null;
     const now = new Date().toISOString();
-    const values = [evidenceId, context.organizationId, projectId, String(body.entity_type), String(body.entity_id), String(body.evidence_type), String(body.storage_key), String(body.content_hash), body.captured_at || null, context.userId, body.device_id || null, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
+    const values = [evidenceId, context.organizationId, projectId, entityType, String(body.entity_id), String(body.evidence_type).toUpperCase(), storageKey, String(body.content_hash), body.captured_at || null, context.userId, deviceId, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
     try {
       await env.DB.prepare(`INSERT INTO evidence (evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, captured_at, captured_by, device_id, latitude, longitude, accuracy_meters, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values).run();
     } catch (err) {
       if (/unique|constraint/i.test(String(err?.message || err))) return json({ error: 'conflict', detail: 'evidence_already_exists' }, 409);
       return json({ error: 'create_failed' }, 500);
     }
-    await audit(env, context, projectId, evidenceId, 'CREATE', { entity_type: body.entity_type, entity_id: body.entity_id });
-    const row = await env.DB.prepare(`SELECT * FROM evidence WHERE evidence_id = ?`).bind(evidenceId).first();
-    return json(row, 201);
+    await audit(env, context, projectId, evidenceId, 'CREATE', { entity_type: entityType, entity_id: body.entity_id, device_id: deviceId });
+    return json(await getEvidence(env, context, projectId, evidenceId), 201);
   }
 
   if (request.method === 'PUT' && id) {
-    if (context.role !== 'OWNER' && context.role !== 'ADMIN' && context.role !== 'MANAGER' && context.role !== 'REVIEWER') return json({ error: 'forbidden' }, 403);
+    if (!REVIEW_ROLES.has(context.role)) return json({ error: 'forbidden' }, 403);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
-    const status = parsed.value.status;
-    if (!CONFLICT_STATUSES.has(status) && !['PENDING','VERIFIED','REJECTED'].includes(status)) return json({ error: 'invalid_status' }, 400);
+    const status = String(parsed.value.status || '').toUpperCase();
+    if (!['PENDING', 'VERIFIED', 'REJECTED'].includes(status)) return json({ error: 'invalid_status' }, 400);
     const current = await env.DB.prepare(`SELECT evidence_id, status FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!current) return json({ error: 'not_found' }, 404);
-    await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ?`).bind(status, new Date().toISOString(), id, context.organizationId, projectId).run();
-    await audit(env, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status });
+    if (current.status !== 'PENDING' && status !== current.status) return json({ error: 'evidence_status_locked', status: current.status }, 409);
+    const now = new Date().toISOString();
+    await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ?`).bind(status, now, id, context.organizationId, projectId).run();
+    await audit(env, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status, device_id: request.headers.get('X-Device-ID') || null });
     return json({ evidence_id: id, status });
   }
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+async function entityBelongsToProject(env, context, projectId, entityType, entityId) {
+  const config = ENTITY_TABLES[entityType];
+  if (!config) return false;
+  const row = await env.DB.prepare(`SELECT ${config.id} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(entityId, context.organizationId, projectId).first();
+  return Boolean(row);
+}
+
+function normalizeEvidenceKey(storageKey, organizationId, projectId, evidenceId) {
+  const requested = String(storageKey || '').replace(/^\/+/, '');
+  if (!requested || requested.includes('..') || requested.startsWith('models/')) return null;
+  const prefix = `evidence/${organizationId}/${projectId}/${evidenceId}/`;
+  return requested.startsWith(prefix) ? requested : `${prefix}${requested.split('/').pop()}`;
+}
+
+async function getEvidence(env, context, projectId, evidenceId) {
+  return env.DB.prepare(`SELECT * FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(evidenceId, context.organizationId, projectId).first();
+}
+
+async function uploadEvidence(request, env, context, projectId, evidenceId) {
+  const evidence = await getEvidence(env, context, projectId, evidenceId);
+  if (!evidence) return json({ error: 'not_found' }, 404);
+  if (!env.MODELS || typeof env.MODELS.put !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
+  const lengthHeader = request.headers.get('Content-Length');
+  if (!lengthHeader) return json({ error: 'content_length_required' }, 411);
+  const length = Number(lengthHeader);
+  if (!Number.isInteger(length) || length < 1) return json({ error: 'invalid_content_length' }, 400);
+  if (length > MAX_EVIDENCE_BYTES) return json({ error: 'file_too_large', max_bytes: MAX_EVIDENCE_BYTES }, 413);
+  if (!request.body) return json({ error: 'empty_body' }, 400);
+  const contentType = request.headers.get('Content-Type') || 'application/octet-stream';
+  if (contentType.length > 200) return json({ error: 'invalid_content_type' }, 400);
+  const object = await env.MODELS.put(evidence.storage_key, request.body, { httpMetadata: { contentType } });
+  await audit(env, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, device_id: request.headers.get('X-Device-ID') || null });
+  return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null }, 201);
+}
+
+async function downloadEvidence(env, context, projectId, evidenceId) {
+  const evidence = await getEvidence(env, context, projectId, evidenceId);
+  if (!evidence) return json({ error: 'not_found' }, 404);
+  if (!env.MODELS || typeof env.MODELS.get !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
+  const object = await env.MODELS.get(evidence.storage_key);
+  if (!object) return json({ error: 'object_not_found' }, 404);
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set('ETag', object.httpEtag);
+  headers.set('Cache-Control', 'private, no-store');
+  headers.set('Access-Control-Allow-Origin', '*');
+  return new Response(object.body, { status: 200, headers });
 }
 
 async function handleConflicts(request, env, context, url) {
@@ -94,14 +161,14 @@ async function handleConflicts(request, env, context, url) {
     const writeAccess = await requireProjectAccess(context, projectId, env, 'review');
     if (!writeAccess.ok) return withCors(writeAccess.response);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
-    const status = parsed.value.resolution_status;
-    if (!['ACCEPTED','REJECTED','MERGED'].includes(status)) return json({ error: 'invalid_resolution' }, 400);
+    const status = String(parsed.value.resolution_status || '').toUpperCase();
+    if (!['ACCEPTED', 'REJECTED', 'MERGED'].includes(status)) return json({ error: 'invalid_resolution' }, 400);
     const current = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: current.resolution_status }, 409);
     const now = new Date().toISOString();
     await env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId).run();
-    await audit(env, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id });
+    await audit(env, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null });
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
   return json({ error: 'method_not_allowed' }, 405);
@@ -125,12 +192,27 @@ async function handleAudit(request, env, context, url) {
 }
 
 async function audit(env, context, projectId, entityId, action, detail) {
-  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind('EVIDENCE', entityId, action, context.userId, context.organizationId, projectId, null, JSON.stringify(detail || {})).run();
+  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind('EVIDENCE', entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {})).run();
 }
 
 async function parseJson(request) {
-  try { const value = await request.json(); if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, response: json({ error: 'invalid_payload' }, 400) }; return { ok: true, value }; }
-  catch { return { ok: false, response: json({ error: 'invalid_json' }, 400) }; }
+  try {
+    const value = await request.json();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, response: json({ error: 'invalid_payload' }, 400) };
+    return { ok: true, value };
+  } catch {
+    return { ok: false, response: json({ error: 'invalid_json' }, 400) };
+  }
 }
-function withCors(response) { const headers = new Headers(response.headers); headers.set('Access-Control-Allow-Origin', '*'); headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS'); headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Project-ID, X-Device-ID'); return new Response(response.body, { status: response.status, headers }); }
-function json(body, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }); }
+
+function withCors(response) {
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Project-ID, X-Device-ID');
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+}
