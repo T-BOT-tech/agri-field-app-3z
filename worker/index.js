@@ -4,6 +4,7 @@
 import { EUDR_POLYGON_THRESHOLD_HA, idFieldForEntity, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
+import { handleEvidenceConflictApi } from './evidence-api.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -24,6 +25,8 @@ export default {
     if (url.pathname === '/api/v1/projects' && request.method === 'GET') return handleProjects(env, context);
     const operational = await handleOperationalApi(request, env, context, url);
     if (operational) return operational;
+    const evidenceConflict = await handleEvidenceConflictApi(request, env, context, url);
+    if (evidenceConflict) return evidenceConflict;
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
     if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
     if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
