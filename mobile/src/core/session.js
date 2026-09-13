@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 const TOKEN_KEY = 'agri.auth.access_token';
+const REFRESH_TOKEN_KEY = 'agri.auth.refresh_token';
 const PROJECT_KEY = 'agri.active_project_id';
 const DEVICE_KEY = 'agri.device_id';
 
@@ -22,10 +23,19 @@ export async function setAuthToken(token) {
 }
 
 export function getAuthToken() { return SecureStore.getItemAsync(TOKEN_KEY); }
+export function getRefreshToken() { return SecureStore.getItemAsync(REFRESH_TOKEN_KEY); }
+export function setRefreshToken(token) {
+  return token
+    ? SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK })
+    : SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+}
 
 export async function clearAuthSession() {
-  await SecureStore.deleteItemAsync(TOKEN_KEY);
-  await AsyncStorage.removeItem(PROJECT_KEY);
+  await Promise.all([
+    SecureStore.deleteItemAsync(TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    AsyncStorage.removeItem(PROJECT_KEY),
+  ]);
 }
 
 export function getProjectId() { return AsyncStorage.getItem(PROJECT_KEY); }
