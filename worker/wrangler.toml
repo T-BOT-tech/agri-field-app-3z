@@ -5,7 +5,8 @@ compatibility_date = "2025-01-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "agri-field-db"
-database_id = "856f255a-051b-4d8e-b69f-1099065a8f6b"
+database_id = "856f255a-051b-4d8e-b69f-1099065a8f2"
+migrations_dir = "migrations"
 
 [[r2_buckets]]
 binding = "MODELS"
