@@ -8,6 +8,13 @@ database_name = "agri-field-db"
 database_id = "856f255a-051b-4d8e-b69f-1099065a8f2"
 migrations_dir = "migrations"
 
+# Dedicated evidence bucket. Keep evidence isolated from model artifacts.
+# Provision this bucket before deploying a production worker.
+[[r2_buckets]]
+binding = "EVIDENCE"
+bucket_name = "agri-field-evidence"
+
+# Legacy model-artifact bucket retained for existing model workflows.
 [[r2_buckets]]
 binding = "MODELS"
 bucket_name = "agri-field-db-r2"
