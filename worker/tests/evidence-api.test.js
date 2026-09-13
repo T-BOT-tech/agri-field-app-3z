@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { handleEvidenceConflictApi } from '../evidence-api.js';
+
+function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
+  const rows = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
+                if (sql.includes('FROM farmers')) return farmerExists ? { farmer_id: args[0] } : null;
+                if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
+                return null;
+              },
+              async all() { return { results: [] }; },
+              async run() { rows.push({ sql, args }); return {}; },
+            };
+          },
+        };
+      },
+    },
+    MODELS: upload || {
+      async put() { return { etag: 'etag-1' }; },
+      async get() { return null; },
+    },
+    _rows: rows,
+  };
+  return env;
+}
+
+const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER' };
+
+it('requires a project boundary', async () => {
+  const response = await handleEvidenceConflictApi(
+    new Request('https://worker.test/api/v1/evidence', { method: 'GET' }),
+    mockEnv(),
+    context,
+    new URL('https://worker.test/api/v1/evidence'),
+  );
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'project_id_required' });
+});
+
+describe('evidence metadata', () => {
+  it('rejects an entity outside the supported evidence entity types', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'ORGANIZATION', entity_id: 'org-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: 'hash-1' }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      mockEnv(),
+      context,
+      url,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid_entity_type' });
+  });
+
+  it('rejects an evidence record whose referenced farmer is not in the project', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'FARMER', entity_id: 'farmer-404', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: 'hash-1' }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      mockEnv({ farmerExists: false }),
+      context,
+      url,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'entity_not_found' });
+  });
+});
+
+describe('evidence upload', () => {
+  it('requires an explicit content length before writing to R2', async () => {
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload');
+    const env = mockEnv({ evidence });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body: 'image-bytes', headers: { 'Content-Type': 'image/jpeg' } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(411);
+    expect(await response.json()).toEqual({ error: 'content_length_required' });
+    expect(env._rows).toHaveLength(0);
+  });
+
+  it('rejects uploads larger than the evidence limit without touching storage', async () => {
+    const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload');
+    let putCalled = false;
+    const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body: 'x', headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(26 * 1024 * 1024) } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(413);
+    expect(putCalled).toBe(false);
+  });
+});
