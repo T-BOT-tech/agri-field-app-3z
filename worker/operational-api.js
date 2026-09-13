@@ -3,7 +3,7 @@ import { requireProjectAccess } from './auth.js';
 const RESOURCE_CONFIG = {
   farmers: {
     table: 'farmers', id: 'farmer_id', fields: ['farmer_id','national_id','first_name','last_name','phone_number','gender','date_of_birth','village_name','cooperative_id','qr_code_hash','biometric_voice_hash','credit_score','sync_status','created_at','updated_at','deleted_at','organization_id','project_id','created_by','updated_by','device_id','version'],
-    required: ['first_name','last_name','village_name','qr_code_hash'],
+    required: ['first_name','last_name','village_name'],
   },
   plots: {
     table: 'plots', id: 'plot_id', fields: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
@@ -23,22 +23,23 @@ export async function handleOperationalApi(request, env, context, url) {
   const access = await requireProjectAccess(context, projectId, env, request.method === 'GET' ? 'read' : 'write');
   if (!access.ok) return withCors(access.response);
 
-  if (request.method === 'GET') return listOrGet(request, env, context, url, config, projectId, id);
+  if (request.method === 'GET') return listOrGet(env, context, url, config, projectId, id);
   if (request.method === 'POST' && !id) return create(request, env, context, config, projectId);
   if (request.method === 'PUT' && id) return update(request, env, context, config, projectId, id);
-  if (request.method === 'DELETE' && id) return remove(env, context, config, projectId, id);
+  if (request.method === 'DELETE' && id) return remove(request, env, context, config, projectId, id);
   return json({ error: 'method_not_allowed' }, 405);
 }
 
-async function listOrGet(request, env, context, url, config, projectId, id) {
+async function listOrGet(env, context, url, config, projectId, id) {
+  const deletedFilter = config.table === 'farmers' ? ' AND deleted_at IS NULL' : '';
   if (id) {
-    const row = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
+    const row = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ?${deletedFilter} LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!row) return json({ error: 'not_found' }, 404);
     return json(row);
   }
   const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 50), 1), 100);
   const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0);
-  const { results } = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE organization_id = ? AND project_id = ? ORDER BY updated_at DESC, ${config.id} DESC LIMIT ? OFFSET ?`).bind(context.organizationId, projectId, limit, offset).all();
+  const { results } = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE organization_id = ? AND project_id = ?${deletedFilter} ORDER BY updated_at DESC, ${config.id} DESC LIMIT ? OFFSET ?`).bind(context.organizationId, projectId, limit, offset).all();
   return json({ data: results || [], limit, offset });
 }
 
@@ -46,6 +47,10 @@ async function create(request, env, context, config, projectId) {
   const body = await parseJson(request);
   if (!body.ok) return body.response;
   for (const field of config.required) if (body.value[field] === undefined || body.value[field] === null || body.value[field] === '') return json({ error: 'missing_field', field }, 400);
+  if (config.table === 'plots' && body.value.farmer_id) {
+    const farmer = await findFarmer(env, context, projectId, body.value.farmer_id);
+    if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+  }
   const id = String(body.value[config.id] || crypto.randomUUID());
   const now = new Date().toISOString();
   const values = { ...body.value, [config.id]: id, organization_id: context.organizationId, project_id: projectId, created_by: context.userId, updated_by: context.userId, created_at: body.value.created_at || now, updated_at: now, version: 1 };
@@ -54,23 +59,27 @@ async function create(request, env, context, config, projectId) {
   try {
     await env.DB.prepare(`INSERT INTO ${config.table} (${columns.join(', ')}) VALUES (${placeholders})`).bind(...columns.map((field) => values[field])).run();
   } catch (err) {
-    if (String(err.message || '').toLowerCase().includes('unique')) return json({ error: 'conflict', detail: 'resource_already_exists' }, 409);
+    if (/unique|constraint/i.test(String(err.message || err))) return json({ error: 'conflict', detail: 'resource_already_exists' }, 409);
     return json({ error: 'create_failed' }, 500);
   }
   await audit(env, context, projectId, config.table.toUpperCase(), id, 'CREATE');
-  return json({ ...values, [config.id]: id }, 201);
+  return json(values, 201);
 }
 
 async function update(request, env, context, config, projectId, id) {
   const body = await parseJson(request);
   if (!body.ok) return body.response;
   const current = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
-  if (!current) return json({ error: 'not_found' }, 404);
+  if (!current || (config.table === 'farmers' && current.deleted_at)) return json({ error: 'not_found' }, 404);
+  if (config.table === 'plots' && body.value.farmer_id !== undefined) {
+    const farmer = await findFarmer(env, context, projectId, body.value.farmer_id);
+    if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+  }
   const expectedVersion = body.value.version === undefined ? Number(current.version || 1) : Number(body.value.version);
   const currentVersion = Number(current.version || 1);
   if (!Number.isInteger(expectedVersion) || expectedVersion !== currentVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   const protectedFields = new Set(['organization_id','project_id','created_by','created_at',config.id]);
-  const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field));
+  const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field) && field !== 'version');
   if (!changes.length) return json(current);
   const nextVersion = currentVersion + 1;
   const assignments = [...changes.map((field) => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'version = ?'];
@@ -82,21 +91,30 @@ async function update(request, env, context, config, projectId, id) {
   return json(row);
 }
 
-async function remove(env, context, config, projectId, id) {
-  const current = await env.DB.prepare(`SELECT ${config.id}, version FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
-  if (!current) return json({ error: 'not_found' }, 404);
+async function remove(request, env, context, config, projectId, id) {
+  const current = await env.DB.prepare(`SELECT ${config.id}, version, deleted_at FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
+  if (!current || (config.table === 'farmers' && current.deleted_at)) return json({ error: 'not_found' }, 404);
+  const requestedVersion = request.headers.get('If-Match-Version');
+  const currentVersion = Number(current.version || 1);
+  if (requestedVersion !== null && Number(requestedVersion) !== currentVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   const now = new Date().toISOString();
+  let result;
   if (config.table === 'farmers') {
-    await env.DB.prepare(`UPDATE farmers SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE farmer_id = ? AND organization_id = ? AND project_id = ?`).bind(now, now, context.userId, id, context.organizationId, projectId).run();
+    result = await env.DB.prepare(`UPDATE farmers SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(now, now, context.userId, id, context.organizationId, projectId, currentVersion).run();
   } else {
-    await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ?`).bind(id, context.organizationId, projectId).run();
+    result = await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(id, context.organizationId, projectId, currentVersion).run();
   }
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE');
+  if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+  await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion });
   return json({ deleted: true, id });
 }
 
+async function findFarmer(env, context, projectId, farmerId) {
+  return env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`).bind(farmerId, context.organizationId, projectId).first();
+}
+
 async function audit(env, context, projectId, entityType, entityId, action, detail = {}) {
-  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, null, JSON.stringify(detail)).run();
+  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, context.deviceId || null, JSON.stringify(detail)).run();
 }
 
 async function parseJson(request) {
@@ -111,7 +129,7 @@ function withCors(response) {
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID, If-Match-Version');
   return new Response(response.body, { status: response.status, headers });
 }
 
