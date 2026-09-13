@@ -1,5 +1,53 @@
+-- Canonical schema for fresh D1 databases.
+-- Existing databases must use worker/migrations/*.sql.
+
+CREATE TABLE IF NOT EXISTS organizations (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT,
+  phone TEXT,
+  role TEXT NOT NULL DEFAULT 'VIEWER',
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (organization_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  project_type TEXT NOT NULL DEFAULT 'AGRICULTURE',
+  configuration_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (project_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS farmers (
   farmer_id TEXT PRIMARY KEY,
+  organization_id TEXT,
+  project_id TEXT,
   national_id TEXT UNIQUE,
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
@@ -12,6 +60,10 @@ CREATE TABLE IF NOT EXISTS farmers (
   biometric_voice_hash TEXT,
   credit_score INTEGER DEFAULT 0,
   sync_status TEXT DEFAULT 'PENDING',
+  created_by TEXT,
+  updated_by TEXT,
+  device_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   deleted_at TEXT
@@ -19,6 +71,8 @@ CREATE TABLE IF NOT EXISTS farmers (
 
 CREATE TABLE IF NOT EXISTS plots (
   plot_id TEXT PRIMARY KEY,
+  organization_id TEXT,
+  project_id TEXT,
   farmer_id TEXT,
   plot_code TEXT UNIQUE,
   plot_name TEXT DEFAULT 'Main Plot',
@@ -31,12 +85,18 @@ CREATE TABLE IF NOT EXISTS plots (
   primary_crop TEXT,
   planting_year INTEGER,
   sync_status TEXT DEFAULT 'PENDING',
+  created_by TEXT,
+  updated_by TEXT,
+  device_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS surveys (
   survey_id TEXT PRIMARY KEY,
+  organization_id TEXT,
+  project_id TEXT,
   plot_id TEXT,
   farmer_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
@@ -54,6 +114,10 @@ CREATE TABLE IF NOT EXISTS surveys (
   gps_longitude REAL,
   gps_accuracy_meters REAL,
   sync_status TEXT DEFAULT 'PENDING',
+  created_by TEXT,
+  updated_by TEXT,
+  device_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -61,6 +125,9 @@ CREATE TABLE IF NOT EXISTS surveys (
 CREATE TABLE IF NOT EXISTS survey_schemas (
   schema_id TEXT NOT NULL,
   version INTEGER NOT NULL,
+  organization_id TEXT,
+  project_id TEXT,
+  created_by TEXT,
   title TEXT NOT NULL,
   description TEXT,
   schema_json TEXT NOT NULL,
@@ -72,6 +139,9 @@ CREATE TABLE IF NOT EXISTS survey_schemas (
 
 CREATE TABLE IF NOT EXISTS marketplace_templates (
   template_id TEXT PRIMARY KEY,
+  organization_id TEXT,
+  project_id TEXT,
+  created_by TEXT,
   name TEXT NOT NULL,
   description TEXT,
   version INTEGER NOT NULL,
@@ -84,6 +154,12 @@ CREATE TABLE IF NOT EXISTS marketplace_templates (
 
 CREATE TABLE IF NOT EXISTS sync_queue (
   queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  organization_id TEXT,
+  project_id TEXT,
+  actor_id TEXT,
+  device_id TEXT,
+  idempotency_key TEXT,
+  client_version TEXT,
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
   action TEXT NOT NULL,
@@ -98,6 +174,9 @@ CREATE TABLE IF NOT EXISTS sync_queue (
 
 CREATE TABLE IF NOT EXISTS audit_log (
   log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  organization_id TEXT,
+  project_id TEXT,
+  device_id TEXT,
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
   action TEXT NOT NULL,
@@ -105,3 +184,76 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS sync_events (
+  sync_event_id TEXT PRIMARY KEY,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  organization_id TEXT NOT NULL,
+  project_id TEXT,
+  actor_id TEXT,
+  device_id TEXT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  client_version TEXT,
+  payload_json TEXT NOT NULL,
+  received_at TEXT NOT NULL DEFAULT (datetime('now')),
+  applied_at TEXT,
+  status TEXT NOT NULL DEFAULT 'RECEIVED',
+  error_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS conflicts (
+  conflict_id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  project_id TEXT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  incoming_event_id TEXT NOT NULL,
+  current_version INTEGER,
+  incoming_version INTEGER,
+  current_payload_json TEXT,
+  incoming_payload_json TEXT NOT NULL,
+  resolution_status TEXT NOT NULL DEFAULT 'OPEN',
+  resolved_by TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  evidence_id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  project_id TEXT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  evidence_type TEXT NOT NULL,
+  storage_key TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  captured_at TEXT,
+  captured_by TEXT,
+  device_id TEXT,
+  latitude REAL,
+  longitude REAL,
+  accuracy_meters REAL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (organization_id, content_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_org ON users(organization_id);
+CREATE INDEX IF NOT EXISTS idx_projects_org ON projects(organization_id);
+CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_farmers_org_project ON farmers(organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_plots_org_project ON plots(organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_surveys_org_project ON surveys(organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_schemas_org_project ON survey_schemas(organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_templates_org_project ON marketplace_templates(organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_sync_queue_tenant ON sync_queue(organization_id, project_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_idempotency ON sync_queue(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_log(organization_id, project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sync_events_entity ON sync_events(organization_id, project_id, entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_sync_events_status ON sync_events(status, received_at);
+CREATE INDEX IF NOT EXISTS idx_conflicts_open ON conflicts(organization_id, project_id, resolution_status);
+CREATE INDEX IF NOT EXISTS idx_evidence_entity ON evidence(organization_id, project_id, entity_type, entity_id);
