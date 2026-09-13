@@ -72,7 +72,7 @@ describe('auth client', () => {
     const result = await selectProject(7);
 
     expect(result.id).toBe(7);
-    expect(session.setProjectId).toHaveBeenCalledWith(7);
+    expect(session.setProjectId).toHaveBeenCalledWith('7');
   });
 
   it('refuses to persist an unauthorized project', async () => {
