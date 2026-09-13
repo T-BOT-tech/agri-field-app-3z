@@ -1,4 +1,5 @@
 const encoder = new TextEncoder();
+let jwksCache = { url: null, expiresAt: 0, keys: [] };
 
 const ROLE_PERMISSIONS = {
   OWNER: new Set(['read', 'write', 'manage']),
@@ -13,11 +14,13 @@ export async function authenticateRequest(request, env) {
   const header = request.headers.get('Authorization') || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) return { ok: false, response: authError('missing_bearer_token') };
-  if (!env.JWT_SECRET) return { ok: false, response: authError('auth_not_configured', 503) };
+  if (!env.OIDC_JWKS_URL && !env.JWT_SECRET) return { ok: false, response: authError('auth_not_configured', 503) };
 
   let claims;
   try {
-    claims = await verifyJwt(match[1], env.JWT_SECRET, env.JWT_ISSUER, env.JWT_AUDIENCE);
+    claims = env.OIDC_JWKS_URL
+      ? await verifyOidcJwt(match[1], env.OIDC_JWKS_URL, env.JWT_ISSUER, env.JWT_AUDIENCE)
+      : await verifyJwt(match[1], env.JWT_SECRET, env.JWT_ISSUER, env.JWT_AUDIENCE);
   } catch {
     return { ok: false, response: authError('invalid_token') };
   }
@@ -62,6 +65,36 @@ export function authError(reason, status = 401) {
   return new Response(JSON.stringify({ error: reason }), { status, headers });
 }
 
+async function verifyOidcJwt(token, jwksUrl, issuer, audience) {
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('malformed');
+  const [encodedHeader, encodedPayload, signature] = parts;
+  const header = JSON.parse(fromBase64Url(encodedHeader));
+  if (header.typ !== 'JWT' || header.alg !== 'RS256' || !header.kid) throw new Error('algorithm');
+
+  const keys = await getJwksKeys(jwksUrl);
+  const jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  if (!jwk) throw new Error('signing_key');
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, fromBase64UrlBytes(signature), encoder.encode(`${encodedHeader}.${encodedPayload}`));
+  if (!valid) throw new Error('signature');
+
+  const payload = JSON.parse(fromBase64Url(encodedPayload));
+  validateClaims(payload, issuer, audience);
+  return payload;
+}
+
+async function getJwksKeys(url) {
+  const now = Date.now();
+  if (jwksCache.url === url && jwksCache.expiresAt > now) return jwksCache.keys;
+  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error('jwks_fetch');
+  const body = await response.json();
+  if (!Array.isArray(body.keys)) throw new Error('jwks_invalid');
+  jwksCache = { url, expiresAt: now + 5 * 60 * 1000, keys: body.keys };
+  return jwksCache.keys;
+}
+
 async function verifyJwt(token, secret, issuer, audience) {
   const parts = token.split('.');
   if (parts.length !== 3) throw new Error('malformed');
@@ -74,12 +107,16 @@ async function verifyJwt(token, secret, issuer, audience) {
   if (!valid) throw new Error('signature');
 
   const payload = JSON.parse(fromBase64Url(encodedPayload));
+  validateClaims(payload, issuer, audience);
+  return payload;
+}
+
+function validateClaims(payload, issuer, audience) {
   const now = Math.floor(Date.now() / 1000);
   if (payload.exp !== undefined && (!Number.isInteger(payload.exp) || payload.exp <= now)) throw new Error('expired');
   if (payload.nbf !== undefined && Number.isInteger(payload.nbf) && payload.nbf > now) throw new Error('not_yet_valid');
   if (issuer && payload.iss !== issuer) throw new Error('issuer');
   if (audience && !audienceMatches(payload.aud, audience)) throw new Error('audience');
-  return payload;
 }
 
 function audienceMatches(aud, expected) {
