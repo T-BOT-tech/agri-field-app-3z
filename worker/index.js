@@ -3,6 +3,7 @@
 
 import { EUDR_POLYGON_THRESHOLD_HA, idFieldForEntity, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
+import { handleOperationalApi } from './operational-api.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,6 +22,8 @@ export default {
     const context = auth.context;
     if (url.pathname === '/api/auth/me' && request.method === 'GET') return handleAuthMe(env, context);
     if (url.pathname === '/api/v1/projects' && request.method === 'GET') return handleProjects(env, context);
+    const operational = await handleOperationalApi(request, env, context, url);
+    if (operational) return operational;
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
     if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
     if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
@@ -30,7 +33,7 @@ export default {
 };
 
 async function handleAuthMe(env, context) {
-  const user = await env.DB.prepare(`SELECT id, username, role, status, organization_id, created_at FROM users WHERE id = ? LIMIT 1`).bind(context.userId).first();
+  const user = await env.DB.prepare(`SELECT id, name, email, phone, role, status, organization_id, created_at FROM users WHERE id = ? LIMIT 1`).bind(context.userId).first();
   const organization = await env.DB.prepare(`SELECT id, name, status FROM organizations WHERE id = ? LIMIT 1`).bind(context.organizationId).first();
   if (!user || !organization) return json({ error: 'session_context_not_found' }, 404);
   return json({ user, organization });
@@ -38,16 +41,15 @@ async function handleAuthMe(env, context) {
 
 async function handleProjects(env, context) {
   const { results } = await env.DB.prepare(`
-    SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
-           CASE WHEN p.organization_id = ? THEN 1 ELSE 0 END AS same_organization
+    SELECT p.id, p.name, p.project_type, p.status, p.configuration_json, p.created_at, p.updated_at
     FROM projects p
     LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = ? AND pm.status = 'ACTIVE'
     WHERE p.organization_id = ?
       AND p.status = 'ACTIVE'
       AND (pm.user_id IS NOT NULL OR ? IN ('OWNER', 'ADMIN'))
     ORDER BY p.name ASC, p.id ASC
-  `).bind(context.organizationId, context.userId, context.organizationId, context.role).all();
-  return json({ projects: (results || []).map(({ same_organization, ...project }) => project) });
+  `).bind(context.userId, context.organizationId, context.role).all();
+  return json({ projects: results || [] });
 }
 
 export async function handleSyncIngest(request, env, context) {
@@ -55,26 +57,21 @@ export async function handleSyncIngest(request, env, context) {
   const table = tableForEntity(entityType);
   const idField = idFieldForEntity(entityType);
   if (!table || !idField || !SUPPORTED_ENTITIES.includes(entityType)) return json({ status: 'REJECTED', reason: 'unknown_entity_type' }, 400);
-
   const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
   if (!idempotencyKey) return json({ status: 'REJECTED', reason: 'missing_idempotency_key' }, 400);
   if (idempotencyKey.length > 200) return json({ status: 'REJECTED', reason: 'idempotency_key_too_long' }, 400);
-
   let payload;
   try { payload = await request.json(); } catch { return json({ status: 'REJECTED', reason: 'invalid_json' }, 400); }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({ status: 'REJECTED', reason: 'invalid_payload' }, 400);
-
   const projectId = request.headers.get('X-Project-ID') || payload.project_id;
   const access = await requireProjectAccess(context, projectId, env, 'write');
   if (!access.ok) return withCors(access.response);
   const entityId = payload[idField];
   if (!entityId) return json({ status: 'REJECTED', reason: 'missing_entity_id' }, 400);
   if (payload.action && !['CREATE', 'UPDATE'].includes(payload.action)) return json({ status: 'REJECTED', reason: 'unsupported_operation' }, 400);
-
   payload.organization_id = context.organizationId;
   payload.project_id = projectId;
   payload.updated_by = context.userId;
-
   if (entityType === 'SURVEY') {
     const expectedHash = await sha256Hex(surveyMerklePayload(payload));
     if (expectedHash !== payload.merkle_proof_hash) return json({ status: 'REJECTED', reason: 'tampered_data' }, 422);
@@ -85,21 +82,17 @@ export async function handleSyncIngest(request, env, context) {
       if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) payload.eudr_deforestation_risk = 'WARNING';
     } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
   }
-
   try {
     const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first();
     if (replay) return replayResponse(replay);
-
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
-
     const incomingVersion = normalizeVersion(payload.version, 1);
     const currentVersion = existing ? normalizeVersion(existing.version, 1) : null;
     const operation = existing ? 'UPDATE' : 'CREATE';
     const eventId = crypto.randomUUID();
     const receivedAt = new Date().toISOString();
     const payloadJson = JSON.stringify(payload);
-
     if (existing && incomingVersion <= currentVersion) {
       const conflictId = crypto.randomUUID();
       const conflictError = { reason: 'stale_version', conflict_id: conflictId, server_version: currentVersion, incoming_version: incomingVersion };
@@ -109,7 +102,6 @@ export async function handleSyncIngest(request, env, context) {
       await env.DB.batch([conflictStmt, eventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'stale_version', conflict_id: conflictId, event_id: eventId, server_version: currentVersion }, 409);
     }
-
     const upsertStmt = buildUpsertStatement(env.DB, entityType, table, idField, payload);
     const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
     const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
@@ -136,10 +128,7 @@ function replayResponse(event) {
   return json({ status: 'RECEIVED', event_id: event.sync_event_id, version }, 202);
 }
 
-function normalizeVersion(value, fallback) {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback;
-}
+function normalizeVersion(value, fallback) { const parsed = Number(value); return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback; }
 
 function buildUpsertStatement(db, entityType, table, idField, payload) {
   const columns = ALLOWED_COLUMNS[entityType].filter(c => Object.prototype.hasOwnProperty.call(payload, c));
@@ -152,10 +141,10 @@ function buildUpsertStatement(db, entityType, table, idField, payload) {
 }
 
 const ALLOWED_COLUMNS = {
-  FARMER: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'sync_status', 'created_at', 'updated_at', 'deleted_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  PLOT: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SURVEY: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'sync_status', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by', 'updated_by', 'device_id', 'version'],
-  SCHEMA: ['schema_id', 'version', 'title', 'description', 'schema_json', 'is_active', 'created_at', 'updated_at', 'organization_id', 'project_id', 'created_by'],
+  FARMER: ['farmer_id','national_id','first_name','last_name','phone_number','gender','date_of_birth','village_name','cooperative_id','qr_code_hash','biometric_voice_hash','credit_score','sync_status','created_at','updated_at','deleted_at','organization_id','project_id','created_by','updated_by','device_id','version'],
+  PLOT: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
+  SURVEY: ['survey_id','plot_id','farmer_id','agent_id','schema_id','schema_version','estimated_yield_kg','actual_harvest_kg','pest_infestation_level','survey_duration_seconds','form_data_json','confidence_rating','photo_manifest_json','merkle_proof_hash','gps_latitude','gps_longitude','gps_accuracy_meters','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
+  SCHEMA: ['schema_id','version','title','description','schema_json','is_active','created_at','updated_at','organization_id','project_id','created_by'],
 };
 
 function auditStatement(db, context, projectId, entityType, entityId, action, detail) {
@@ -165,10 +154,8 @@ function auditStatement(db, context, projectId, entityType, entityId, action, de
 async function handleSchemasLatest(url, env, context) {
   const schemaId = url.searchParams.get('schema_id');
   const projectId = url.searchParams.get('project_id');
-  if (projectId) {
-    const access = await requireProjectAccess(context, projectId, env, 'read');
-    if (!access.ok) return withCors(access.response);
-  }
+  if (!schemaId) return json({ error: 'schema_id_required' }, 400);
+  if (projectId) { const access = await requireProjectAccess(context, projectId, env, 'read'); if (!access.ok) return withCors(access.response); }
   const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (? IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first();
   if (!row) return json({ error: 'not_found' }, 404);
   return json(row);
@@ -197,6 +184,5 @@ function withCors(response) {
   return new Response(response.body, { status: response.status, headers });
 }
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-}
+function json(body, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }); }
+function isUniqueConstraintError(err) { return /unique|constraint/i.test(String(err?.message || err)); }
