@@ -13,6 +13,10 @@ function dbFor({ project, member } = {}) {
   };
 }
 
+function envFor(options) {
+  return { DB: dbFor(options) };
+}
+
 describe('tenant authorization', () => {
   const context = { userId: 'user-a', organizationId: 'org-a', role: 'FIELD_AGENT' };
 
@@ -20,7 +24,7 @@ describe('tenant authorization', () => {
     const result = await requireProjectAccess(
       context,
       'project-a',
-      dbFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
       'read',
     );
     expect(result.ok).toBe(true);
@@ -30,7 +34,7 @@ describe('tenant authorization', () => {
     const result = await requireProjectAccess(
       context,
       'project-b',
-      dbFor({ project: { id: 'project-b', organization_id: 'org-b', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
+      envFor({ project: { id: 'project-b', organization_id: 'org-b', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
       'read',
     );
     expect(result.ok).toBe(false);
@@ -41,7 +45,7 @@ describe('tenant authorization', () => {
     const result = await requireProjectAccess(
       context,
       'project-a',
-      dbFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
       'manage',
     );
     expect(result.ok).toBe(false);
