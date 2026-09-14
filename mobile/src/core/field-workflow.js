@@ -67,6 +67,22 @@ export async function uploadEvidenceBytes(evidenceId, bytes, contentHash, conten
   return response.json();
 }
 
+/**
+ * Recover records left in UPLOADING after an app crash or process kill.
+ * The row is durable, and the evidence ID is deterministic, so retrying is safe.
+ */
+export async function recoverInterruptedEvidenceQueue(db) {
+  const interrupted = await db.query('evidence_queue').find({ status: 'UPLOADING' });
+  const now = new Date().toISOString();
+  for (const item of interrupted) {
+    await db.query('evidence_queue').update(
+      { evidence_id: item.evidence_id },
+      { status: 'PENDING', updated_at: now, last_error: 'recovered_after_restart' },
+    );
+  }
+  return interrupted.length;
+}
+
 /** Persist evidence before any network call. A deterministic evidence ID prevents duplicate records on retry. */
 export async function enqueueEvidence(db, input) {
   const evidenceId = input.evidenceId || `ev_${input.contentHash}`;
