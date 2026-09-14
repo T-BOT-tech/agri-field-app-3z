@@ -112,7 +112,6 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
 }
 
 export async function captureAndUploadEvidence(input, env = process.env) {
-  // Online convenience path. For real field capture use enqueueEvidence first.
   const metadata = await createEvidenceMetadata(input, env);
   return uploadEvidenceBytes(metadata.evidence_id, input.bytes, input.contentHash, input.contentType, env);
 }
