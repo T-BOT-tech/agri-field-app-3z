@@ -1,9 +1,8 @@
 // src/core/sync-manager.js
 // Authenticated offline sync with stable idempotency keys, tenant/project context,
-// conflict preservation, exponential backoff, and durable binary evidence retry.
+// conflict preservation, exponential backoff, and optional durable binary evidence retry.
 
 import { idFieldForEntity, tableForEntity } from '@agri-field/shared';
-import { processEvidenceQueue } from './field-workflow';
 
 const MAX_RETRIES = 6;
 const BASE_DELAY_MS = 2000;
@@ -12,11 +11,29 @@ const MAX_DELAY_MS = 5 * 60 * 1000;
 function legacyIdempotencyKey(queueId) { return `legacy-sync-${queueId}`; }
 
 export class OfflineSyncManager {
-  constructor(db, { pollIntervalMs = 15000, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict } = {}) {
-    this.db = db; this.pollIntervalMs = pollIntervalMs; this.getAuthToken = getAuthToken; this.getProjectId = getProjectId; this.getDeviceId = getDeviceId; this.onAuthRequired = onAuthRequired; this.onConflict = onConflict; this._timer = null; this._isSyncing = false;
+  constructor(db, { pollIntervalMs = 15000, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict, processEvidenceQueue: evidenceQueueProcessor = null } = {}) {
+    this.db = db;
+    this.pollIntervalMs = pollIntervalMs;
+    this.getAuthToken = getAuthToken;
+    this.getProjectId = getProjectId;
+    this.getDeviceId = getDeviceId;
+    this.onAuthRequired = onAuthRequired;
+    this.onConflict = onConflict;
+    this.evidenceQueueProcessor = evidenceQueueProcessor;
+    this._timer = null;
+    this._isSyncing = false;
   }
-  startBackgroundSync() { if (this._timer) return; this._timer = setInterval(() => this.runSyncCycle(), this.pollIntervalMs); this.runSyncCycle(); }
-  stopBackgroundSync() { if (this._timer) clearInterval(this._timer); this._timer = null; }
+
+  startBackgroundSync() {
+    if (this._timer) return;
+    this._timer = setInterval(() => this.runSyncCycle(), this.pollIntervalMs);
+    this.runSyncCycle();
+  }
+
+  stopBackgroundSync() {
+    if (this._timer) clearInterval(this._timer);
+    this._timer = null;
+  }
 
   async runSyncCycle() {
     if (this._isSyncing) return;
@@ -24,11 +41,12 @@ export class OfflineSyncManager {
     try {
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
       for (const item of pending.sort((a, b) => a.priority - b.priority)) await this._processItem(item);
-      // Evidence has binary payloads and therefore must not be pushed through the
-      // JSON Dync endpoint. It is persisted locally and retried independently.
-      await processEvidenceQueue(this.db, process.env);
-    } catch (err) { console.error('[SyncManager] cycle failed', err); }
-    finally { this._isSyncing = false; }
+      if (this.evidenceQueueProcessor) await this.evidenceQueueProcessor(this.db, process.env);
+    } catch (err) {
+      console.error('[SyncManager] cycle failed', err);
+    } finally {
+      this._isSyncing = false;
+    }
   }
 
   async _getContext() {
@@ -41,7 +59,10 @@ export class OfflineSyncManager {
   }
 
   async _processItem(item) {
-    if (item.retry_count >= MAX_RETRIES) { await this._markFailed(item.queue_id, 'max_retries_exceeded'); return; }
+    if (item.retry_count >= MAX_RETRIES) {
+      await this._markFailed(item.queue_id, 'max_retries_exceeded');
+      return;
+    }
     const idempotencyKey = item.idempotency_key || legacyIdempotencyKey(item.queue_id);
     if (!item.idempotency_key) await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { idempotency_key: idempotencyKey, updated_at: new Date().toISOString() });
     await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PROCESSING', updated_at: new Date().toISOString() });
@@ -65,9 +86,11 @@ export class OfflineSyncManager {
       setTimeout(() => this.runSyncCycle(), delay);
     }
   }
+
   async _safeJson(res) { try { return await res.json(); } catch { return null; } }
   async _markFailed(queueId, error) { await this.db.query('sync_queue').update({ queue_id: queueId }, { status: 'FAILED', last_error: error, updated_at: new Date().toISOString() }); }
   _tableForEntity(entityType) { return tableForEntity(entityType); }
   _idFieldForEntity(entityType) { return idFieldForEntity(entityType); }
 }
+
 export class SyncAuthError extends Error { constructor(message) { super(message); this.name = 'SyncAuthError'; } }
