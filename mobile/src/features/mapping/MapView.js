@@ -13,6 +13,7 @@ import MapView, { Marker, Polygon, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
+import { db } from '../../core/database';
 
 // ─── MapView Component ──────────────────────────────────────────────
 
@@ -107,6 +108,20 @@ export default function MapViewScreen({ route }) {
     }
   };
 
+  const captureExistingPlotEvidence = async () => {
+    if (!plotId) return;
+    const plot = await db.query('plots').findOne({ plot_id: plotId });
+    if (!plot) {
+      Alert.alert('Plot', 'Plot record was not found offline.');
+      return;
+    }
+    navigation.navigate('EvidenceCapture', {
+      entityType: 'PLOT',
+      entityId: plotId,
+      evidenceType: 'PHOTO',
+    });
+  };
+
   if (loadingLocation) {
     return (
       <SafeAreaView style={styles.center}>
@@ -189,6 +204,12 @@ export default function MapViewScreen({ route }) {
           </TouchableOpacity>
         )}
 
+        {plotId && (
+          <TouchableOpacity style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
+            <Text style={styles.buttonText}>📸 Plot Evidence</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity
           style={styles.buttonCancel}
           onPress={() => navigation.goBack()}
@@ -224,6 +245,7 @@ const styles = StyleSheet.create({
   buttonInactive: { backgroundColor: '#2e7d32' },
   buttonUndo: { backgroundColor: '#f57c00', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonSave: { backgroundColor: '#2e7d32', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
+  evidenceButton: { backgroundColor: '#6a1b9a', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonDisabled: { opacity: 0.5 },
   buttonCancel: { backgroundColor: '#999', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonText: { color: '#fff', fontWeight: '600', fontSize: 14 },

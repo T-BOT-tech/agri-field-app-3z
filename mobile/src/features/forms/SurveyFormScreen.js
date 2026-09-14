@@ -5,7 +5,7 @@
 // the answers — FormRenderer itself is a pure, schema-driven view component.
 
 import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator, Text } from 'react-native';
+import { Alert, View, ActivityIndicator, Text } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { DEFAULT_SURVEY_SCHEMA } from '@agri-field/shared';
 import FormRenderer from './FormRenderer';
@@ -66,9 +66,25 @@ export default function SurveyFormScreen() {
       });
       // Dync enqueues the sync_queue entry automatically on insert.
 
-      navigation.navigate('SurveyList');
+      Alert.alert(
+        'Survey Saved',
+        'The survey is stored offline and queued for sync. You can attach photo evidence now.',
+        [
+          { text: 'Later', onPress: () => navigation.navigate('SurveyList') },
+          {
+            text: 'Capture Evidence',
+            onPress: () => navigation.navigate('EvidenceCapture', {
+              entityType: 'SURVEY',
+              entityId: surveyId,
+              evidenceType: 'PHOTO',
+              returnTo: 'SurveyList',
+            }),
+          },
+        ],
+      );
     } catch (err) {
       console.error('Survey save error:', err);
+      Alert.alert('Survey save failed', String(err?.message || err));
     } finally {
       setSaving(false);
     }
