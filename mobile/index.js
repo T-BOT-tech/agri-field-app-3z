@@ -10,6 +10,7 @@ import { OfflineSyncManager } from './src/core/sync-manager';
 import { EdgeModelLoader } from './src/core/model-loader';
 import { MarketplaceClient } from './src/features/marketplace/MarketplaceClient';
 import { getAuthToken, getDeviceId, getProjectId, hasAuthenticatedSession } from './src/core/session';
+import { processEvidenceQueue } from './src/core/field-workflow';
 
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
@@ -24,6 +25,7 @@ const syncManager = new OfflineSyncManager(db, {
   getAuthToken,
   getProjectId,
   getDeviceId,
+  processEvidenceQueue,
   onAuthRequired: () => console.warn('[SyncManager] Authentication required; sync paused.'),
   onConflict: ({ conflictId }) => console.warn('[SyncManager] Conflict preserved:', conflictId),
 });
