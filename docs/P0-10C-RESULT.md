@@ -1,0 +1,1 @@
+Plot and survey evidence capture is implemented.
