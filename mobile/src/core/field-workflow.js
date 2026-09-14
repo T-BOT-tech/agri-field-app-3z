@@ -1,14 +1,34 @@
 // mobile/src/core/field-workflow.js
-// Small orchestration boundary for the field workflow:
-// local capture -> authenticated evidence metadata -> binary upload.
-// Survey/farmer/plot writes remain offline-first and are synchronized by Dync.
+// Field workflow boundary: durable local evidence capture first, then
+// authenticated metadata + binary upload when connectivity/auth are available.
 
 import { getAuthToken, getDeviceId, getProjectId } from './session';
+
+const MAX_RETRIES = 6;
 
 function requireApiBase(env = process.env) {
   const value = env.NEXT_PUBLIC_API_URL || env.EXPO_PUBLIC_API_URL || env.API_URL;
   if (!value) throw new Error('api_url_missing');
   return String(value).replace(/\/$/, '');
+}
+
+function exactArrayBuffer(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes;
+  if (ArrayBuffer.isView(bytes)) return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  throw new Error('evidence_bytes_invalid');
+}
+
+function base64ToBytes(value) {
+  const binary = globalThis.atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function readLocalBytes(uri) {
+  const FileSystem = await import('expo-file-system');
+  const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+  return base64ToBytes(encoded);
 }
 
 async function authenticatedRequest(path, options = {}, env = process.env) {
@@ -17,75 +37,82 @@ async function authenticatedRequest(path, options = {}, env = process.env) {
   const deviceId = await getDeviceId();
   if (!token) throw new Error('authentication_required');
   if (!projectId) throw new Error('project_required');
-
   const headers = new Headers(options.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
   headers.set('X-Project-ID', projectId);
   headers.set('X-Device-ID', deviceId);
-
   return fetch(`${requireApiBase(env)}${path}`, { ...options, headers });
 }
 
-export async function createEvidenceMetadata({
-  entityType,
-  entityId,
-  evidenceType,
-  evidenceId,
-  contentHash,
-  capturedAt = new Date().toISOString(),
-  latitude = null,
-  longitude = null,
-  accuracyMeters = null,
-  metadata = {},
-  fileName = 'evidence.bin',
-}, env = process.env) {
+export async function createEvidenceMetadata({ entityType, entityId, evidenceType, evidenceId, contentHash, capturedAt = new Date().toISOString(), latitude = null, longitude = null, accuracyMeters = null, metadata = {}, fileName = 'evidence.bin' }, env = process.env) {
   if (!entityType || !entityId || !evidenceType || !contentHash) throw new Error('evidence_metadata_required');
   const response = await authenticatedRequest('/api/v1/evidence', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...(evidenceId ? { evidence_id: evidenceId } : {}),
-      entity_type: entityType,
-      entity_id: entityId,
-      evidence_type: evidenceType,
-      content_hash: contentHash,
-      storage_key: fileName,
-      captured_at: capturedAt,
-      latitude,
-      longitude,
-      accuracy_meters: accuracyMeters,
-      metadata,
-    }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...(evidenceId ? { evidence_id: evidenceId } : {}), entity_type: entityType, entity_id: entityId, evidence_type: evidenceType, content_hash: contentHash, storage_key: fileName, captured_at: capturedAt, latitude, longitude, accuracy_meters: accuracyMeters, metadata }),
   }, env);
-  if (!response.ok) throw new Error(`evidence_metadata_failed_${response.status}`);
+  if (!response.ok && response.status !== 409) throw new Error(`evidence_metadata_failed_${response.status}`);
+  if (response.status === 409 && evidenceId) return { evidence_id: evidenceId, status: 'PENDING' };
   return response.json();
 }
 
 export async function uploadEvidenceBytes(evidenceId, bytes, contentHash, contentType = 'application/octet-stream', env = process.env) {
   if (!evidenceId || !bytes || !contentHash) throw new Error('evidence_upload_required');
-  const body = bytes instanceof ArrayBuffer ? bytes : bytes.buffer;
+  const body = exactArrayBuffer(bytes);
   const response = await authenticatedRequest(`/api/v1/evidence/${encodeURIComponent(evidenceId)}/upload`, {
     method: 'PUT',
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': String(bytes.byteLength),
-      'X-Content-SHA256': contentHash,
-    },
+    headers: { 'Content-Type': contentType, 'Content-Length': String(body.byteLength), 'X-Content-SHA256': contentHash },
     body,
   }, env);
   if (!response.ok) throw new Error(`evidence_upload_failed_${response.status}`);
   return response.json();
 }
 
-export async function captureAndUploadEvidence(input, env = process.env) {
-  // This function is deliberately explicit: the caller owns local capture and
-  // hashing, while this boundary owns tenant/auth headers and Worker calls.
-  const metadata = await createEvidenceMetadata(input, env);
-  try {
-    return await uploadEvidenceBytes(metadata.evidence_id, input.bytes, input.contentHash, input.contentType, env);
-  } catch (error) {
-    // Metadata remains PENDING, allowing a later retry without inventing a new
-    // evidence record. The caller can persist metadata locally if offline.
-    throw error;
+/** Persist evidence before any network call. A deterministic evidence ID prevents duplicate records on retry. */
+export async function enqueueEvidence(db, input) {
+  const evidenceId = input.evidenceId || `ev_${input.contentHash}`;
+  if (!input.localUri || !input.contentHash || !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) throw new Error('evidence_queue_required');
+  const now = new Date().toISOString();
+  const existing = await db.query('evidence_queue').findOne({ evidence_id: evidenceId });
+  if (existing) return existing;
+  const row = {
+    evidence_id: evidenceId, entity_type: input.entityType, entity_id: input.entityId, evidence_type: input.evidenceType,
+    local_uri: input.localUri, content_hash: input.contentHash.toLowerCase(), content_length: input.contentLength,
+    content_type: input.contentType || 'application/octet-stream', captured_at: input.capturedAt || now,
+    latitude: input.latitude ?? null, longitude: input.longitude ?? null, accuracy_meters: input.accuracyMeters ?? null,
+    metadata_json: JSON.stringify(input.metadata || {}), file_name: input.fileName || 'evidence.bin', status: 'PENDING',
+    retry_count: 0, last_error: null, created_at: now, updated_at: now,
+  };
+  await db.query('evidence_queue').insert(row);
+  return row;
+}
+
+export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes } = {}) {
+  const token = await getAuthToken();
+  const projectId = await getProjectId();
+  if (!token || !projectId) return { uploaded: 0, deferred: true };
+  const pending = await db.query('evidence_queue').find({ status: 'PENDING' });
+  let uploaded = 0;
+  for (const item of pending) {
+    if (item.retry_count >= MAX_RETRIES) continue;
+    const now = new Date().toISOString();
+    await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
+    try {
+      await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
+      const bytes = await readBytes(item.local_uri);
+      if (bytes.byteLength !== item.content_length) throw new Error('local_content_length_mismatch');
+      await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
+      uploaded += 1;
+    } catch (error) {
+      const retryCount = item.retry_count + 1;
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
+    }
   }
+  return { uploaded, deferred: false };
+}
+
+export async function captureAndUploadEvidence(input, env = process.env) {
+  // Online convenience path. For real field capture use enqueueEvidence first.
+  const metadata = await createEvidenceMetadata(input, env);
+  return uploadEvidenceBytes(metadata.evidence_id, input.bytes, input.contentHash, input.contentType, env);
 }
