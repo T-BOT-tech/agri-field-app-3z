@@ -17,6 +17,7 @@ import QRScanner from './src/features/farmers/QRScanner';
 import MapView from './src/features/mapping/MapView';
 import SurveyFormScreen from './src/features/forms/SurveyFormScreen';
 import SurveyList from './src/features/forms/SurveyList';
+import EvidenceCaptureScreen from './src/features/evidence/EvidenceCaptureScreen';
 import SettingsScreen from './src/features/settings/SettingsScreen';
 
 const syncManager = new OfflineSyncManager(db, {
@@ -73,6 +74,7 @@ function App() {
         <Stack.Screen name="MapView" component={MapView} />
         <Stack.Screen name="FormRenderer" component={SurveyFormScreen} />
         <Stack.Screen name="SurveyList" component={SurveyList} />
+        <Stack.Screen name="EvidenceCapture" component={EvidenceCaptureScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
