@@ -1,0 +1,95 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./session', () => ({
+  getAuthToken: vi.fn(async () => 'jwt-token'),
+  getProjectId: vi.fn(async () => 'project-1'),
+  getDeviceId: vi.fn(async () => 'device-1'),
+}));
+
+import { enqueueEvidence, processEvidenceQueue } from './field-workflow';
+
+function makeDb(initialRows = []) {
+  const rows = new Map(initialRows.map((row) => [row.evidence_id, { ...row }]));
+  return {
+    rows,
+    query: (table) => {
+      if (table !== 'evidence_queue') throw new Error(`unexpected_table_${table}`);
+      return {
+        findOne: async ({ evidence_id }) => rows.get(evidence_id) || null,
+        find: async ({ status }) => [...rows.values()].filter((row) => row.status === status),
+        insert: async (row) => rows.set(row.evidence_id, { ...row }),
+        update: async ({ evidence_id }, patch) => rows.set(evidence_id, { ...rows.get(evidence_id), ...patch }),
+      };
+    },
+  };
+}
+
+function queuedRow(overrides = {}) {
+  return {
+    evidence_id: 'ev-test', entity_type: 'PLOT', entity_id: 'plot-1', evidence_type: 'PHOTO',
+    local_uri: 'file:///plot.jpg', content_hash: 'a'.repeat(64), content_length: 3,
+    content_type: 'image/jpeg', captured_at: null, latitude: null, longitude: null,
+    accuracy_meters: null, metadata_json: '{}', file_name: 'plot.jpg', status: 'PENDING',
+    retry_count: 0, last_error: null, ...overrides,
+  };
+}
+
+describe('evidence queue lifecycle', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('persists a deterministic pending record and returns the same record on duplicate enqueue', async () => {
+    const db = makeDb();
+    const input = { entityType: 'PLOT', entityId: 'plot-1', evidenceType: 'PHOTO', localUri: 'file:///plot.jpg', contentHash: 'A'.repeat(64), contentLength: 3, contentType: 'image/jpeg' };
+    const first = await enqueueEvidence(db, input);
+    const second = await enqueueEvidence(db, input);
+    expect(first.evidence_id).toBe('ev_A'.replace('A', 'a') + 'a'.repeat(63));
+    expect(second.evidence_id).toBe(first.evidence_id);
+    expect(db.rows.size).toBe(1);
+    expect(first.status).toBe('PENDING');
+  });
+
+  it('returns a failed upload to PENDING with an incremented retry count', async () => {
+    const db = makeDb([queuedRow()]);
+    global.fetch = vi.fn(async () => new Response('temporary failure', { status: 503 }));
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
+    const row = db.rows.get('ev-test');
+    expect(result.uploaded).toBe(0);
+    expect(row.status).toBe('PENDING');
+    expect(row.retry_count).toBe(1);
+    expect(row.last_error).toBe('evidence_metadata_failed_503');
+  });
+
+  it('stops retrying once retry_count reaches the maximum', async () => {
+    const db = makeDb([queuedRow({ retry_count: 6 })]);
+    global.fetch = vi.fn();
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
+    expect(result.uploaded).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(db.rows.get('ev-test').status).toBe('PENDING');
+  });
+
+  it('defers the queue when either authentication or project context is missing', async () => {
+    const session = await import('./session');
+    session.getAuthToken.mockResolvedValueOnce(null);
+    global.fetch = vi.fn();
+    const db = makeDb([queuedRow()]);
+    const result = await processEvidenceQueue(db);
+    expect(result).toEqual({ uploaded: 0, deferred: true });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(db.rows.get('ev-test').status).toBe('PENDING');
+  });
+
+  it('marks an item UPLOADED only after metadata and binary upload both succeed', async () => {
+    const db = makeDb([queuedRow()]);
+    const calls = [];
+    global.fetch = vi.fn(async (url, options) => {
+      calls.push({ url, options });
+      return new Response(JSON.stringify({ evidence_id: 'ev-test', status: 'PENDING' }), { status: 201 });
+    });
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
+    expect(result.uploaded).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+    expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+});
