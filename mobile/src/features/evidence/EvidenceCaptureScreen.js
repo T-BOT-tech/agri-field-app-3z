@@ -21,7 +21,7 @@ export default function EvidenceCaptureScreen({ navigation, route }) {
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
         quality: 0.85,
         exif: false,
       });
@@ -72,9 +72,10 @@ async function enqueueEvidenceFromUri(dbInstance, input) {
   const binary = globalThis.atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const contentHash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
   if (bytes.byteLength !== info.size) throw new Error('captured_file_size_mismatch');
+  if (!globalThis.crypto?.subtle) throw new Error('crypto_subtle_unavailable');
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const contentHash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
   return enqueueEvidence(dbInstance, { ...input, contentHash, contentLength: info.size });
 }
 
