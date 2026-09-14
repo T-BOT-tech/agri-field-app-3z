@@ -10,7 +10,7 @@ import { OfflineSyncManager } from './src/core/sync-manager';
 import { EdgeModelLoader } from './src/core/model-loader';
 import { MarketplaceClient } from './src/features/marketplace/MarketplaceClient';
 import { getAuthToken, getDeviceId, getProjectId, hasAuthenticatedSession } from './src/core/session';
-import { processEvidenceQueue } from './src/core/field-workflow';
+import { processEvidenceQueue, recoverInterruptedEvidenceQueue } from './src/core/field-workflow';
 
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
@@ -41,6 +41,7 @@ function App() {
     let mounted = true;
     async function bootstrap() {
       try {
+        await recoverInterruptedEvidenceQueue(db);
         const authenticated = await hasAuthenticatedSession();
         if (authenticated) syncManager.startBackgroundSync();
         else console.info('[SyncManager] Background sync disabled until authentication and project selection are available.');
