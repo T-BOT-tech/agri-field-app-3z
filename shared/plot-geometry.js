@@ -56,8 +56,10 @@ export function normalizePlotGeometry(geometryType, geojsonData, declaredAreaHec
 }
 
 export function derivePlotRisk(geometryType, areaHectares, existingRisk = 'UNKNOWN') {
+  const trustedRisk = ['PASS', 'WARNING', 'FAIL', 'UNKNOWN'].includes(existingRisk) ? existingRisk : 'UNKNOWN';
+  if (trustedRisk === 'FAIL') return 'FAIL';
   if (geometryType === 'Polygon' && Number(areaHectares) < EUDR_POLYGON_THRESHOLD_HA) return 'WARNING';
-  return ['PASS', 'WARNING', 'FAIL', 'UNKNOWN'].includes(existingRisk) ? existingRisk : 'UNKNOWN';
+  return trustedRisk;
 }
 
 function isPosition(position) {
