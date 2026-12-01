@@ -107,7 +107,8 @@ async function handleEvidence(request, env, context, url) {
 async function entityBelongsToProject(env, context, projectId, entityType, entityId) {
   const config = ENTITY_TABLES[entityType];
   if (!config) return false;
-  const row = await env.DB.prepare(`SELECT ${config.id} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(entityId, context.organizationId, projectId).first();
+  const activeFarmerFilter = entityType === 'FARMER' ? ' AND deleted_at IS NULL' : '';
+  const row = await env.DB.prepare(`SELECT ${config.id} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ?${activeFarmerFilter} LIMIT 1`).bind(entityId, context.organizationId, projectId).first();
   return Boolean(row);
 }
 
