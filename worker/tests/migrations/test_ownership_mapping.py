@@ -260,6 +260,21 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("different farmer" in error for error in report["errors"]))
 
+    def test_rejects_survey_linked_to_plot_without_farmer_reference(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute("UPDATE plots SET farmer_id=NULL WHERE plot_id='plot-1'")
+        db.commit()
+        db.close()
+        rows = [
+            self.row("farmers", "farmer-1"),
+            self.row("plots", "plot-1"),
+            self.row("surveys", "survey-1"),
+        ]
+        code, report = self.run_validator(rows)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("linked plot has no farmer reference" in error
+                            for error in report["errors"]))
+
     def test_dry_run_rejects_inventory_candidate_without_explicit_decision(self):
         code, report = self.run_validator([])
         self.assertEqual(code, 1)
