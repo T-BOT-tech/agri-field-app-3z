@@ -37,6 +37,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
               if (query.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
+              if (query.includes('FROM plots')) return existing;
               if (query.includes('FROM farmers')) {
                 farmerReads += 1;
                 return farmerReads > 1 && latestAfterRace ? latestAfterRace : existing;
@@ -149,6 +150,40 @@ describe('handleSyncIngest', () => {
     expect(batch).toBeTruthy();
     expect(db.calls.some(call => typeof call === 'string' && call.includes("SET status = 'APPLIED'") && call.includes('changes() = 1'))).toBe(true);
     expect(db.calls.some(call => typeof call === 'string' && call.includes("SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_events") && call.includes("status = 'APPLIED'"))).toBe(true);
+  });
+
+  it('validates plot GeoJSON and rejects self-intersecting polygons before recording sync events', async () => {
+    const db = mockDb();
+    const response = await handleSyncIngest(
+      request({
+        plot_id: 'plot-1', version: 1, farmer_id: 'farmer-1', geometry_type: 'Polygon',
+        geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[1,1],[1,0],[0,1],[0,0]]] }),
+        area_hectares: 1000,
+      }, 'event-invalid-plot', 'PLOT'),
+      { DB: db }, context,
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'self_intersecting_polygon' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('derives plot area and EUDR risk from geometry instead of client-supplied values', async () => {
+    const db = mockDb({ farmerReference: { farmer_id: 'farmer-1' } });
+    const response = await handleSyncIngest(
+      request({
+        plot_id: 'plot-1', version: 1, farmer_id: 'farmer-1', geometry_type: 'Polygon',
+        geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.01,0],[0.01,0.01],[0,0.01],[0,0]]] }),
+        area_hectares: 9999, eudr_deforestation_risk: 'FAIL',
+      }, 'event-valid-plot', 'PLOT'),
+      { DB: db }, context,
+    );
+    expect(response.status).toBe(200);
+    const plotUpsert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO plots'));
+    expect(plotUpsert).toBeTruthy();
+    expect(plotUpsert.args).not.toContain(9999);
+    expect(plotUpsert.args).not.toContain('FAIL');
+    expect(plotUpsert.args).toContain('WARNING');
+    expect(plotUpsert.args.some(value => typeof value === 'number' && value > 1 && value < 2)).toBe(true);
   });
 
   it('preserves stale writes as conflicts', async () => {
