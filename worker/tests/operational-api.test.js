@@ -172,4 +172,57 @@ describe('operational API boundaries', () => {
     expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'updated_by' });
     expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
   });
+
+  it('validates operational plot geometry and derives area and risk on create', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-new', geometry_type: 'Point',
+      geojson_data: { type: 'Point', coordinates: [38.7, 9.0] },
+      area_hectares: 0.2, eudr_deforestation_risk: 'FAIL',
+    }), env, context, target);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.area_hectares).toBe(0.2);
+    expect(body.eudr_deforestation_risk).toBe('UNKNOWN');
+    expect(body.geojson_data).toBe('{"type":"Point","coordinates":[38.7,9]}');
+  });
+
+  it('rejects invalid operational plot geometry before insert', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-invalid', geometry_type: 'Polygon',
+      geojson_data: { type: 'Polygon', coordinates: [[[0,0],[1,1],[0,1],[1,0],[0,0]]] },
+      area_hectares: 1,
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('self_intersecting_polygon');
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO plots'))).toBe(false);
+  });
+
+  it('rejects client-supplied plot risk on update', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      eudr_deforestation_risk: 'FAIL', version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'eudr_deforestation_risk' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE plots SET'))).toBe(false);
+  });
+
+  it('rejects invalid plot geometry on update before writing', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      geometry_type: 'Polygon',
+      geojson_data: { type: 'Polygon', coordinates: [[[0,0],[1,1],[0,1],[1,0],[0,0]]] },
+      area_hectares: 1, version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('self_intersecting_polygon');
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE plots SET'))).toBe(false);
+  });
+
 });
