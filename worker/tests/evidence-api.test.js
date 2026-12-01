@@ -390,6 +390,19 @@ describe('evidence review authorization', () => {
     expect(lookup.args).toEqual(['org-1', 'project-1', 'OPEN']);
   });
 
+  it.each(['ACCEPTED', 'MERGED'])('does not close a conflict for unsupported %s review labels', async status => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN' } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resolution_status: status }) }),
+      env, context, url,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'resolution_action_not_supported' });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE conflicts SET'))).toBe(false);
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE sync_events SET'))).toBe(false);
+  });
+
   it('does not attempt a second write when the conflict is already resolved', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
     const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'ACCEPTED' } });
