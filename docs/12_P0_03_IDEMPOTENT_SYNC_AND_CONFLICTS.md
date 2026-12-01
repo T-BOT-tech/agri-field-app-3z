@@ -112,3 +112,6 @@ This closes the partial-field proof gap for new captures. It does not by itself 
 - The mobile survey form now normalizes number and boolean answers before serialization and proof generation, so the proof and schema validator operate on stable JSON types.
 - Invalid schema/answers are rejected with HTTP 422 before any survey, sync-event, or audit write.
 - Photo answers are still answer data, not proof that a separately uploaded evidence object exists. Evidence ownership and immutable reference validation remain a separate prerequisite for survey conflict application.
+
+
+**Cryptographic scope:** v1/v2 are unkeyed SHA-256 integrity digests, not digital signatures or proof of device authorship. They detect a mismatch when the stored digest is retained independently, but a malicious client able to rewrite both the payload and digest can recompute it. Device-signed capture attestations or a server-issued challenge are a separate future control; the current digest must not be described as non-repudiation.
