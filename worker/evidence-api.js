@@ -91,9 +91,10 @@ async function handleEvidence(request, env, context, url) {
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
     const status = String(parsed.value.status || '').toUpperCase();
     if (!['PENDING', 'VERIFIED', 'REJECTED'].includes(status)) return json({ error: 'invalid_status' }, 400);
-    const current = await env.DB.prepare(`SELECT evidence_id, status FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
+    const current = await env.DB.prepare(`SELECT evidence_id, status, uploaded_at FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.status !== 'PENDING' && status !== current.status) return json({ error: 'evidence_status_locked', status: current.status }, 409);
+    if (!current.uploaded_at && status !== 'PENDING') return json({ error: 'evidence_not_uploaded' }, 409);
     const now = new Date().toISOString();
     const update = await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(status, now, id, context.organizationId, projectId).run();
     if (!update.meta?.changes) return json({ error: 'evidence_status_conflict' }, 409);
@@ -152,7 +153,8 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
     },
   });
   const now = new Date().toISOString();
-  await env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId).run();
+  const update = await env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId).run();
+  if (!update.meta?.changes) return json({ error: 'evidence_upload_conflict' }, 409);
   await audit(env, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null });
   return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null, content_hash: actualHash }, 201);
 }
