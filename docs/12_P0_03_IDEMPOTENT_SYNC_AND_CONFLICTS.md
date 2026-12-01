@@ -91,6 +91,9 @@ This does not turn the unkeyed SHA-256 digest into device attestation. It provid
 - If the survey row is not yet available locally, the evidence item is not marked complete; it remains retryable. This allows the normal survey sync to establish the server-side entity before evidence metadata creation.
 - A retry that receives a server-confirmed `uploaded_at` skips the second binary upload but still completes manifest attachment. Non-survey evidence does not alter survey manifests.
 
+- Before conflict application, Worker verifies each current and incoming manifest reference against tenant/project/survey ownership, PHOTO type, image content type, upload completion, allowed review state, content hash, R2 provenance metadata, object size, and the actual R2 bytes. The survey D1 compare-and-set repeats the evidence ownership/hash/upload/status predicates so a concurrent rejection cannot pass between preflight and commit.
+- Once an evidence ID is referenced by any survey photo manifest, the evidence review endpoint cannot transition it to REJECTED. This is enforced in the same conditional D1 UPDATE using SQLite JSON1 manifest lookup, so a rejection racing with survey application cannot invalidate a manifest after it has been committed. Review transitions that lose the compare-and-set do not write an audit success record.
+
 ## Versioned survey integrity proof
 
 Survey sync now supports a versioned integrity proof without invalidating already-captured offline surveys:
