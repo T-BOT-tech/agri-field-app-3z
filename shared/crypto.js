@@ -8,6 +8,7 @@ export async function sha256Hex(raw) {
     .join('');
 }
 
+// Legacy proof v1. Keep unchanged so already-captured offline surveys remain verifiable.
 export async function generateMerkleProof({
   plot_id,
   farmer_id,
@@ -15,10 +16,56 @@ export async function generateMerkleProof({
   form_data_json,
   created_at,
 }) {
-  const raw = `${plot_id}${farmer_id}${estimated_yield_kg}${form_data_json}${created_at}`;
-  return sha256Hex(raw);
+  return sha256Hex(surveyMerklePayload({
+    plot_id,
+    farmer_id,
+    estimated_yield_kg,
+    form_data_json,
+    created_at,
+  }));
 }
 
 export function surveyMerklePayload(payload) {
   return `${payload.plot_id}${payload.farmer_id}${payload.estimated_yield_kg}${payload.form_data_json}${payload.created_at}`;
+}
+
+// Proof v2 binds the complete client-authored survey domain snapshot. Server-owned
+// tenancy, actor, sync and timestamp metadata are deliberately excluded.
+export const SURVEY_PROOF_V2_FIELDS = Object.freeze([
+  'survey_id',
+  'plot_id',
+  'farmer_id',
+  'agent_id',
+  'schema_id',
+  'schema_version',
+  'estimated_yield_kg',
+  'actual_harvest_kg',
+  'pest_infestation_level',
+  'survey_duration_seconds',
+  'form_data_json',
+  'confidence_rating',
+  'photo_manifest_json',
+  'gps_latitude',
+  'gps_longitude',
+  'gps_accuracy_meters',
+  'version',
+]);
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]),
+  );
+}
+
+export function surveyProofV2Payload(payload) {
+  const snapshot = Object.fromEntries(
+    SURVEY_PROOF_V2_FIELDS.map((field) => [field, payload[field] ?? null]),
+  );
+  return JSON.stringify(canonicalize(snapshot));
+}
+
+export async function generateSurveyProofV2(payload) {
+  return `v2:${await sha256Hex(surveyProofV2Payload(payload))}`;
 }
