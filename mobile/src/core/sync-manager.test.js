@@ -212,4 +212,34 @@ describe('OfflineSyncManager', () => {
     expect(global.fetch).not.toHaveBeenCalled();
     expect(onAuthRequired).toHaveBeenCalled();
   });
+  
+  it('persists the server-owned version returned by a successful sync', async () => {
+    const item = { queue_id: 31, entity_type: 'FARMER', entity_id: 'farmer-31', payload_json: '{"farmer_id":"farmer-31","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'stable-version-31' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-31', version: 7 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'farmers',
+      where: { farmer_id: 'farmer-31' },
+      values: { sync_status: 'SYNCED', version: 7 },
+    }));
+  });
+
+  it('does not persist a malformed server version', async () => {
+    const item = { queue_id: 32, entity_type: 'FARMER', entity_id: 'farmer-32', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'stable-version-32' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-32', version: '8' }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'farmers',
+      where: { farmer_id: 'farmer-32' },
+      values: { sync_status: 'SYNCED' },
+    }));
+  });
 });
