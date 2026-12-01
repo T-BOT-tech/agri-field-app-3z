@@ -81,6 +81,15 @@ describe('operational API boundaries', () => {
     expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at') || call.sql.startsWith('DELETE FROM plots'))).toBe(false);
   });
 
+  it('allows a project manager to soft-delete a farmer', async () => {
+    const env = mockEnv({ memberRole: 'MANAGER' });
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true, id: 'farmer-1' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at'))).toBe(true);
+  });
+
   it('forces tenant and actor fields on farmer creation', async () => {
     const env = mockEnv();
     const target = url('/api/v1/farmers?project_id=project-1');
