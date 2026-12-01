@@ -71,7 +71,6 @@ async function handleEvidence(request, env, context, url) {
     if (!EVIDENCE_TYPES.has(String(body.evidence_type).toUpperCase())) return json({ error: 'invalid_evidence_type' }, 400);
     const contentHash = String(body.content_hash).toLowerCase();
     if (!SHA256_RE.test(contentHash)) return json({ error: 'invalid_content_hash' }, 400);
-    if (!(await entityBelongsToProject(env, context, projectId, entityType, String(body.entity_id)))) return json({ error: 'entity_not_found' }, 404);
     const evidenceId = String(body.evidence_id || crypto.randomUUID());
     const storageKey = normalizeEvidenceKey(body.storage_key, context.organizationId, projectId, evidenceId);
     if (!storageKey) return json({ error: 'invalid_storage_key' }, 400);
@@ -86,6 +85,7 @@ async function handleEvidence(request, env, context, url) {
       if (!sameProvenance) return json({ error: 'evidence_id_conflict' }, 409);
       return json(existingById, 200);
     }
+    if (!(await entityBelongsToProject(env, context, projectId, entityType, String(body.entity_id)))) return json({ error: 'entity_not_found' }, 404);
     const existingByHash = await env.DB.prepare(`SELECT evidence_id, entity_type, entity_id FROM evidence WHERE organization_id = ? AND content_hash = ? LIMIT 1`)
       .bind(context.organizationId, contentHash).first();
     if (existingByHash) return json({ error: 'evidence_content_conflict' }, 409);
