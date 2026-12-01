@@ -69,6 +69,7 @@ describe('handleSyncIngest', () => {
     const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', version: 2 }), { DB: db }, context);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'SUCCESS', event_id: 'event-original', version: 2 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('FROM sync_events') && call.query.includes('organization_id = ? AND project_id = ? AND idempotency_key = ?') && call.args.join('|') === 'org-1|project-1|event-1')).toBe(true);
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
   });
 
@@ -84,6 +85,28 @@ describe('handleSyncIngest', () => {
     expect(body.server_version).toBe(5);
     expect(body.conflict_id).toBeTruthy();
     expect(db.calls.some(call => typeof call === 'object' && call.batch === 3)).toBe(true);
+  });
+
+  it('preserves a conflict when a concurrent write wins after the initial version read', async () => {
+    const db = mockDb({ existing: {
+      farmer_id: 'farmer-1', organization_id: 'org-1', project_id: 'project-1', version: 5,
+      first_name: 'Existing', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-1',
+    } });
+    let batches = 0;
+    db.batch = async statements => {
+      batches += 1;
+      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }];
+      return statements.map(() => ({ success: true }));
+    };
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-1', first_name: 'Concurrent', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-2', version: 6 }, 'event-race'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: 'CONFLICT', reason: 'concurrent_version_conflict', server_version: 5 });
+    expect(batches).toBe(2);
+    expect(db.calls.some(call => typeof call === 'string' && call.includes('WHERE farmers.version < excluded.version'))).toBe(true);
   });
 
   it('rejects an entity owned by another organization', async () => {
