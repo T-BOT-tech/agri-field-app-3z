@@ -188,6 +188,8 @@ def main() -> int:
                     ).fetchone()
                     if plot is None:
                         errors.append(f"surveys:{row['source_record_id']}: linked plot reference does not exist")
+                    elif not plot["farmer_id"]:
+                        errors.append(f"surveys:{row['source_record_id']}: linked plot has no farmer reference")
                     elif plot["farmer_id"] != source["farmer_id"]:
                         errors.append(f"surveys:{row['source_record_id']}: linked plot belongs to a different farmer")
                     related.append(("plot", "plots", (source["plot_id"],)))
