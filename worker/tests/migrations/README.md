@@ -40,8 +40,9 @@ is not a valid bootstrap for an empty database, and the canonical schema must
 not be followed by migrations `0001` or `0002`.
 
 Production migration and deployment remain blocked until the real D1 starting
-state and migration history are independently verified and a Wrangler-level
-disposable-database test is added.
+state and migration history are independently verified. The repository also
+has a Wrangler local-D1 harness for isolated legacy-upgrade and fresh-schema
+paths; that local validation does not inspect or authorize changes to production D1.
 
 
 ## Survey evidence lifecycle SQL regression
@@ -103,10 +104,10 @@ Cloudflare or use remote D1 credentials.
 The evidence rejection predicate is exported from
 `worker/lib/evidence-review-sql.js` and imported by both the production
 evidence handler and this runtime test, so the JSON1 guard under test is the
-same SQL used by the handler. The batch test still validates D1 batch rollback
-semantics with representative ordered mutations, not the complete production
-survey-conflict batch. The full survey-conflict statement sequence is therefore
-not yet claimed as D1-runtime tested.
+same SQL used by the handler. The runtime test also executes the complete
+four-statement production survey-conflict batch builder shared with the Worker
+handler. It covers successful state transitions and an injected final audit
+insert failure that must roll back survey, sync-event, conflict, and audit state.
 
 
 The production survey-conflict batch builder is shared by the handler and Miniflare runtime test. The runtime test executes the actual four-statement D1 batch and asserts all resulting state transitions and the audit record.
