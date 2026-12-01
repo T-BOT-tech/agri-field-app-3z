@@ -37,6 +37,21 @@ Before deployment, verify in the Cloudflare dashboard that:
   are the intended non-production/staging resources for a preview deployment;
 - required Worker secrets are configured without exposing their values in logs.
 
+## Current configuration is not a staging target
+
+The checked-in `worker/wrangler.toml` currently binds D1 database
+`agri-field-db` and R2 buckets `agri-field-evidence` and
+`agri-field-db-r2`. The bootstrap safety guard explicitly treats the remote
+`agri-field-db` target as production and refuses to bootstrap it. There is no
+separate staging environment or staging resource binding in this configuration.
+
+Therefore, do **not** use the current `pnpm run deploy:worker` command as a PR
+preview or staging deployment. Before any preview deployment, provision
+separate staging D1/R2 resources and add an explicit Wrangler environment whose
+bindings point only to those resources. Verify the Cloudflare build is using
+that environment. Keep the production binding unchanged, and do not run a
+production deployment without separate explicit authorization.
+
 A successful GitHub Actions CI run is not evidence that the Cloudflare build
 configuration, credentials, bindings, or deployment succeeded. Verify the
 Cloudflare build against the exact commit SHA separately.
