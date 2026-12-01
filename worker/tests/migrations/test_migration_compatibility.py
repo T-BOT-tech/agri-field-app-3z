@@ -425,6 +425,60 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         )
         db.close()
 
+    def test_read_only_ownership_inventory_flags_cross_scope_plot_and_survey_links(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash,
+                organization_id, project_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("farmer-scope-b", "Scoped", "Farmer", "Village", "qr-scope-b",
+             "org-b", "project-b"),
+        )
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, farmer_id, area_hectares, geometry_type, geojson_data,
+                organization_id, project_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("plot-scope-a", "farmer-scope-b", 1.0, "Polygon", '{"type":"Polygon"}',
+             "org-a", "project-a"),
+        )
+        db.execute(
+            """INSERT INTO surveys
+               (survey_id, plot_id, farmer_id, agent_id, schema_id, schema_version,
+                survey_duration_seconds, form_data_json, merkle_proof_hash,
+                organization_id, project_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("survey-scope-b", "plot-scope-a", "farmer-scope-b", "agent-1",
+             "schema-1", 1, 60, "{}", "proof-2", "org-b", "project-b"),
+        )
+        db.commit()
+
+        inventory = (FIXTURES / "P0_01B_OWNERSHIP_INVENTORY.sql").read_text(encoding="utf-8")
+        pending = ""
+        result_sets = []
+        for line in inventory.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                pending = ""
+                if statement:
+                    cursor = db.execute(statement)
+                    if cursor.description:
+                        result_sets.append(cursor.fetchall())
+        self.assertEqual(pending.strip(), "")
+        plot_rows = {row[0]: row for row in result_sets[1]}
+        self.assertEqual(plot_rows["plot-scope-a"][-1], "ORGANIZATION_MISMATCH")
+        survey_rows = {row[0]: row for row in result_sets[2]}
+        self.assertEqual(survey_rows["survey-scope-b"][-1], "PLOT_ORGANIZATION_MISMATCH")
+        # Running the inventory must not repair or mutate either relationship.
+        self.assertEqual(
+            db.execute("SELECT organization_id, project_id FROM plots WHERE plot_id='plot-scope-a'").fetchone(),
+            ("org-a", "project-a"),
+        )
+        db.close()
+
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
         db = sqlite3.connect(":memory:")
         with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
