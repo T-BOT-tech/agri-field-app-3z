@@ -22,7 +22,7 @@ function withPnpmShim(run) {
   const dir = mkdtempSync(join(tmpdir(), 'bootstrap-safety-'));
   try {
     const shim = join(dir, 'pnpm');
-    writeFileSync(shim, '#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)) + "\n");\n');
+    writeFileSync(shim, '#!/usr/bin/env node\\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)) + String.fromCharCode(10));\\n');
     chmodSync(shim, 0o755);
     return run({ dir, path: `${dir}:${process.env.PATH || ''}` });
   } finally {
