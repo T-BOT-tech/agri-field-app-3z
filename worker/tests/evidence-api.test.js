@@ -370,6 +370,38 @@ describe('evidence review authorization', () => {
 
 
 
+  it('scopes conflict detail reads to the authenticated organization and project', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1', resolution_status: 'OPEN' } });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'GET' }), env, context, url);
+    expect(response.status).toBe(200);
+    const lookup = env._rows.find(row => row.sql.includes('FROM conflicts') && row.sql.includes('conflict_id = ?'));
+    expect(lookup.sql).toContain('organization_id = ? AND project_id = ?');
+    expect(lookup.args).toEqual(['conflict-1', 'org-1', 'project-1']);
+  });
+
+  it('scopes conflict lists to the authenticated organization, project, and requested status', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts?project_id=project-1&status=OPEN');
+    const env = mockEnv();
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'GET' }), env, context, url);
+    expect(response.status).toBe(200);
+    const lookup = env._rows.find(row => row.sql.includes('FROM conflicts') && row.sql.includes('resolution_status = ?'));
+    expect(lookup.sql).toContain('organization_id = ? AND project_id = ?');
+    expect(lookup.args).toEqual(['org-1', 'project-1', 'OPEN']);
+  });
+
+  it('does not attempt a second write when the conflict is already resolved', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'ACCEPTED' } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resolution_status: 'REJECTED' }) }),
+      env, context, url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'already_resolved', resolution_status: 'ACCEPTED' });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE conflicts SET'))).toBe(false);
+  });
+
   it('rejects a concurrent conflict resolution when the open-state compare-and-set loses', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
     const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN' }, updateChanges: 0 });
