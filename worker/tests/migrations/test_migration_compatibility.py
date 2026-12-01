@@ -22,7 +22,7 @@ def columns(connection: sqlite3.Connection, table: str) -> set[str]:
 
 
 class D1MigrationCompatibilityTests(unittest.TestCase):
-    def test_legacy_database_upgrades_through_both_migrations_and_preserves_rows(self):
+    def test_legacy_database_upgrades_through_migration_chain_and_preserves_rows(self):
         db = sqlite3.connect(":memory:")
         run_sql(db, FIXTURES / "legacy_schema.sql")
         db.execute(
@@ -130,12 +130,11 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             {"content_type", "content_length", "storage_etag", "uploaded_at"}
             .issubset(columns(db, "evidence"))
         )
-        self.assertIn(
-            "idx_sync_events_entity",
-            {row[0] for row in db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'index'"
-            )},
-        )
+        indexes = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index'"
+        )}
+        self.assertIn("idx_sync_events_entity", indexes)
+        self.assertIn("idx_sync_events_tenant_idempotency", indexes)
         db.close()
 
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
