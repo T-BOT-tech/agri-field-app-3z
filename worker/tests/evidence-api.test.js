@@ -146,6 +146,28 @@ describe('evidence upload', () => {
     expect(putCalled).toBe(false);
   });
 
+
+
+  it('does not report upload success when the pending-state database update loses a race', async () => {
+    const body = 'valid evidence bytes';
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+    const contentHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const evidence = { evidence_id: 'ev-race', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-race/photo.jpg', content_hash: contentHash, status: 'PENDING' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-race/upload?project_id=project-1');
+    let putCalled = false;
+    const env = mockEnv({ evidence, updateChanges: 0, upload: { async put() { putCalled = true; return { etag: 'etag-1' }; } } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(new TextEncoder().encode(body).byteLength) } }),
+      env,
+      context,
+      url,
+    );
+    expect(putCalled).toBe(true);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_upload_conflict' });
+    expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
+  });
+
   it('locks uploads after review status changes', async () => {
     const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'VERIFIED' };
     const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
@@ -175,7 +197,23 @@ describe('evidence download', () => {
 
 
 describe('evidence review authorization', () => {
-  const pendingEvidence = { evidence_id: 'ev-review', status: 'PENDING' };
+  const pendingEvidence = { evidence_id: 'ev-review', status: 'PENDING', uploaded_at: '2026-12-01T00:00:00.000Z' };
+
+
+
+  it('does not allow evidence review before its binary upload is committed', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
+    const env = mockEnv({ evidence: { evidence_id: 'ev-review', status: 'PENDING', uploaded_at: null }, memberRole: 'REVIEWER' });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_not_uploaded' });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(false);
+  });
 
   it('denies field agents evidence status review even when the account role differs', async () => {
     const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
