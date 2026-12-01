@@ -118,6 +118,25 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("linked farmer scope" in error for error in report["errors"]))
 
+    def test_rejects_survey_whose_plot_belongs_to_another_farmer(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash)
+               VALUES ('farmer-2', 'Mekdes', 'Alemu', 'Village', 'qr-2')"""
+        )
+        db.execute("UPDATE surveys SET farmer_id='farmer-2' WHERE survey_id='survey-1'")
+        db.commit()
+        db.close()
+        rows = [
+            self.row("farmers", "farmer-2"),
+            self.row("plots", "plot-1"),
+            self.row("surveys", "survey-1"),
+        ]
+        code, report = self.run_validator(rows)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("different farmer" in error for error in report["errors"]))
+
     def test_rejects_timestamp_without_timezone(self):
         row = self.row("farmers", "farmer-1")
         row["reviewed_at"] = "2026-12-02T09:30:00"
