@@ -447,8 +447,9 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
     try { bytes = await object.arrayBuffer(); } catch {
       return { ok: false, reason: 'survey_evidence_object_unreadable' };
     }
-    if (bytes.byteLength !== Number(evidence.content_length) ||
-        await sha256Hex(new Uint8Array(bytes)) !== item.content_hash) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    if (bytes.byteLength !== Number(evidence.content_length) || actualHash !== item.content_hash) {
       return { ok: false, reason: 'survey_evidence_object_content_mismatch' };
     }
   }
