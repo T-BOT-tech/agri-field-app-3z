@@ -73,10 +73,16 @@ export class OfflineSyncManager {
         { status: 'PENDING', last_error: item.last_error || 'received_replay_due', updated_at: new Date(now).toISOString() },
       );
     }
-    return { processingRecovered: processing.filter(item => { const updatedAt = Date.parse(item.updated_at || item.created_at || ''); return !Number.isFinite(updatedAt) || now - updatedAt >= this.processingRecoveryAfterMs; }).length, receivedRequeued: received.filter(item => {
-      const updatedAt = Date.parse(item.updated_at || item.created_at || '');
-      return !Number.isFinite(updatedAt) || now - updatedAt >= this.receivedRetryAfterMs;
-    }).length };
+    return {
+      processingRecovered: processing.filter(item => {
+        const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+        return !Number.isFinite(updatedAt) || now - updatedAt >= this.processingRecoveryAfterMs;
+      }).length,
+      receivedRequeued: received.filter(item => {
+        const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+        return !Number.isFinite(updatedAt) || now - updatedAt >= this.receivedRetryAfterMs;
+      }).length,
+    };
   }
 
   async _getContext() {
@@ -123,7 +129,12 @@ export class OfflineSyncManager {
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
       if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
-      await this.db.query(this._tableForEntity(item.entity_type)).update({ [this._idFieldForEntity(item.entity_type)]: item.entity_id }, { sync_status: 'SYNCED' });
+      const entityChanges = { sync_status: 'SYNCED' };
+      if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
+      await this.db.query(this._tableForEntity(item.entity_type)).update(
+        { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
+        entityChanges,
+      );
     } catch (err) {
       const message = String(err?.message || err);
       if (err instanceof SyncAuthError) { await this._markFailed(item.queue_id, message); if (this.onAuthRequired) await this.onAuthRequired(0); return; }
