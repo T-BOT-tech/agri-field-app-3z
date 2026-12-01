@@ -128,7 +128,7 @@ describe('operational API boundaries', () => {
     const env = mockEnv();
     const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
     const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
-      first_name: 'Changed', updated_by: 'attacker-user', sync_status: 'SYNCED', version: 2,
+      first_name: 'Changed', updated_by: 'attacker-user', version: 2,
     }), env, context, target);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'updated_by' });
