@@ -137,6 +137,26 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("different farmer" in error for error in report["errors"]))
 
+    def test_dry_run_rejects_inventory_candidate_without_explicit_decision(self):
+        code, report = self.run_validator([])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["unmapped_candidates"], [
+            {"source_table": "farmers", "source_record_id": "farmer-1"},
+            {"source_table": "plots", "source_record_id": "plot-1"},
+            {"source_table": "surveys", "source_record_id": "survey-1"},
+        ])
+        self.assertTrue(any("no explicit mapping decision" in error for error in report["errors"]))
+
+    def test_hold_is_an_explicit_reconciled_decision(self):
+        code, report = self.run_validator([
+            self.row("farmers", "farmer-1", decision="HOLD"),
+            self.row("plots", "plot-1", decision="HOLD"),
+            self.row("surveys", "survey-1", decision="HOLD"),
+        ])
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["hold"], 3)
+        self.assertEqual(report["unmapped_candidates"], [])
+
     def test_rejects_timestamp_without_timezone(self):
         row = self.row("farmers", "farmer-1")
         row["reviewed_at"] = "2026-12-02T09:30:00"
