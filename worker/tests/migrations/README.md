@@ -55,6 +55,14 @@ manifest JSON cannot make the review predicate throw. These tests exercise the
 database predicates directly; the Worker handler's R2 byte/provenance checks
 remain covered by the Vitest suite.
 
+The suite additionally executes the four ordered survey-conflict batch
+statements (survey CAS, sync-event transition, conflict resolution, and audit
+insert) in a SQLite transaction. It checks the successful state and simulates
+an audit-insert failure to verify that all preceding mutations roll back. This
+validates the SQL ordering and rollback expectations against SQLite; the
+Wrangler local-D1 harness remains the separate check against Wrangler's D1
+runtime.
+
 ## Wrangler local-D1 integration harness
 
 Run from the repository root:
