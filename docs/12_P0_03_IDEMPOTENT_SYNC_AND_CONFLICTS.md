@@ -53,3 +53,15 @@ Applied events and conflicts use D1 batch execution so the sync event, entity mu
 ## Deliberate scope boundary
 
 P0-03 does not implement conflict-resolution UI, idempotency-key expiration, device registration, or a separate sync-events API. Those belong to the later operations/control-plane work.
+
+## Plot geometry and conflict application
+
+Plot sync and incoming-plot conflict application share the server-side geometry validator:
+
+- The persisted `geometry_type` must match the GeoJSON type; supported types are `Point` and `Polygon`.
+- Coordinates must be finite and within longitude/latitude bounds. Polygon rings must be closed, non-degenerate and non-self-intersecting; holes must be contained by the exterior ring and must not overlap.
+- Polygon complexity is capped at 2,000 positions per feature. Antimeridian-crossing rings are explicitly rejected until geodesic topology handling is implemented.
+- Polygon area is calculated from coordinates on the server; the client-supplied area is ignored. A Point requires a positive declared area below the existing 4-hectare polygon threshold.
+- Plot conflict application requires an active farmer in the same organization/project when a farmer reference is present, and uses a version compare-and-set plus linked PLOT sync-event identity checks.
+- The stored EUDR field is never accepted from an incoming snapshot. The existing geometry threshold warning is derived server-side and a trusted existing `FAIL` state is preserved. Geometry alone does not establish forest-cover or deforestation status; that assessment remains `UNKNOWN` unless an authoritative existing assessment is available.
+- Plot row update, sync-event APPLIED transition, conflict APPLIED transition and audit insertion are submitted in one D1 batch.
