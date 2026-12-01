@@ -44,6 +44,17 @@ state and migration history are independently verified and a Wrangler-level
 disposable-database test is added.
 
 
+## Survey evidence lifecycle SQL regression
+
+The Python SQLite suite also executes the survey photo-manifest review and
+conflict-application guard predicates against real SQLite/JSON1 tables. It
+covers both possible race orderings: a committed survey reference prevents a
+later evidence rejection, while a rejection committed first prevents the
+survey compare-and-set from applying. It also checks that malformed historical
+manifest JSON cannot make the review predicate throw. These tests exercise the
+database predicates directly; the Worker handler's R2 byte/provenance checks
+remain covered by the Vitest suite.
+
 ## Wrangler local-D1 integration harness
 
 Run from the repository root:
