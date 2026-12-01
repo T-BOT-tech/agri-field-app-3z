@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, RefreshControl, SafeAreaView, ScrollView,
+  ActivityIndicator, RefreshControl, SafeAreaView, ScrollView,
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -97,12 +97,16 @@ export default function ConflictReviewScreen() {
           {conflicts.length === 0 ? (
             <View style={styles.empty}><Text style={styles.emptyTitle}>No open conflicts</Text><Text style={styles.muted}>New conflicts will appear here when the device syncs.</Text></View>
           ) : (
-            <FlatList
-              data={conflicts}
-              keyExtractor={item => item.conflict_id}
-              renderItem={({ item }) => <ConflictRow item={item} selected={selected === item.conflict_id} onPress={() => openDetails(item.conflict_id)} />}
-              scrollEnabled={false}
-            />
+            <View>
+              {conflicts.map(item => (
+                <ConflictRow
+                  key={item.conflict_id}
+                  item={item}
+                  selected={selected === item.conflict_id}
+                  onPress={() => openDetails(item.conflict_id)}
+                />
+              ))}
+            </View>
           )}
           {selectedRow && (
             <View style={styles.detailCard}>
