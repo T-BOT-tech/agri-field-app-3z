@@ -80,8 +80,7 @@ async function handleEvidence(request, env, context, url) {
       const sameProvenance = existingById.entity_type === entityType &&
         existingById.entity_id === String(body.entity_id) &&
         existingById.evidence_type === String(body.evidence_type).toUpperCase() &&
-        existingById.content_hash === contentHash &&
-        existingById.storage_key === storageKey;
+        existingById.content_hash === contentHash;
       if (!sameProvenance) return json({ error: 'evidence_id_conflict' }, 409);
       return json(existingById, 200);
     }
