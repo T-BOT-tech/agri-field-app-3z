@@ -92,7 +92,7 @@ Survey sync now supports a versioned integrity proof without invalidating alread
 - V2 tampering returns HTTP 422 `tampered_data` with `proof_version: 2`; unknown proof encodings fail closed with `unsupported_proof_version`.
 - The mobile survey form now emits v2 proofs. No schema migration is needed because the proof version is encoded in the proof string itself.
 
-This closes the partial-field proof gap for new captures. It does not by itself complete schema-answer validation or evidence-object reconciliation; survey conflict application remains disabled until those separate controls are implemented.
+This closes the partial-field proof gap for new captures. Schema-answer validation is now enforced at ingest; evidence-object reconciliation remains restricted to empty manifests for survey conflict application.
 
 
 ### Server-side survey answer validation
