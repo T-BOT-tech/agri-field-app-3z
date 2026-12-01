@@ -31,20 +31,14 @@ function withPnpmShim(run) {
 }
 
 describe('platform bootstrap safety', () => {
-  it('defaults to local D1 and uses the repository-pinned Wrangler without upserts', () => {
+  it('fails closed until bootstrap can use an atomic D1 batch', () => {
     withPnpmShim(({ path }) => {
       const env = { ...process.env, ...requiredEnv, PATH: path };
       delete env.D1_REMOTE;
       const result = spawnSync(process.execPath, [scriptPath], { cwd: workerDir, env, encoding: 'utf8' });
-      expect(result.status).toBe(0);
-      const commandLine = result.stdout.split('\n').find(line => line.startsWith('["exec","wrangler"'));
-      const args = JSON.parse(commandLine);
-      expect(args.slice(0, 2)).toEqual(['exec', 'wrangler']);
-      expect(args).not.toContain('--remote');
-      const sql = args[args.indexOf('--command') + 1];
-      expect(sql).toContain('INSERT INTO organizations');
-      expect(sql).toContain('SELECT NULL, NULL, NULL, NULL');
-      expect(sql).not.toContain('ON CONFLICT');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('an atomic D1 batch runner is required');
+      expect(result.stdout).not.toContain('["exec","wrangler"');
     });
   });
 
