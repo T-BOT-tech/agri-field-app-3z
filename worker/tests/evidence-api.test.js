@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, evidence = null, upload = null, memberRole = 'MANAGER' } = {}) {
+function mockEnv({ farmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -16,10 +16,11 @@ function mockEnv({ farmerExists = true, evidence = null, upload = null, memberRo
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
                 if (sql.includes('FROM farmers')) return farmerExists ? { farmer_id: args[0] } : null;
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
+                if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) return conflict || null;
                 return null;
               },
               async all() { rows.push({ sql, args }); return { results: [] }; },
-              async run() { rows.push({ sql, args }); return {}; },
+              async run() { rows.push({ sql, args }); return { meta: { changes: sql.startsWith('UPDATE evidence') || sql.startsWith('UPDATE conflicts') ? updateChanges : 1 } }; },
             };
           },
         };
@@ -189,6 +190,22 @@ describe('evidence review authorization', () => {
     expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(false);
   });
 
+
+
+  it('rejects a concurrent evidence status transition when the pending-state compare-and-set loses', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
+    const env = mockEnv({ evidence: { evidence_id: 'ev-review', status: 'PENDING' }, updateChanges: 0 });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_status_conflict' });
+    expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
+  });
+
   it('allows project reviewers to review evidence', async () => {
     const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
     const env = mockEnv({ evidence: pendingEvidence, memberRole: 'REVIEWER' });
@@ -201,6 +218,22 @@ describe('evidence review authorization', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ evidence_id: 'ev-review', status: 'VERIFIED' });
     expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(true);
+  });
+
+
+
+  it('rejects a concurrent conflict resolution when the open-state compare-and-set loses', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN' }, updateChanges: 0 });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resolution_status: 'REJECTED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'conflict_already_resolved' });
+    expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
   });
 
   it('denies field agents conflict resolution', async () => {
