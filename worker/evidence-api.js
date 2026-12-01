@@ -357,15 +357,17 @@ async function applyPlotConflictSnapshot(conflictId, body, request, env, context
     return json({ error: 'incoming_snapshot_invalid', field: 'farmer_id' }, 422);
   }
   for (const field of ['elevation_meters','slope_percentage']) {
-    if (merged[field] !== null && merged[field] !== undefined && !Number.isFinite(Number(merged[field]))) {
+    if (merged[field] !== null && merged[field] !== undefined &&
+        (typeof merged[field] !== 'number' || !Number.isFinite(merged[field]))) {
       return json({ error: 'incoming_snapshot_invalid', field }, 422);
     }
   }
   if (merged.slope_percentage !== null && merged.slope_percentage !== undefined &&
-      (Number(merged.slope_percentage) < 0 || Number(merged.slope_percentage) > 100)) {
+      (merged.slope_percentage < 0 || merged.slope_percentage > 100)) {
     return json({ error: 'incoming_snapshot_invalid', field: 'slope_percentage' }, 422);
   }
-  if (merged.planting_year !== null && merged.planting_year !== undefined && !Number.isInteger(Number(merged.planting_year))) {
+  if (merged.planting_year !== null && merged.planting_year !== undefined &&
+      (typeof merged.planting_year !== 'number' || !Number.isInteger(merged.planting_year))) {
     return json({ error: 'incoming_snapshot_invalid', field: 'planting_year' }, 422);
   }
   if (!changes.length) return json({ error: 'incoming_snapshot_has_no_applicable_fields' }, 422);
