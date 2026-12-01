@@ -128,3 +128,36 @@ The migration compatibility suite verifies same-key reuse across tenants and
 projects, and rejects duplicate reuse inside one tenant/project scope. Worker
 tests cover replay scoping and a simulated concurrent version winner. These
 checks are local tests only; they do not inspect production D1.
+
+
+## P0-01B — bootstrap and verification progress
+
+The bootstrap command now defaults to local D1, uses the repository-pinned Wrangler through
+`pnpm exec`, requires an additional confirmation for remote targets, and refuses the
+configured `agri-field-db` remote target. It uses insert-only statements and fails if a
+platform organization/user/project/membership already exists, preventing accidental
+rewrites of existing platform records.
+
+Legacy farmer/plot/survey rows are deliberately left unassigned. The read-only
+`worker/tests/migrations/VERIFY_P0_01.sql` now reports the tenant-scoped sync index and
+farmer/plot/survey ownership mismatches in addition to unassigned-row counts.
+
+**P0-01B is not complete.** A production or existing-data backfill still requires an
+operator-reviewed ownership mapping, a dry-run report, transactional backfill logic,
+and post-backfill count/orphan/relationship verification. No such backfill is run by
+the bootstrap command, and no production database has been inspected or modified.
+
+## P0-02 — authentication and project authorization progress
+
+The request pipeline authenticates the bearer token, resolves an active user and
+organization from the database, and checks project status and membership before
+project-scoped operations. JWT validation now requires an integer, unexpired
+`exp` claim and rejects malformed `nbf` claims.
+
+Schema and template reads are restricted to organization-wide records when no
+project is selected; when a project is selected, the caller must have project read
+access and receives only organization-wide plus that project's records.
+
+Regression coverage now includes JWT temporal claims, project membership checks,
+and schema/template project scoping. Continue auditing every route and role mapping
+before treating P0-02 as fully closed.
