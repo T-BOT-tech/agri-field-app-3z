@@ -125,6 +125,15 @@ async function remove(request, env, context, config, projectId, id) {
   const requestedVersion = request.headers.get('If-Match-Version');
   const currentVersion = Number(current.version || 1);
   if (requestedVersion !== null && Number(requestedVersion) !== currentVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+  if (config.table === 'plots') {
+    const surveyDeps = await env.DB.prepare(`SELECT COUNT(*) AS count FROM surveys WHERE plot_id = ? AND organization_id = ? AND project_id = ?`).bind(id, context.organizationId, projectId).first();
+    const evidenceDeps = await env.DB.prepare(`SELECT COUNT(*) AS count FROM evidence WHERE entity_type = 'PLOT' AND entity_id = ? AND organization_id = ? AND project_id = ?`).bind(id, context.organizationId, projectId).first();
+    const dependentSurveys = Number(surveyDeps?.count || 0);
+    const dependentEvidence = Number(evidenceDeps?.count || 0);
+    if (dependentSurveys || dependentEvidence) {
+      return json({ error: 'resource_has_dependents', dependencies: { surveys: dependentSurveys, evidence: dependentEvidence } }, 409);
+    }
+  }
   const now = new Date().toISOString();
   let result;
   if (config.table === 'farmers') {
