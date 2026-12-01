@@ -315,6 +315,8 @@ describe('sync server-owned metadata boundaries', () => {
     expect(values.sync_status).toBe('SYNCED');
     expect(values.device_id).toBe('device-authenticated');
     expect(values.created_at).not.toBe('2000-01-01T00:00:00.000Z');
+    const auditCall = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO audit_log'));
+    expect(auditCall.args[6]).toBe('device-authenticated');
   });
 
 
