@@ -8,7 +8,7 @@ describe('Worker CORS preflight', () => {
       headers: {
         Origin: 'https://app.example.test',
         'Access-Control-Request-Method': 'DELETE',
-        'Access-Control-Request-Headers': 'authorization,content-type,if-match-version',
+        'Access-Control-Request-Headers': 'authorization,content-type,if-match-version,x-content-sha256',
       },
     });
 
@@ -16,6 +16,7 @@ describe('Worker CORS preflight', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Access-Control-Allow-Headers')).toContain('If-Match-Version');
+    expect(response.headers.get('Access-Control-Allow-Headers')).toContain('X-Content-SHA256');
     expect(response.headers.get('Access-Control-Allow-Methods')).toContain('DELETE');
   });
 });
