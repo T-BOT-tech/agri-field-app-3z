@@ -212,6 +212,14 @@ describe('survey conflict application', () => {
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
+  it('rejects survey conflicts whose top-level measurements disagree with form answers', async () => {
+    const fixture = surveyApplyFixture({ incoming: { estimated_yield_kg: 18 } });
+    const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'survey_answer_projection_mismatch', field: 'estimated_yield_kg' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
   it('rejects a stale current survey version without mutation', async () => {
     const fixture = surveyApplyFixture({ current: { version: 3 } });
     const { response, env } = await applySurveyConflict({ fixture });
