@@ -42,12 +42,27 @@ export default function SurveyFormScreen() {
       if (!agentId) throw new Error('authenticated_user_context_required');
       const surveyId = `srv_${Date.now()}`;
       const createdAt = new Date().toISOString();
-      const formDataJson = JSON.stringify(formData);
-      const estimatedYield = Number(formData.estimated_yield_kg ?? 0);
+      const normalizedAnswers = {};
+      for (const field of schema.fields || []) {
+        if (!Object.prototype.hasOwnProperty.call(formData, field.id)) continue;
+        const value = formData[field.id];
+        if (field.type === 'number') {
+          normalizedAnswers[field.id] = value === null || value === '' ? null : Number(value);
+          if (normalizedAnswers[field.id] !== null && !Number.isFinite(normalizedAnswers[field.id])) {
+            throw new Error(`invalid_survey_number:${field.id}`);
+          }
+        } else if (field.type === 'boolean') {
+          normalizedAnswers[field.id] = value === true || value === 'true';
+        } else {
+          normalizedAnswers[field.id] = value;
+        }
+      }
+      const formDataJson = JSON.stringify(normalizedAnswers);
+      const estimatedYield = Number(normalizedAnswers.estimated_yield_kg ?? 0);
       if (!Number.isFinite(estimatedYield) || estimatedYield < 0) throw new Error('invalid_estimated_yield_kg');
-      const actualHarvest = formData.actual_harvest_kg === undefined || formData.actual_harvest_kg === ''
+      const actualHarvest = normalizedAnswers.actual_harvest_kg === undefined || normalizedAnswers.actual_harvest_kg === ''
         ? null
-        : Number(formData.actual_harvest_kg);
+        : Number(normalizedAnswers.actual_harvest_kg);
       if (actualHarvest !== null && (!Number.isFinite(actualHarvest) || actualHarvest < 0)) throw new Error('invalid_actual_harvest_kg');
       const surveySnapshot = {
         survey_id: surveyId,
@@ -58,10 +73,10 @@ export default function SurveyFormScreen() {
         schema_version: schema.version || 1,
         estimated_yield_kg: estimatedYield,
         actual_harvest_kg: actualHarvest,
-        pest_infestation_level: formData.pest_infestation_level ?? null,
+        pest_infestation_level: normalizedAnswers.pest_infestation_level ?? null,
         survey_duration_seconds: durationSeconds,
         form_data_json: formDataJson,
-        confidence_rating: formData.confidence_rating || 'HIGH',
+        confidence_rating: normalizedAnswers.confidence_rating || 'HIGH',
         photo_manifest_json: null,
         gps_latitude: null,
         gps_longitude: null,
