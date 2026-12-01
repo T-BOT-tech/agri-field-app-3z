@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
+import { EVIDENCE_REJECTION_MANIFEST_GUARD_SQL } from "../lib/evidence-review-sql.js";
 
 // Runs against Miniflare's D1 binding implementation (workerd), never remote D1.
 const mf = new Miniflare({
@@ -32,13 +33,9 @@ try {
   const rejectionSql = `
     UPDATE evidence SET status = ?, updated_at = ?
     WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'
-      AND (? <> 'REJECTED' OR NOT EXISTS (
-        SELECT 1 FROM surveys s,
-          json_each(CASE WHEN json_valid(s.photo_manifest_json) THEN s.photo_manifest_json ELSE '{"items":[]}' END, '$.items') manifest_item
-        WHERE s.organization_id = evidence.organization_id AND s.project_id = evidence.project_id
-          AND json_extract(manifest_item.value, '$.evidence_id') = evidence.evidence_id
-      ))
+    ${EVIDENCE_REJECTION_MANIFEST_GUARD_SQL}
   `;
+
 
   await db.prepare("INSERT INTO evidence VALUES (?, ?, ?, 'PENDING', NULL)")
     .bind("ev-1", "org-1", "project-1").run();
