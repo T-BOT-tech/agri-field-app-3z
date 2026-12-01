@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateSurveyAnswers } from '@agri-field/shared';
+import { validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 
 const schema = {
   schema_id: 'field-survey',
@@ -63,6 +63,19 @@ describe('schema-driven survey answer validation', () => {
   it('rejects malformed schema and answer JSON', () => {
     expect(validateSurveyAnswers('{bad', '{}')).toMatchObject({ ok: false, reason: 'invalid_survey_schema_or_answers' });
     expect(validateSurveyAnswers(schema, '{bad')).toMatchObject({ ok: false, reason: 'invalid_survey_schema_or_answers' });
+  });
+
+  it('rejects inconsistent top-level projections of schema answers', () => {
+    expect(validateSurveyAnswerProjection({
+      estimated_yield_kg: 14,
+      pest_infestation_level: 'Low',
+      form_data_json: JSON.stringify({ estimated_yield_kg: 12, pest_infestation_level: 'Low' }),
+    })).toMatchObject({ ok: false, reason: 'survey_answer_projection_mismatch', field: 'estimated_yield_kg' });
+    expect(validateSurveyAnswerProjection({
+      estimated_yield_kg: 12,
+      pest_infestation_level: 'Low',
+      form_data_json: JSON.stringify({ estimated_yield_kg: 12, pest_infestation_level: 'Low' }),
+    })).toEqual({ ok: true });
   });
 
   it('fails closed on unsupported field types and malformed select definitions', () => {
