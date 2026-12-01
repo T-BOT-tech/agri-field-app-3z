@@ -11,7 +11,7 @@ import { DEFAULT_SURVEY_SCHEMA } from '@agri-field/shared';
 import FormRenderer from './FormRenderer';
 import { db } from '../../core/database';
 import { getUserId } from '../../core/session';
-import { generateMerkleProof } from '../../utils/merkle';
+import { generateSurveyProofV2 } from '../../utils/merkle';
 import { MarketplaceClient } from '../marketplace/MarketplaceClient';
 
 const marketplaceClient = new MarketplaceClient(db);
@@ -43,25 +43,29 @@ export default function SurveyFormScreen() {
       const surveyId = `srv_${Date.now()}`;
       const createdAt = new Date().toISOString();
       const formDataJson = JSON.stringify(formData);
-
-      const merkleHash = await generateMerkleProof({
-        plot_id: plotId,
-        farmer_id: farmerId,
-        estimated_yield_kg: formData.estimated_yield_kg || 0,
-        form_data_json: formDataJson,
-        created_at: createdAt,
-      });
-
-      await db.query('surveys').insert({
+      const surveySnapshot = {
         survey_id: surveyId,
+        plot_id: plotId ?? null,
         farmer_id: farmerId,
-        plot_id: plotId,
         agent_id: agentId,
         schema_id: schema.schema_id || 'default_schema',
         schema_version: schema.version || 1,
         estimated_yield_kg: formData.estimated_yield_kg || 0,
+        actual_harvest_kg: formData.actual_harvest_kg ?? null,
+        pest_infestation_level: formData.pest_infestation_level ?? null,
         survey_duration_seconds: durationSeconds,
         form_data_json: formDataJson,
+        confidence_rating: formData.confidence_rating || 'HIGH',
+        photo_manifest_json: null,
+        gps_latitude: null,
+        gps_longitude: null,
+        gps_accuracy_meters: null,
+        version: 1,
+      };
+      const merkleHash = await generateSurveyProofV2(surveySnapshot);
+
+      await db.query('surveys').insert({
+        ...surveySnapshot,
         merkle_proof_hash: merkleHash,
         created_at: createdAt,
         updated_at: createdAt,
