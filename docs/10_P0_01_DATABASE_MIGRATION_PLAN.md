@@ -177,3 +177,25 @@ The report is strictly read-only. Existing relationships, creator IDs, agent IDs
 and device IDs are review signals only; none is treated as proof of tenant
 ownership. No row may be assigned until an operator-approved mapping exists.
 The report does not perform a backfill and does not authorize production D1 access.
+
+
+## P0-01B — operator-reviewed mapping contract (implementation added; CI pending)
+
+The explicit mapping contract is documented in
+`docs/P0_01B_OWNERSHIP_MAPPING_CONTRACT.md`. The CSV template is
+`worker/tests/migrations/ownership_mapping_template.csv`; the read-only
+validator is `worker/scripts/validate_ownership_mapping.py`.
+
+The validator requires reviewer identity, timezone-aware review timestamp,
+approval reference and reason; rejects duplicate/unknown records, unsupported
+entity types, invalid organization/project targets, existing-scope conflicts,
+and farmer/plot/survey relationship mismatches. It opens the supplied SQLite
+snapshot read-only and emits a JSON report with `mutations_performed: 0`.
+Regression tests are included in the existing Python migration test discovery.
+
+This is a contract/validation increment only. No operator mapping has been
+approved, no backfill SQL has been added, and no source rows or production D1
+records have been modified. The next gate is exact-head CI plus review of the
+validator against representative fixture cases. A separate transactional
+backfill design remains blocked until real ownership decisions and dry-run
+approval exist.
