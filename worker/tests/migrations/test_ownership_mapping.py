@@ -144,6 +144,65 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
             # signal for tables that explicitly permit organization-wide scope.
             self.assertEqual(counts["after"]["missing_project"], 1)
 
+    def test_all_seven_inventory_tables_accept_explicit_decisions(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO survey_schemas
+               (schema_id, version, title, schema_json)
+               VALUES ('schema-mixed', 1, 'Mixed decision schema', '{}')"""
+        )
+        db.execute(
+            """INSERT INTO marketplace_templates
+               (template_id, name, version, manifest)
+               VALUES ('template-mixed', 'Mixed decision template', 1, '{}')"""
+        )
+        db.execute(
+            """INSERT INTO sync_queue
+               (entity_type, entity_id, action, payload_json)
+               VALUES ('farmer', 'farmer-1', 'UPSERT', '{}')"""
+        )
+        db.execute(
+            """INSERT INTO audit_log
+               (entity_type, entity_id, action)
+               VALUES ('farmer', 'farmer-1', 'REVIEWED')"""
+        )
+        db.commit()
+        db.close()
+
+        rows = [
+            self.row("farmers", "farmer-1"),
+            self.row("plots", "plot-1"),
+            self.row("surveys", "survey-1"),
+            self.row("survey_schemas", "schema-mixed@1", decision="HOLD"),
+            self.row("marketplace_templates", "template-mixed", decision="EXCLUDE"),
+            self.row("sync_queue", "1"),
+            self.row("audit_log", "1", decision="HOLD"),
+        ]
+        code, report = self.run_validator(rows)
+
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["unmapped_candidates"], [])
+        self.assertEqual(report["extraneous_mappings"], [])
+        self.assertEqual(report["mapping_rows"], 7)
+        self.assertEqual(report["inventory_candidate_counts"], {
+            "farmers": 1,
+            "plots": 1,
+            "surveys": 1,
+            "survey_schemas": 1,
+            "marketplace_templates": 1,
+            "sync_queue": 1,
+            "audit_log": 1,
+        })
+        self.assertEqual(report["assign"], 4)
+        self.assertEqual(report["hold"], 2)
+        self.assertEqual(report["exclude"], 1)
+        self.assertEqual(report["decisions_by_table"]["survey_schemas"]["hold"], 1)
+        self.assertEqual(report["decisions_by_table"]["marketplace_templates"]["exclude"], 1)
+        self.assertEqual(report["decisions_by_table"]["sync_queue"]["assign"], 1)
+        self.assertEqual(report["decisions_by_table"]["audit_log"]["hold"], 1)
+        self.assertEqual(report["mutations_performed"], 0)
+
     def test_rejects_project_from_another_organization(self):
         code, report = self.run_validator([self.row("farmers", "farmer-1", "org-a", "project-b")])
         self.assertEqual(code, 1)
