@@ -52,6 +52,18 @@ describe('field evidence workflow', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('does not treat an evidence provenance conflict as a successful metadata retry', async () => {
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ error: 'evidence_id_conflict' }), { status: 409 }));
+    await expect(createEvidenceMetadata({
+      entityType: 'PLOT',
+      entityId: 'plot-2',
+      evidenceType: 'PHOTO',
+      evidenceId: 'ev-shared',
+      contentHash: 'a'.repeat(64),
+      fileName: 'plot.jpg',
+    }, { EXPO_PUBLIC_API_URL: 'https://api.example' })).rejects.toThrow('evidence_metadata_failed_409');
+  });
+
   it('does not upload evidence without authentication or project context', async () => {
     const session = await import('./session');
     session.getAuthToken.mockResolvedValueOnce(null);
