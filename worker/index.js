@@ -203,9 +203,11 @@ export async function syncReferencesBelongToProject(env, context, projectId, ent
     // agent_id records the field operator responsible for the survey. It must
     // resolve to an active operational member of this same project; a client
     // cannot attribute a survey to a removed, unrelated, or read-only member.
-    if (!entity.agent_id) return false;
+    // A survey must be attributed to the authenticated operator, not merely
+    // another valid member selected by a client-controlled payload.
+    if (!entity.agent_id || String(entity.agent_id) !== String(context.userId)) return false;
     const agent = await env.DB.prepare(`SELECT user_id FROM project_members WHERE project_id = ? AND user_id = ? AND status = 'ACTIVE' AND role IN ('MANAGER', 'FIELD_AGENT') LIMIT 1`)
-      .bind(projectId, entity.agent_id).first();
+      .bind(projectId, context.userId).first();
     if (!agent) return false;
   }
 
