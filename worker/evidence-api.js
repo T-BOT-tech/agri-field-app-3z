@@ -29,7 +29,14 @@ async function handleEvidence(request, env, context, url) {
   const action = match[2];
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
-  const access = await requireProjectAccess(context, projectId, env, request.method === 'GET' ? 'read' : 'write');
+  // Evidence status transitions are review actions; binary uploads and metadata
+  // creation remain write actions for field agents and project managers.
+  const permission = request.method === 'GET'
+    ? 'read'
+    : request.method === 'PUT' && id && !action
+      ? 'review'
+      : 'write';
+  const access = await requireProjectAccess(context, projectId, env, permission);
   if (!access.ok) return withCors(access.response);
 
   if (request.method === 'GET' && action === 'download' && id) return downloadEvidence(env, context, projectId, id);

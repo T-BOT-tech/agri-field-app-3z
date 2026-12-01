@@ -1,3 +1,13 @@
+import { vi } from 'vitest';
+
+// This unit only exercises durable queue recovery. Do not load native
+// SecureStore/AsyncStorage modules through field-workflow's session dependency.
+vi.mock('./session', () => ({
+  getAuthToken: vi.fn(async () => null),
+  getProjectId: vi.fn(async () => null),
+  getDeviceId: vi.fn(async () => 'device-test'),
+}));
+
 import { recoverInterruptedEvidenceQueue } from './field-workflow';
 
 function makeDb(rows) {
