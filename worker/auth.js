@@ -113,8 +113,8 @@ async function verifyJwt(token, secret, issuer, audience) {
 
 function validateClaims(payload, issuer, audience) {
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp !== undefined && (!Number.isInteger(payload.exp) || payload.exp <= now)) throw new Error('expired');
-  if (payload.nbf !== undefined && Number.isInteger(payload.nbf) && payload.nbf > now) throw new Error('not_yet_valid');
+  if (!Number.isInteger(payload.exp) || payload.exp <= now) throw new Error('expired');
+  if (payload.nbf !== undefined && (!Number.isInteger(payload.nbf) || payload.nbf > now)) throw new Error('not_yet_valid');
   if (issuer && payload.iss !== issuer) throw new Error('issuer');
   if (audience && !audienceMatches(payload.aud, audience)) throw new Error('audience');
 }
