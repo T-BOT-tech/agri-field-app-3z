@@ -172,7 +172,7 @@ describe('handleSyncIngest', () => {
     const response = await handleSyncIngest(
       request({
         plot_id: 'plot-1', version: 1, farmer_id: 'farmer-1', geometry_type: 'Polygon',
-        geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.01,0],[0.01,0.01],[0,0.01],[0,0]]] }),
+        geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] }),
         area_hectares: 9999, eudr_deforestation_risk: 'FAIL',
       }, 'event-valid-plot', 'PLOT'),
       { DB: db }, context,
