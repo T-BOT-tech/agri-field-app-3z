@@ -1,7 +1,7 @@
 // worker/index.js — Cloudflare Worker backend
 // Bindings: DB, MODELS, JWT_SECRET. Optional: JWT_ISSUER, JWT_AUDIENCE.
 
-import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity, validateSurveyAnswers } from '@agri-field/shared';
+import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
@@ -99,6 +99,10 @@ export async function handleSyncIngest(request, env, context) {
     const answerValidation = validateSurveyAnswers(schemaRow.schema_json, payload.form_data_json);
     if (!answerValidation.ok) {
       return json({ status: 'REJECTED', reason: answerValidation.reason, field: answerValidation.field }, 422);
+    }
+    const projectionValidation = validateSurveyAnswerProjection(payload);
+    if (!projectionValidation.ok) {
+      return json({ status: 'REJECTED', reason: projectionValidation.reason, field: projectionValidation.field }, 422);
     }
   }
   if (entityType === 'PLOT') {
