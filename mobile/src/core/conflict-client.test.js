@@ -1,0 +1,44 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const session = vi.hoisted(() => ({ token: 'test-token', projectId: 'project-1' }));
+vi.mock('./session', () => ({
+  getAuthToken: async () => session.token,
+  getProjectId: async () => session.projectId,
+}));
+
+import { fetchConflictDetails, fetchOpenConflicts } from './conflict-client';
+
+describe('mobile conflict client', () => {
+  beforeEach(() => {
+    session.token = 'test-token';
+    session.projectId = 'project-1';
+    global.fetch = vi.fn();
+  });
+
+  it('loads only open conflicts for the selected project with authentication', async () => {
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({ data: [{ conflict_id: 'c-1' }] }), { status: 200 }));
+    await expect(fetchOpenConflicts({ EXPO_PUBLIC_API_URL: 'https://worker.example/' })).resolves.toEqual([{ conflict_id: 'c-1' }]);
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://worker.example/api/v1/conflicts?project_id=project-1&status=OPEN',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }) }),
+    );
+  });
+
+  it('loads conflict detail with the same project scope', async () => {
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c/2', current_payload_json: '{}', incoming_payload_json: '{}' }), { status: 200 }));
+    await fetchConflictDetails('c/2', { EXPO_PUBLIC_API_URL: 'https://worker.example' });
+    expect(global.fetch.mock.calls[0][0]).toBe('https://worker.example/api/v1/conflicts/c%2F2?project_id=project-1');
+  });
+
+  it('fails closed when authentication is absent', async () => {
+    session.token = null;
+    await expect(fetchOpenConflicts({ EXPO_PUBLIC_API_URL: 'https://worker.example' })).rejects.toThrow('authentication_required');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('fails when no project is selected', async () => {
+    session.projectId = null;
+    await expect(fetchOpenConflicts({ EXPO_PUBLIC_API_URL: 'https://worker.example' })).rejects.toThrow('project_required');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
