@@ -224,7 +224,15 @@ class MobileDatabase {
         const database = await SQLite.openDatabaseAsync(DATABASE_NAME);
         await database.execAsync('PRAGMA foreign_keys = ON;');
         for (const definition of Object.values(TABLES)) await database.execAsync(definition.sql);
-        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_sync_queue_status_priority ON sync_queue(status, priority, created_at);');
+        // Upgrade databases created by earlier app versions without discarding
+        // local records. The version is server-owned after the first sync.
+        for (const tableName of ['farmers', 'plots', 'surveys']) {
+          const columns = await database.getAllAsync(`PRAGMA table_info(\"${tableName}\")`);
+          if (!columns.some((column) => column.name === 'version')) {
+            await database.execAsync(`ALTER TABLE \"${tableName}\" ADD COLUMN version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`);
+          }
+        }
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_sync_queue_status_priority ON sync_queue(status, priority, created_at);')
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_evidence_queue_status_created ON evidence_queue(status, created_at);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_surveys_farmer ON surveys(farmer_id);');
         await database.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
