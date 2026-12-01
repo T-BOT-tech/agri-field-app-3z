@@ -1,4 +1,5 @@
 import { requireProjectAccess } from './auth.js';
+import { derivePlotRisk, normalizePlotGeometry } from '@agri-field/shared';
 
 const RESOURCE_CONFIG = {
   farmers: {
@@ -51,16 +52,22 @@ async function listOrGet(env, context, url, config, projectId, id) {
 
 const SERVER_MANAGED_FIELDS = new Set([
   'organization_id', 'project_id', 'created_by', 'updated_by', 'created_at',
-  'updated_at', 'deleted_at', 'sync_status', 'device_id', 'version',
+  'updated_at', 'deleted_at', 'sync_status', 'device_id', 'version', 'eudr_deforestation_risk',
 ]);
 
 async function create(request, env, context, config, projectId) {
   const body = await parseJson(request);
   if (!body.ok) return body.response;
   for (const field of config.required) if (body.value[field] === undefined || body.value[field] === null || body.value[field] === '') return json({ error: 'missing_field', field }, 400);
-  if (config.table === 'plots' && body.value.farmer_id) {
-    const farmer = await findFarmer(env, context, projectId, body.value.farmer_id);
-    if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+  if (config.table === 'plots') {
+    const geometry = normalizePlotGeometry(body.value.geometry_type, body.value.geojson_data, body.value.area_hectares);
+    if (!geometry.ok) return json({ error: geometry.reason }, 422);
+    body.value.geojson_data = geometry.geojsonData;
+    body.value.area_hectares = geometry.areaHectares;
+    if (body.value.farmer_id) {
+      const farmer = await findFarmer(env, context, projectId, body.value.farmer_id);
+      if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+    }
   }
   const id = String(body.value[config.id] || crypto.randomUUID());
   const now = new Date().toISOString();
@@ -80,6 +87,7 @@ async function create(request, env, context, config, projectId) {
     device_id: request.headers.get('X-Device-ID') || context.deviceId || null,
   });
   if (config.table === 'farmers') values.deleted_at = null;
+  if (config.table === 'plots') values.eudr_deforestation_risk = derivePlotRisk(values.geometry_type, values.area_hectares, 'UNKNOWN');
   const columns = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(values, field));
   const placeholders = columns.map(() => '?').join(', ');
   try {
@@ -97,6 +105,21 @@ async function update(request, env, context, config, projectId, id) {
   if (!body.ok) return body.response;
   const current = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
   if (!current || (config.table === 'farmers' && current.deleted_at)) return json({ error: 'not_found' }, 404);
+  let plotGeometryChanged = false;
+  if (config.table === 'plots') {
+    if (['geometry_type', 'geojson_data', 'area_hectares'].some((field) => Object.prototype.hasOwnProperty.call(body.value, field))) {
+      plotGeometryChanged = true;
+      const geometry = normalizePlotGeometry(
+        body.value.geometry_type ?? current.geometry_type,
+        body.value.geojson_data ?? current.geojson_data,
+        body.value.area_hectares ?? current.area_hectares,
+      );
+      if (!geometry.ok) return json({ error: geometry.reason }, 422);
+      body.value.geometry_type = body.value.geometry_type ?? current.geometry_type;
+      body.value.geojson_data = geometry.geojsonData;
+      body.value.area_hectares = geometry.areaHectares;
+    }
+  }
   if (config.table === 'plots' && body.value.farmer_id !== undefined) {
     const farmer = await findFarmer(env, context, projectId, body.value.farmer_id);
     if (!farmer) return json({ error: 'farmer_not_found' }, 404);
@@ -108,6 +131,10 @@ async function update(request, env, context, config, projectId, id) {
   const attemptedProtectedField = config.fields.find((field) => protectedFields.has(field) && Object.prototype.hasOwnProperty.call(body.value, field));
   if (attemptedProtectedField) return json({ error: 'field_managed_by_server', field: attemptedProtectedField }, 400);
   const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field));
+  if (plotGeometryChanged) {
+    body.value.eudr_deforestation_risk = derivePlotRisk(body.value.geometry_type, body.value.area_hectares, 'UNKNOWN');
+    changes.push('eudr_deforestation_risk');
+  }
   if (!changes.length) return json(current);
   const nextVersion = currentVersion + 1;
   const assignments = [...changes.map((field) => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'version = ?'];
