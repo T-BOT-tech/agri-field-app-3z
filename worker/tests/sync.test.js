@@ -317,6 +317,29 @@ describe('sync server-owned metadata boundaries', () => {
     expect(values.created_at).not.toBe('2000-01-01T00:00:00.000Z');
   });
 
+
+
+  it('does not invent creator attribution when updating an unassigned legacy farmer', async () => {
+    const db = mockDb({ existing: {
+      farmer_id: 'farmer-legacy',
+      organization_id: 'org-1',
+      project_id: 'project-1',
+      created_by: null,
+      version: 1,
+    } });
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-legacy', first_name: 'Updated', version: 2 }, 'event-legacy-attribution'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(200);
+    const upsert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO farmers'));
+    const columns = upsert.query.match(/INSERT INTO farmers \(([^)]+)\)/)[1].split(', ');
+    const values = Object.fromEntries(columns.map((column, index) => [column, upsert.args[index]]));
+    expect(values.created_by).toBeNull();
+    expect(values.updated_by).toBe('user-1');
+  });
+
   it('does not allow sync to modify a soft-deleted farmer', async () => {
     const db = mockDb({ existing: {
       farmer_id: 'farmer-1',
