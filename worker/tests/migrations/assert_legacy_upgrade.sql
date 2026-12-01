@@ -17,3 +17,14 @@ SELECT 'foundation tables created', CASE WHEN (SELECT COUNT(*) FROM sqlite_maste
 INSERT INTO _migration_test_assertions
 SELECT 'evidence metadata added', CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('evidence') WHERE name IN ('content_type','content_length','storage_etag','uploaded_at'))=4 THEN 1 ELSE 0 END;
 SELECT assertion, passed FROM _migration_test_assertions ORDER BY assertion;
+
+-- The same idempotency key may be reused by another tenant/project, but not
+-- twice within the same organization/project scope.
+INSERT INTO sync_events (sync_event_id,idempotency_key,organization_id,project_id,entity_type,entity_id,operation,payload_json)
+VALUES ('event-tenant-a','shared-key','org-a','project-a','FARMER','farmer-a','CREATE','{}');
+INSERT INTO sync_events (sync_event_id,idempotency_key,organization_id,project_id,entity_type,entity_id,operation,payload_json)
+VALUES ('event-tenant-b','shared-key','org-b','project-b','FARMER','farmer-b','CREATE','{}');
+INSERT OR IGNORE INTO sync_events (sync_event_id,idempotency_key,organization_id,project_id,entity_type,entity_id,operation,payload_json)
+VALUES ('event-duplicate','shared-key','org-a','project-a','FARMER','farmer-c','CREATE','{}');
+INSERT INTO _migration_test_assertions
+SELECT 'tenant-scoped idempotency', CASE WHEN (SELECT COUNT(*) FROM sync_events WHERE idempotency_key='shared-key')=2 THEN 1 ELSE 0 END;
