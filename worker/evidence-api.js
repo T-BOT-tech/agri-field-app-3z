@@ -263,7 +263,8 @@ async function applyFarmerConflictSnapshot(conflictId, body, request, env, conte
   if (conflict.entity_type !== 'FARMER') return json({ error: 'entity_apply_not_supported', entity_type: conflict.entity_type }, 400);
   if (!Number.isInteger(Number(conflict.current_version)) || !Number.isInteger(Number(conflict.incoming_version))) return json({ error: 'conflict_version_invalid' }, 409);
 
-  const incoming = JSON.parse(conflict.incoming_payload_json);
+  let incoming;
+  try { incoming = JSON.parse(conflict.incoming_payload_json); } catch { return json({ error: 'incoming_snapshot_invalid' }, 422); }
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || incoming.farmer_id !== conflict.entity_id ||
       Number(incoming.version) !== Number(conflict.incoming_version)) return json({ error: 'incoming_snapshot_invalid' }, 422);
   const current = await env.DB.prepare(`SELECT * FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(conflict.entity_id, context.organizationId, projectId).first();
@@ -287,8 +288,8 @@ async function applyFarmerConflictSnapshot(conflictId, body, request, env, conte
   const nextVersion = currentVersion + 1;
   const assignments = [...changes.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
   const values = [...changes.map(field => incoming[field]), context.userId, now, 'SYNCED', nextVersion,
-    conflict.entity_id, context.organizationId, projectId, expectedVersion];
-  const updateFarmer = env.DB.prepare(`UPDATE farmers SET ${assignments.join(', ')} WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(...values);
+    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId, context.organizationId, projectId];
+  const updateFarmer = env.DB.prepare(`UPDATE farmers SET ${assignments.join(', ')} WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ? AND c.resolution_status = 'OPEN' AND e.status = 'CONFLICT' AND e.organization_id = c.organization_id AND e.project_id = c.project_id)`).bind(...values);
   const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND changes() = 1`).bind(now, conflict.incoming_event_id, context.organizationId, projectId);
   const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED')`).bind(context.userId, now, conflictId, context.organizationId, projectId, conflict.incoming_event_id);
   const audit = env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT 'FARMER', ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED') AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED')`).bind(conflict.entity_id, context.userId, context.organizationId, projectId, request.headers.get('X-Device-ID') || null, JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id, previous_version: currentVersion, version: nextVersion }), conflictId, conflict.incoming_event_id);
