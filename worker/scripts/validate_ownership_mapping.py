@@ -265,6 +265,7 @@ def main() -> int:
             rows = conn.execute(
                 f'SELECT {key_sql}, organization_id, project_id FROM "{count_table}"'
             ).fetchall()
+            project_optional = count_table in PROJECT_OPTIONAL
             before = {"total": len(rows), "complete": 0, "missing_organization": 0, "missing_project": 0}
             after = {"total": len(rows), "complete": 0, "missing_organization": 0, "missing_project": 0}
             for source_row in rows:
@@ -283,9 +284,16 @@ def main() -> int:
                         counts["missing_organization"] += 1
                     if project_value is None:
                         counts["missing_project"] += 1
-                    if org_value is not None and project_value is not None:
+                    # Organization-wide schemas/templates are valid without a
+                    # project. Keep raw missing_project visible, but do not mark
+                    # those rows incomplete when organization ownership exists.
+                    if org_value is not None and (project_value is not None or project_optional):
                         counts["complete"] += 1
-            ownership_counts[count_table] = {"before": before, "after": after}
+            ownership_counts[count_table] = {
+                "project_optional": project_optional,
+                "before": before,
+                "after": after,
+            }
 
         decisions_by_table = {
             table: {
