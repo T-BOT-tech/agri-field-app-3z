@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // This unit only exercises durable queue recovery. Do not load native
 // SecureStore/AsyncStorage modules through field-workflow's session dependency.
