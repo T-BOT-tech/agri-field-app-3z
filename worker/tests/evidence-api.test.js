@@ -238,6 +238,38 @@ describe('survey conflict application', () => {
     expect(env._rows.some(row => row.sql?.includes("entity_type = 'SURVEY'") && row.sql.includes('FROM evidence'))).toBe(true);
   });
 
+  it('rejects R2 bytes that do not match the manifest hash', async () => {
+    const claimedHash = await sha256Hex('claimed-photo');
+    const actualBytes = new TextEncoder().encode('different-photo');
+    const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-mismatch', content_hash: claimedHash }] });
+    const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: manifest } });
+    const evidence = {
+      evidence_id: 'ev-photo-mismatch', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
+      storage_key: 'evidence/org-1/project-1/ev-photo-mismatch/photo.jpg',
+      content_hash: claimedHash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z',
+      content_length: actualBytes.byteLength, content_type: 'image/jpeg',
+    };
+    const { response, env } = await applySurveyConflict({
+      fixture,
+      envOverrides: {
+        surveyEvidenceRows: [evidence],
+        upload: {
+          async get() {
+            return {
+              size: actualBytes.byteLength,
+              customMetadata: { evidenceId: evidence.evidence_id, organizationId: 'org-1', projectId: 'project-1', contentHash: claimedHash },
+              async arrayBuffer() { return actualBytes.buffer.slice(actualBytes.byteOffset, actualBytes.byteOffset + actualBytes.byteLength); },
+            };
+          },
+        },
+      },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_object_content_mismatch' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
   it('rejects a photo reference owned by another survey', async () => {
     const hash = await sha256Hex('photo');
     const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-2', content_hash: hash }] });
