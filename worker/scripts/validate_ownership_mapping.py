@@ -169,8 +169,11 @@ def main() -> int:
                 continue
             expected = (row["target_organization_id"], row["target_project_id"] or None)
             related = []
-            if table == "plots" and source["farmer_id"]:
-                related.append(("farmer", "farmers", (source["farmer_id"],)))
+            if table == "plots":
+                if not source["farmer_id"]:
+                    errors.append(f"plots:{row['source_record_id']}: farmer reference is missing and cannot be assigned")
+                else:
+                    related.append(("farmer", "farmers", (source["farmer_id"],)))
             if table == "surveys":
                 related.append(("farmer", "farmers", (source["farmer_id"],)))
                 if source["plot_id"]:
