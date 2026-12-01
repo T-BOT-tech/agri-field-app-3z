@@ -264,7 +264,7 @@ describe('sync relationship tenant boundaries', () => {
   it('rejects a plot that references a farmer outside the selected project', async () => {
     const db = mockDb({ farmerReference: null });
     const response = await handleSyncIngest(
-      request({ plot_id: 'plot-new', farmer_id: 'farmer-other', geojson_data: '{"type":"Polygon"}', area_hectares: 1, version: 1 }, 'event-foreign-farmer', 'PLOT'),
+      request({ plot_id: 'plot-new', farmer_id: 'farmer-other', geometry_type: 'Polygon', geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] }), area_hectares: 1, version: 1 }, 'event-foreign-farmer', 'PLOT'),
       { DB: db },
       context,
     );
@@ -277,7 +277,7 @@ describe('sync relationship tenant boundaries', () => {
   it('accepts a plot that references a farmer in the same project', async () => {
     const db = mockDb({ farmerReference: { farmer_id: 'farmer-1' } });
     const response = await handleSyncIngest(
-      request({ plot_id: 'plot-new', farmer_id: 'farmer-1', geojson_data: '{"type":"Polygon"}', area_hectares: 1, version: 1 }, 'event-valid-farmer', 'PLOT'),
+      request({ plot_id: 'plot-new', farmer_id: 'farmer-1', geometry_type: 'Polygon', geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] }), area_hectares: 1, version: 1 }, 'event-valid-farmer', 'PLOT'),
       { DB: db },
       context,
     );
