@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handleSyncIngest } from '../index.js';
+import { handleSyncIngest, syncReferencesBelongToProject } from '../index.js';
 
 const context = {
   userId: 'user-1',
@@ -201,5 +201,72 @@ describe('schema sync authorization', () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+  });
+});
+
+
+describe('survey agent relationship boundaries', () => {
+  function referenceEnv(agent) {
+    const calls = [];
+    return {
+      calls,
+      DB: {
+        prepare(query) {
+          return {
+            bind(...args) {
+              calls.push({ query, args });
+              return {
+                first: async () => {
+                  if (query.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
+                  if (query.includes('FROM survey_schemas')) return { schema_id: 'schema-1' };
+                  if (query.includes('FROM project_members')) return agent;
+                  return null;
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+  }
+
+  const survey = {
+    farmer_id: 'farmer-1',
+    agent_id: 'agent-1',
+    schema_id: 'schema-1',
+    schema_version: 1,
+  };
+
+  it('accepts a survey attributed to an active field agent in the same project', async () => {
+    const env = referenceEnv({ user_id: 'agent-1', role: 'FIELD_AGENT', status: 'ACTIVE' });
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
+    expect(env.calls.some(call => call.query.includes("role IN ('MANAGER', 'FIELD_AGENT')") && call.args.join('|') === 'project-1|agent-1')).toBe(true);
+  });
+
+  it('accepts an active project manager as the survey agent', async () => {
+    const env = referenceEnv({ user_id: 'agent-1', role: 'MANAGER', status: 'ACTIVE' });
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
+  });
+
+  it('rejects a survey attributed to a user who is not an active project member', async () => {
+    const env = referenceEnv(null);
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+  });
+
+  it('rejects surveys attributed to read-only or reviewer project members', async () => {
+    for (const role of ['REVIEWER', 'VIEWER']) {
+      const env = referenceEnv({ user_id: 'agent-1', role, status: 'ACTIVE' });
+      await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+    }
+  });
+
+  it('rejects surveys attributed to a removed project member', async () => {
+    const env = referenceEnv({ user_id: 'agent-1', role: 'FIELD_AGENT', status: 'REMOVED' });
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+  });
+
+  it('rejects surveys without an agent identity', async () => {
+    const env = referenceEnv(null);
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', { ...survey, agent_id: null })).resolves.toBe(false);
   });
 });
