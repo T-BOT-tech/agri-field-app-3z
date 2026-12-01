@@ -83,7 +83,14 @@ def main() -> int:
                 if not any(row.values()):
                     continue
                 prefix = f"line {line}"
-                missing = [key for key in FIELDS if not row[key]]
+                decision = row["decision"].upper()
+                required_fields = [
+                    "source_table", "source_record_id", "decision",
+                    "reviewer_id", "reviewed_at", "approval_ref", "reason",
+                ]
+                if decision == "ASSIGN":
+                    required_fields.extend(["target_organization_id"])
+                missing = [key for key in required_fields if not row[key]]
                 if missing:
                     errors.append(f"{prefix}: missing required values: {', '.join(missing)}")
                     continue
@@ -100,7 +107,6 @@ def main() -> int:
                 if identity in mappings:
                     errors.append(f"{prefix}: duplicate mapping for {table}:{row['source_record_id']}")
                     continue
-                decision = row["decision"].upper()
                 if decision not in {"ASSIGN", "HOLD", "EXCLUDE"}:
                     errors.append(f"{prefix}: decision must be ASSIGN, HOLD, or EXCLUDE")
                     continue
