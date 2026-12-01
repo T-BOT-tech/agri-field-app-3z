@@ -383,9 +383,12 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
     'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'photo_manifest_json',
   ];
   const assignments = [...fields.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
+  const evidenceGuards = [...currentEvidence.items, ...incomingEvidence.items];
+  const evidenceGuardSql = evidenceGuards.map(() => `AND EXISTS (SELECT 1 FROM evidence ev WHERE ev.evidence_id = ? AND ev.organization_id = ? AND ev.project_id = ? AND ev.entity_type = 'SURVEY' AND ev.entity_id = surveys.survey_id AND ev.evidence_type = 'PHOTO' AND ev.content_hash = ? AND ev.content_type LIKE 'image/%' AND ev.uploaded_at IS NOT NULL AND ev.status IN ('PENDING', 'VERIFIED'))`).join(' ');
   const values = [...fields.map(field => incoming[field] ?? null), context.userId, now, 'SYNCED', nextVersion,
-    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId, context.organizationId, projectId];
-  const updateSurvey = env.DB.prepare(`UPDATE surveys SET ${assignments.join(', ')} WHERE survey_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ? AND c.entity_type = 'SURVEY' AND c.entity_id = surveys.survey_id AND c.resolution_status = 'OPEN' AND e.status = 'CONFLICT' AND e.entity_type = 'SURVEY' AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id AND e.project_id = c.project_id)`).bind(...values);
+    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId, context.organizationId, projectId,
+    ...evidenceGuards.flatMap(item => [item.evidence_id, context.organizationId, projectId, item.content_hash])];
+  const updateSurvey = env.DB.prepare(`UPDATE surveys SET ${assignments.join(', ')} WHERE survey_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ? AND c.entity_type = 'SURVEY' AND c.entity_id = surveys.survey_id AND c.resolution_status = 'OPEN' AND e.status = 'CONFLICT' AND e.entity_type = 'SURVEY' AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id AND e.project_id = c.project_id) ${evidenceGuardSql}`).bind(...values);
   const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND entity_type = 'SURVEY' AND entity_id = ? AND changes() = 1`)
     .bind(now, conflict.incoming_event_id, context.organizationId, projectId, conflict.entity_id);
   const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND entity_type = 'SURVEY' AND entity_id = ? AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'SURVEY' AND entity_id = ? AND organization_id = ? AND project_id = ?)`)
@@ -409,8 +412,8 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
 
 async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, rawManifest) {
   const parsed = parseSurveyEvidenceManifest(rawManifest);
-  if (!parsed.ok) return { ok: false, reason: parsed.reason, status: 422 };
-  if (parsed.items.length === 0) return { ok: true };
+  if (!parsed.ok) return { ok: false, reason: parsed.reason, status: 422, items: [] };
+  if (parsed.items.length === 0) return { ok: true, items: [] };
 
   const bucket = evidenceBucket(env);
   if (!bucket || typeof bucket.get !== 'function') {
@@ -421,7 +424,8 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
     const evidence = await env.DB.prepare(`SELECT evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status, uploaded_at, content_length FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND entity_type = 'SURVEY' AND entity_id = ? LIMIT 1`)
       .bind(item.evidence_id, context.organizationId, projectId, surveyId).first();
     if (!evidence) return { ok: false, reason: 'survey_evidence_reference_not_found' };
-    if (evidence.evidence_type !== 'PHOTO' || evidence.status === 'REJECTED' ||
+    if (evidence.evidence_type !== 'PHOTO' || !['PENDING', 'VERIFIED'].includes(evidence.status) ||
+        typeof evidence.content_type !== 'string' || !evidence.content_type.toLowerCase().startsWith('image/') ||
         !evidence.uploaded_at || !Number.isInteger(Number(evidence.content_length)) ||
         Number(evidence.content_length) <= 0 ||
         String(evidence.content_hash || '').toLowerCase() !== item.content_hash ||
@@ -453,7 +457,7 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
       return { ok: false, reason: 'survey_evidence_object_content_mismatch' };
     }
   }
-  return { ok: true };
+  return { ok: true, items: parsed.items };
 }
 
 async function applyFarmerConflictSnapshot(conflictId, body, request, env, context, projectId) {
