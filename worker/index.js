@@ -240,7 +240,7 @@ export async function handleSchemasLatest(url, env, context) {
   const projectId = url.searchParams.get('project_id');
   if (!schemaId) return json({ error: 'schema_id_required' }, 400);
   if (projectId) { const access = await requireProjectAccess(context, projectId, env, 'read'); if (!access.ok) return withCors(access.response); }
-  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId).first();
+  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND is_active = 1 AND (project_id IS NULL OR project_id = ?) ORDER BY CASE WHEN project_id = ? THEN 0 ELSE 1 END, version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first();
   if (!row) return json({ error: 'not_found' }, 404);
   return json(row);
 }
