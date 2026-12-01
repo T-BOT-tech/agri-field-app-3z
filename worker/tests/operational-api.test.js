@@ -173,6 +173,18 @@ describe('operational API boundaries', () => {
     expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
   });
 
+  it('rejects client-supplied EUDR risk on plot create', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-new', geometry_type: 'Point',
+      geojson_data: { type: 'Point', coordinates: [38.7, 9.0] },
+      area_hectares: 0.2, eudr_deforestation_risk: 'FAIL',
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'eudr_deforestation_risk' });
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO plots'))).toBe(false);
+  });
   it('validates operational plot geometry and derives area and risk on create', async () => {
     const env = mockEnv();
     const target = url('/api/v1/plots?project_id=project-1');
