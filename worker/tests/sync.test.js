@@ -51,7 +51,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
     },
     async batch(statements) {
       calls.push({ batch: statements.length });
-      return statements.map(() => ({ success: true }));
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
     },
   };
   return db;
@@ -78,6 +78,20 @@ describe('handleSyncIngest', () => {
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
   });
 
+  it('commits entity application, APPLIED status, and audit in one batch', async () => {
+    const db = mockDb();
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-new', first_name: 'New', last_name: 'Farmer', village_name: 'Village', version: 1 }, 'event-atomic-apply'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(200);
+    const batch = db.calls.find(call => typeof call === 'object' && call.batch === 4);
+    expect(batch).toBeTruthy();
+    expect(db.calls.some(call => typeof call === 'string' && call.includes("SET status = 'APPLIED'") && call.includes('changes() = 1'))).toBe(true);
+    expect(db.calls.some(call => typeof call === 'string' && call.includes("SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_events") && call.includes("status = 'APPLIED'"))).toBe(true);
+  });
+
   it('preserves stale writes as conflicts', async () => {
     const db = mockDb({ existing: {
       farmer_id: 'farmer-1', organization_id: 'org-1', project_id: 'project-1', version: 5,
@@ -100,7 +114,7 @@ describe('handleSyncIngest', () => {
     let batches = 0;
     db.batch = async statements => {
       batches += 1;
-      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }];
+      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }, { success: true, meta: { changes: 0 } }, { success: true, meta: { changes: 0 } }];
       return statements.map(() => ({ success: true }));
     };
     const response = await handleSyncIngest(
