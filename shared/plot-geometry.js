@@ -79,8 +79,8 @@ function validateRing(ring) {
     if (samePoint(ring[i - 1], ring[i])) return { ok: false, reason: 'duplicate_polygon_vertex' };
   }
   const normalized = ring.map(position => position.slice(0, 2));
-  if (sphericalRingArea(normalized) <= 0.01) return { ok: false, reason: 'invalid_plot_area' };
   if (ringSelfIntersects(normalized)) return { ok: false, reason: 'self_intersecting_polygon' };
+  if (sphericalRingArea(normalized) <= 0.01) return { ok: false, reason: 'invalid_plot_area' };
   return { ok: true, ring: normalized };
 }
 
