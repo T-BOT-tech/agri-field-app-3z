@@ -91,7 +91,7 @@ export default function SurveyFormScreen() {
         updated_at: createdAt,
         sync_status: 'PENDING',
       });
-      // Dync enqueues the sync_queue entry automatically on insert.
+      // The SQLite adapter inserts the durable sync_queue row in the same transaction.
 
       Alert.alert(
         'Survey Saved',
