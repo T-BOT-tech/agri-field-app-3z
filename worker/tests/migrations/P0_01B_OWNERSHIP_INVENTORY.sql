@@ -155,22 +155,22 @@ SELECT 'surveys',
 FROM surveys
 UNION ALL
 SELECT 'survey_schemas',
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END),
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END)
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0)
 FROM survey_schemas
 UNION ALL
 SELECT 'marketplace_templates',
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END),
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END)
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0)
 FROM marketplace_templates
 UNION ALL
 SELECT 'sync_queue',
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END),
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END)
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0)
 FROM sync_queue
 UNION ALL
 SELECT 'audit_log',
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END),
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END)
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0)
 FROM audit_log
 ORDER BY table_name;
