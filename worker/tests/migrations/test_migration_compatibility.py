@@ -138,7 +138,9 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             ON CONFLICT (farmer_id) DO UPDATE SET
               first_name = excluded.first_name,
               version = excluded.version
-            WHERE farmers.version < excluded.version"""
+            WHERE farmers.version < excluded.version
+              AND farmers.organization_id = excluded.organization_id
+              AND farmers.project_id IS excluded.project_id"""
         db.execute(statement, ("farmer-version-1", "Winner", "Farmer", "Village",
                                "qr-version-1", "org-1", "project-1", 2))
         self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
@@ -148,10 +150,15 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         db.execute(statement, ("farmer-version-1", "Older", "Farmer", "Village",
                                "qr-version-1", "org-1", "project-1", 1))
         self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
+        # A concurrent insert/update from another tenant must not take over
+        # the same entity ID even if its version number is higher.
+        db.execute(statement, ("farmer-version-1", "Cross-tenant", "Farmer", "Village",
+                               "qr-version-1", "org-2", "project-2", 9))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
         self.assertEqual(
-            db.execute("SELECT first_name, version FROM farmers WHERE farmer_id = ?",
+            db.execute("SELECT first_name, version, organization_id, project_id FROM farmers WHERE farmer_id = ?",
                        ("farmer-version-1",)).fetchone(),
-            ("Winner", 2),
+            ("Winner", 2, "org-1", "project-1"),
         )
         db.close()
 
