@@ -11,3 +11,6 @@ SELECT 'evidence metadata columns', CASE WHEN (SELECT COUNT(*) FROM pragma_table
 INSERT INTO _fresh_schema_assertions
 SELECT 'sync event index', CASE WHEN EXISTS (SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_sync_events_entity') THEN 1 ELSE 0 END;
 SELECT assertion, passed FROM _fresh_schema_assertions ORDER BY assertion;
+
+INSERT INTO _fresh_schema_assertions
+SELECT 'tenant-scoped idempotency index', CASE WHEN EXISTS (SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_sync_events_tenant_idempotency') THEN 1 ELSE 0 END;
