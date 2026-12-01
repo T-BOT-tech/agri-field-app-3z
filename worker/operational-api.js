@@ -59,6 +59,9 @@ async function create(request, env, context, config, projectId) {
   const body = await parseJson(request);
   if (!body.ok) return body.response;
   for (const field of config.required) if (body.value[field] === undefined || body.value[field] === null || body.value[field] === '') return json({ error: 'missing_field', field }, 400);
+  if (config.table === 'plots' && Object.prototype.hasOwnProperty.call(body.value, 'eudr_deforestation_risk')) {
+    return json({ error: 'field_managed_by_server', field: 'eudr_deforestation_risk' }, 400);
+  }
   if (config.table === 'plots') {
     const geometry = normalizePlotGeometry(body.value.geometry_type, body.value.geojson_data, body.value.area_hectares);
     if (!geometry.ok) return json({ error: geometry.reason }, 422);
