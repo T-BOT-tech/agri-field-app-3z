@@ -224,8 +224,10 @@ def main() -> int:
                    OR (s.project_id IS NOT NULL AND f.project_id IS NOT NULL AND s.project_id <> f.project_id)
                    OR (s.plot_id IS NOT NULL AND s.organization_id IS NOT NULL AND p.organization_id IS NOT NULL AND s.organization_id <> p.organization_id)
                    OR (s.plot_id IS NOT NULL AND s.project_id IS NOT NULL AND p.project_id IS NOT NULL AND s.project_id <> p.project_id)""",
-            "survey_schemas": "SELECT schema_id || '@' || version FROM survey_schemas WHERE organization_id IS NULL OR project_id IS NULL",
-            "marketplace_templates": "SELECT template_id FROM marketplace_templates WHERE organization_id IS NULL OR project_id IS NULL",
+            # Project scope is optional for these organization-wide tables.
+            # Only a missing organization makes their ownership incomplete.
+            "survey_schemas": "SELECT schema_id || '@' || version FROM survey_schemas WHERE organization_id IS NULL",
+            "marketplace_templates": "SELECT template_id FROM marketplace_templates WHERE organization_id IS NULL",
             "sync_queue": "SELECT CAST(queue_id AS TEXT) FROM sync_queue WHERE organization_id IS NULL OR project_id IS NULL",
             "audit_log": "SELECT CAST(log_id AS TEXT) FROM audit_log WHERE organization_id IS NULL OR project_id IS NULL",
         }
