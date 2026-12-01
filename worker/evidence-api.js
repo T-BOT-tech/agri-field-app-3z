@@ -78,12 +78,12 @@ async function handleEvidence(request, env, context, url) {
     const now = new Date().toISOString();
     const values = [evidenceId, context.organizationId, projectId, entityType, String(body.entity_id), String(body.evidence_type).toUpperCase(), storageKey, contentHash, body.captured_at || null, context.userId, deviceId, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
     try {
-      await env.DB.prepare(`INSERT INTO evidence (evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, captured_at, captured_by, device_id, latitude, longitude, accuracy_meters, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values).run();
+      const insert = env.DB.prepare(`INSERT INTO evidence (evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, captured_at, captured_by, device_id, latitude, longitude, accuracy_meters, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values);
+      await env.DB.batch([insert, auditStatement(env.DB, context, projectId, evidenceId, 'CREATE', { entity_type: entityType, entity_id: body.entity_id, device_id: deviceId })]);
     } catch (err) {
       if (/unique|constraint/i.test(String(err?.message || err))) return json({ error: 'conflict', detail: 'evidence_already_exists' }, 409);
       return json({ error: 'create_failed' }, 500);
     }
-    await audit(env, context, projectId, evidenceId, 'CREATE', { entity_type: entityType, entity_id: body.entity_id, device_id: deviceId });
     return json(await getEvidence(env, context, projectId, evidenceId), 201);
   }
 
@@ -96,9 +96,9 @@ async function handleEvidence(request, env, context, url) {
     if (current.status !== 'PENDING' && status !== current.status) return json({ error: 'evidence_status_locked', status: current.status }, 409);
     if (!current.uploaded_at && status !== 'PENDING') return json({ error: 'evidence_not_uploaded' }, 409);
     const now = new Date().toISOString();
-    const update = await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(status, now, id, context.organizationId, projectId).run();
-    if (!update.meta?.changes) return json({ error: 'evidence_status_conflict' }, 409);
-    await audit(env, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status, device_id: request.headers.get('X-Device-ID') || null });
+    const mutation = env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(status, now, id, context.organizationId, projectId);
+    const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status, device_id: request.headers.get('X-Device-ID') || null }, true)]);
+    if (!results[0]?.meta?.changes) return json({ error: 'evidence_status_conflict' }, 409);
     return json({ evidence_id: id, status });
   }
   return json({ error: 'method_not_allowed' }, 405);
@@ -153,9 +153,9 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
     },
   });
   const now = new Date().toISOString();
-  const update = await env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId).run();
-  if (!update.meta?.changes) return json({ error: 'evidence_upload_conflict' }, 409);
-  await audit(env, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null });
+  const mutation = env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId);
+  const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null }, true)]);
+  if (!results[0]?.meta?.changes) return json({ error: 'evidence_upload_conflict' }, 409);
   return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null, content_hash: actualHash }, 201);
 }
 
@@ -207,9 +207,9 @@ async function handleConflicts(request, env, context, url) {
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: current.resolution_status }, 409);
     const now = new Date().toISOString();
-    const update = await env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId).run();
-    if (!update.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
-    await audit(env, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null });
+    const mutation = env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId);
+    const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null }, true)]);
+    if (!results[0]?.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
   return json({ error: 'method_not_allowed' }, 405);
@@ -234,8 +234,11 @@ async function handleAudit(request, env, context, url) {
   return json({ data: results || [], limit });
 }
 
-async function audit(env, context, projectId, entityId, action, detail) {
-  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind('EVIDENCE', entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {})).run();
+function auditStatement(db, context, projectId, entityId, action, detail = {}, onlyIfPreviousChanged = false) {
+  const sql = onlyIfPreviousChanged
+    ? `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`
+    : `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  return db.prepare(sql).bind('EVIDENCE', entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
 }
 
 async function parseJson(request) {
