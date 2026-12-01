@@ -4,7 +4,7 @@ import {
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { applyIncomingFarmerConflict, applyIncomingPlotConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
+import { applyIncomingFarmerConflict, applyIncomingPlotConflict, applyIncomingSurveyConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
 
 function prettyPayload(value) {
   if (!value) return 'No payload snapshot was stored.';
@@ -132,6 +132,32 @@ export default function ConflictReviewScreen() {
     );
   };
 
+  const applyIncomingSurvey = () => {
+    if (!selectedRow || selectedRow.entity_type !== 'SURVEY' || resolving || !details) return;
+    Alert.alert(
+      'Apply incoming survey?',
+      'This requires an intact v2 survey digest, the exact published schema, an active same-project farmer and original field agent, and an unchanged survey version. The evidence manifest must be empty; separate evidence records are preserved and never overwritten.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Apply incoming', onPress: async () => {
+          setResolving(true);
+          setError('');
+          try {
+            await applyIncomingSurveyConflict(selectedRow.conflict_id);
+            setSelected(null);
+            setDetails(null);
+            await load();
+            Alert.alert('Survey updated', 'The validated survey snapshot was applied and the conflict was marked APPLIED.');
+          } catch (err) {
+            setError(String(err?.message || err));
+          } finally {
+            setResolving(false);
+          }
+        } },
+      ],
+    );
+  };
+
   const keepServerVersion = () => {
     if (!selectedRow || resolving) return;
     Alert.alert(
@@ -210,12 +236,17 @@ export default function ConflictReviewScreen() {
                   {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming plot version</Text>}
                 </TouchableOpacity>
               )}
+              {selectedRow.entity_type === 'SURVEY' && (
+                <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={applyIncomingSurvey} style={styles.applyButton}>
+                  {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming survey version</Text>}
+                </TouchableOpacity>
+              )}
               <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={keepServerVersion} style={styles.resolveButton}>
                 {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Keep server version</Text>}
               </TouchableOpacity>
               <View style={styles.notice}>
                 <Text style={styles.noticeTitle}>Version-checked actions</Text>
-                <Text style={styles.noticeText}>{selectedRow.entity_type === 'FARMER' ? 'Applying incoming uses the server-stored snapshot and succeeds only if the current farmer version has not changed. Only approved profile fields are applied.' : selectedRow.entity_type === 'PLOT' ? 'Applying incoming uses the server-stored snapshot and requires an unchanged plot version and active same-project farmer reference. Geometry is validated and polygon area is recalculated on the server; EUDR risk is not accepted from the device.' : 'Incoming application is not yet supported for this entity type. Keep the server record or leave the conflict open until its entity-specific reconciliation rules are implemented.'}</Text>
+                <Text style={styles.noticeText}>{selectedRow.entity_type === 'FARMER' ? 'Applying incoming uses the server-stored snapshot and succeeds only if the current farmer version has not changed. Only approved profile fields are applied.' : selectedRow.entity_type === 'PLOT' ? 'Applying incoming uses the server-stored snapshot and requires an unchanged plot version and active same-project farmer reference. Geometry is validated and polygon area is recalculated on the server; EUDR risk is not accepted from the device.' : selectedRow.entity_type === 'SURVEY' ? 'Applying incoming requires a v2 digest, exact published schema, valid answers, active farmer and original agent, matching plot relationship, and unchanged version. Only surveys with an empty evidence manifest are eligible; separate evidence records are preserved.' : 'Incoming application is not yet supported for this entity type. Keep the server record or leave the conflict open until its entity-specific reconciliation rules are implemented.'}</Text>
               </View>
             </View>
           )}
