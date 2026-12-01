@@ -126,6 +126,8 @@ describe('operational API boundaries', () => {
     expect(body.sync_status).toBe('PENDING');
     expect(body.device_id).toBe('device-verified');
     expect(body.created_at).not.toBe('2000-01-01T00:00:00.000Z');
+    const createAudit = env._calls.find(call => call.sql.includes('INSERT INTO audit_log') && call.args[2] === 'CREATE');
+    expect(createAudit.args[6]).toBe('device-verified');
   });
 
   it('prevents ordinary write permission from soft-deleting a farmer through PUT', async () => {
