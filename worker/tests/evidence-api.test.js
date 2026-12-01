@@ -16,7 +16,8 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
                 if (sql.includes('FROM plots')) { rows.push({ sql, args }); return plotRow || { plot_id: args[0], farmer_id: 'farmer-1', version: 2, geometry_type: 'Polygon', geojson_data: '{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]]}', area_hectares: 1.2, eudr_deforestation_risk: 'PASS' }; }
                 if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && activeFarmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
-                if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
+                if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence?.evidence_id === args[0] ? evidence : null;
+                if (sql.includes('FROM evidence') && sql.includes('content_hash')) return evidence?.content_hash === args[1] ? evidence : null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) { rows.push({ sql, args }); return conflict || null; }
                 return null;
               },
@@ -109,6 +110,93 @@ describe('evidence metadata', () => {
     expect(await response.json()).toEqual({ error: 'entity_not_found' });
     expect(env._rows.some(row => row.sql.includes('FROM farmers') && row.sql.includes('deleted_at IS NULL'))).toBe(true);
     expect(env._rows.some(row => row.sql.startsWith('INSERT INTO evidence'))).toBe(false);
+  });
+
+  it('returns an existing evidence row only for an exact same-provenance retry', async () => {
+    const existing = {
+      evidence_id: 'ev-existing',
+      organization_id: 'org-1',
+      project_id: 'project-1',
+      entity_type: 'FARMER',
+      entity_id: 'farmer-1',
+      evidence_type: 'PHOTO',
+      storage_key: 'evidence/org-1/project-1/ev-existing/photo.jpg',
+      content_hash: HASH,
+      status: 'PENDING',
+    };
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const env = mockEnv({ evidence: existing });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ evidence_id: 'ev-existing', entity_type: 'FARMER', entity_id: 'farmer-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ evidence_id: 'ev-existing', entity_id: 'farmer-1', content_hash: HASH });
+    expect(env._rows.some(row => row.sql?.startsWith('INSERT INTO evidence'))).toBe(false);
+  });
+
+  it('rejects reuse of an evidence ID for a different entity', async () => {
+    const existing = {
+      evidence_id: 'ev-existing',
+      organization_id: 'org-1',
+      project_id: 'project-1',
+      entity_type: 'FARMER',
+      entity_id: 'farmer-1',
+      evidence_type: 'PHOTO',
+      storage_key: 'evidence/org-1/project-1/ev-existing/photo.jpg',
+      content_hash: HASH,
+      status: 'PENDING',
+    };
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const env = mockEnv({ evidence: existing });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ evidence_id: 'ev-existing', entity_type: 'FARMER', entity_id: 'farmer-other', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_id_conflict' });
+    expect(env._rows.some(row => row.sql?.startsWith('INSERT INTO evidence'))).toBe(false);
+  });
+
+  it('rejects reuse of an organization evidence hash under a different evidence ID', async () => {
+    const existing = {
+      evidence_id: 'ev-existing',
+      organization_id: 'org-1',
+      project_id: 'project-1',
+      entity_type: 'FARMER',
+      entity_id: 'farmer-1',
+      evidence_type: 'PHOTO',
+      storage_key: 'evidence/org-1/project-1/ev-existing/photo.jpg',
+      content_hash: HASH,
+      status: 'PENDING',
+    };
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const env = mockEnv({ evidence: existing });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ evidence_id: 'ev-new', entity_type: 'FARMER', entity_id: 'farmer-1', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_content_conflict' });
+    expect(env._rows.some(row => row.sql?.startsWith('INSERT INTO evidence'))).toBe(false);
   });
 
   it('requires a SHA-256 evidence hash', async () => {
