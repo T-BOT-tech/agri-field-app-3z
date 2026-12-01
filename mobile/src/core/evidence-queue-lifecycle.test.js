@@ -59,6 +59,24 @@ describe('evidence queue lifecycle', () => {
     expect(db.rows.get('ev-test').status).toBe('PENDING');
   });
 
+  it('reconciles a server-confirmed uploaded object without uploading it twice', async () => {
+    const db = makeDb([queuedRow()]);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({
+      evidence_id: 'ev-test',
+      entity_type: 'PLOT',
+      entity_id: 'plot-1',
+      content_hash: 'a'.repeat(64),
+      uploaded_at: '2026-12-01T12:00:00.000Z',
+      status: 'PENDING',
+    }), { status: 200 }));
+    const readBytes = vi.fn(async () => new Uint8Array([1, 2, 3]));
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes });
+    expect(result.uploaded).toBe(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(readBytes).not.toHaveBeenCalled();
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+  });
+
   it('defers the queue when authentication is missing', async () => {
     const session = await import('./session');
     session.getAuthToken.mockResolvedValueOnce(null);
