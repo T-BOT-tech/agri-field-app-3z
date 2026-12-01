@@ -176,6 +176,71 @@ describe('evidence upload', () => {
 
 
 
+  it('recovers an orphaned R2 object from a prior database failure without overwriting it', async () => {
+    const body = 'retryable evidence bytes';
+    const bytes = new TextEncoder().encode(body);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const contentHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const evidence = { evidence_id: 'ev-retry', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-retry/photo.jpg', content_hash: contentHash, status: 'PENDING' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-retry/upload?project_id=project-1');
+    let putCalled = false;
+    const env = mockEnv({
+      evidence,
+      upload: {
+        async put() { putCalled = true; return null; },
+        async get() {
+          return {
+            size: bytes.byteLength,
+            etag: 'orphan-etag',
+            customMetadata: { evidenceId: 'ev-retry', organizationId: 'org-1', projectId: 'project-1', contentHash },
+            async arrayBuffer() { return bytes.buffer; },
+          };
+        },
+      },
+    });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.byteLength) } }),
+      env,
+      context,
+      url,
+    );
+    expect(putCalled).toBe(true);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ evidence_id: 'ev-retry', etag: 'orphan-etag', content_hash: contentHash });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET content_type'))).toBe(true);
+  });
+
+  it('does not adopt an existing R2 object with mismatched provenance', async () => {
+    const body = 'retryable evidence bytes';
+    const bytes = new TextEncoder().encode(body);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const contentHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const evidence = { evidence_id: 'ev-mismatch', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-mismatch/photo.jpg', content_hash: contentHash, status: 'PENDING' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-mismatch/upload?project_id=project-1');
+    const env = mockEnv({
+      evidence,
+      upload: {
+        async put() { return null; },
+        async get() {
+          return {
+            size: bytes.byteLength,
+            customMetadata: { evidenceId: 'another-evidence', organizationId: 'org-1', projectId: 'project-1', contentHash },
+            async arrayBuffer() { return bytes.buffer; },
+          };
+        },
+      },
+    });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.byteLength) } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_object_mismatch' });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET content_type'))).toBe(false);
+  });
+
   it('does not report upload success when the pending-state database update loses a race', async () => {
     const body = 'valid evidence bytes';
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
