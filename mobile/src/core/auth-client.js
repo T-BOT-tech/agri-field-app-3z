@@ -2,7 +2,7 @@
 // Authenticated API boundary. Token acquisition is intentionally delegated to the
 // configured OIDC/provider layer; this module never handles passwords.
 
-import { getAuthToken, setAuthToken, setProjectId, clearAuthSession } from './session';
+import { getAuthToken, setAuthToken, setProjectId, setUserId, clearAuthSession } from './session';
 
 function apiBaseUrl() {
   const value = process.env.EXPO_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_URL;
@@ -60,6 +60,8 @@ export async function establishSession(accessToken, preferredProjectId = null) {
   if (!accessToken) throw new Error('access_token_required');
   await setAuthToken(accessToken);
   const session = await getSession();
+  if (!session?.user?.id) throw new Error('authenticated_user_id_missing');
+  await setUserId(session.user.id);
   const projects = await listProjects();
   if (!projects.length) throw new Error('no_authorized_projects');
   const selected = preferredProjectId
