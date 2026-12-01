@@ -229,7 +229,13 @@ async function handleConflicts(request, env, context, url) {
     if (!writeAccess.ok) return withCors(writeAccess.response);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
     const action = String(parsed.value.action || '').toUpperCase();
-    if (action === 'APPLY_INCOMING') {\n      const target = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();\n      if (!target) return json({ error: 'not_found' }, 404);\n      if (target.entity_type === 'FARMER') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId, target);\n      if (target.entity_type === 'PLOT') return applyPlotConflictSnapshot(id, parsed.value, request, env, context, projectId, target);\n      return json({ error: 'entity_apply_not_supported', entity_type: target.entity_type }, 400);\n    }
+    if (action === 'APPLY_INCOMING') {
+      const target = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
+      if (!target) return json({ error: 'not_found' }, 404);
+      if (target.entity_type === 'FARMER') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
+      if (target.entity_type === 'PLOT') return applyPlotConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
+      return json({ error: 'entity_apply_not_supported', entity_type: target.entity_type }, 400);
+    }
     const status = String(parsed.value.resolution_status || '').toUpperCase();
     // Only rejection is supported as a review-only action. Applying incoming data
     // is a separate, entity-specific operation with a version precondition.
