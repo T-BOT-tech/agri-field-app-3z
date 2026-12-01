@@ -151,7 +151,7 @@ async function findFarmer(env, context, projectId, farmerId) {
 }
 
 async function audit(env, context, projectId, entityType, entityId, action, detail = {}) {
-  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, context.deviceId || null, JSON.stringify(detail)).run();
+  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || context.deviceId || null, JSON.stringify(detail)).run();
 }
 
 async function parseJson(request) {
