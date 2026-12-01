@@ -179,7 +179,7 @@ ownership. No row may be assigned until an operator-approved mapping exists.
 The report does not perform a backfill and does not authorize production D1 access.
 
 
-## P0-01B — operator-reviewed mapping contract (implementation added; CI pending)
+## P0-01B — operator-reviewed mapping contract (implemented; exact-head CI passed)
 
 The explicit mapping contract is documented in
 `docs/P0_01B_OWNERSHIP_MAPPING_CONTRACT.md`. The CSV template is
