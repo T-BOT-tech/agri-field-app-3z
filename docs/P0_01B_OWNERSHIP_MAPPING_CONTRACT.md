@@ -32,9 +32,9 @@ For ASSIGN, existing non-null ownership must either be absent or exactly match t
 proposed target. Relationship validation must use the effective scope after applying
 all ASSIGN decisions: a plot and its referenced farmer must agree; a survey must
 agree with its farmer and optional plot, and that plot must belong to the same
-farmer as the survey. Missing or contradictory references are
-not repaired by inference; they require HOLD or a separately documented operator
-decision before any backfill can be considered.
+farmer as the survey. Missing or contradictory references (including a plot with no farmer reference)
+are not repaired by inference; they require HOLD or a separately documented
+operator decision before any backfill can be considered.
 
 Creator, actor, agent, device, linked-record scope, national ID, and payload contents
 are not ownership proof. They may be reviewed under controlled access but cannot
