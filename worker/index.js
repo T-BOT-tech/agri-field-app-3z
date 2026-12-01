@@ -100,7 +100,7 @@ export async function handleSyncIngest(request, env, context) {
     payload.project_id = projectId;
     payload.created_by = existing ? existing.created_by : context.userId;
     payload.updated_by = context.userId;
-    payload.created_at = existing?.created_at || serverNow;
+    payload.created_at = existing ? existing.created_at : serverNow;
     payload.updated_at = serverNow;
     payload.sync_status = 'SYNCED';
     payload.device_id = request.headers.get('X-Device-ID') || context.deviceId || null;
