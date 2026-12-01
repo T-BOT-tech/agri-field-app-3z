@@ -16,7 +16,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, evidence = null, 
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
                 if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? { farmer_id: args[0], deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null } : null; }
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
-                if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) return conflict || null;
+                if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) { rows.push({ sql, args }); return conflict || null; }
                 return null;
               },
               async all() { rows.push({ sql, args }); return { results: [] }; },
