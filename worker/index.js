@@ -121,7 +121,7 @@ export async function handleSyncIngest(request, env, context) {
       const conflictError = { reason: 'stale_version', conflict_id: conflictId, server_version: currentVersion, incoming_version: incomingVersion };
       const conflictStmt = env.DB.prepare(`INSERT INTO conflicts (conflict_id, organization_id, project_id, entity_type, entity_id, incoming_event_id, current_version, incoming_version, current_payload_json, incoming_payload_json, resolution_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`).bind(conflictId, context.organizationId, projectId, entityType, entityId, eventId, currentVersion, incomingVersion, JSON.stringify(existing), payloadJson, receivedAt);
       const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status, error_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFLICT', ?)`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt, JSON.stringify(conflictError));
-      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: currentVersion, sync_event_id: eventId });
+      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: currentVersion, sync_event_id: eventId, device_id: payload.device_id });
       await env.DB.batch([conflictStmt, eventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'stale_version', conflict_id: conflictId, event_id: eventId, server_version: currentVersion }, 409);
     }
@@ -139,7 +139,7 @@ export async function handleSyncIngest(request, env, context) {
       if (latest && (latest.organization_id !== context.organizationId || latest.project_id !== projectId)) {
         const rejection = { reason: 'tenant_boundary_violation' };
         const rejectedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'REJECTED', error_json = ? WHERE sync_event_id = ?`).bind(JSON.stringify(rejection), eventId);
-        const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_REJECTED', { reason: 'tenant_boundary_violation', sync_event_id: eventId });
+        const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_REJECTED', { reason: 'tenant_boundary_violation', sync_event_id: eventId, device_id: payload.device_id });
         await env.DB.batch([rejectedEventStmt, auditStmt]);
         return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
       }
@@ -148,12 +148,12 @@ export async function handleSyncIngest(request, env, context) {
       const conflictError = { reason: 'concurrent_version_conflict', conflict_id: conflictId, server_version: latestVersion, incoming_version: incomingVersion };
       const conflictStmt = env.DB.prepare(`INSERT INTO conflicts (conflict_id, organization_id, project_id, entity_type, entity_id, incoming_event_id, current_version, incoming_version, current_payload_json, incoming_payload_json, resolution_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`).bind(conflictId, context.organizationId, projectId, entityType, entityId, eventId, latestVersion, incomingVersion, JSON.stringify(latest || {}), payloadJson, receivedAt);
       const rejectedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'CONFLICT', error_json = ? WHERE sync_event_id = ?`).bind(JSON.stringify(conflictError), eventId);
-      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: latestVersion, sync_event_id: eventId });
+      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: latestVersion, sync_event_id: eventId, device_id: payload.device_id });
       await env.DB.batch([conflictStmt, rejectedEventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'concurrent_version_conflict', conflict_id: conflictId, event_id: eventId, server_version: latestVersion }, 409);
     }
     const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
-    const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId });
+    const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId, device_id: payload.device_id });
     await env.DB.batch([appliedEventStmt, auditStmt]);
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
