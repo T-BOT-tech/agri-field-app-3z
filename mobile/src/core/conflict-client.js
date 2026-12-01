@@ -54,6 +54,13 @@ export async function applyIncomingPlotConflict(conflictId, env = process.env) {
   return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env, { method: 'PUT', body: { action: 'APPLY_INCOMING' } });
 }
 
+export async function applyIncomingSurveyConflict(conflictId, env = process.env) {
+  if (!conflictId) throw new Error('conflict_id_required');
+  const projectId = await getProjectId();
+  if (!projectId) throw new Error('project_required');
+  return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env, { method: 'PUT', body: { action: 'APPLY_INCOMING' } });
+}
+
 export async function keepServerConflictVersion(conflictId, env = process.env) {
   if (!conflictId) throw new Error('conflict_id_required');
   const projectId = await getProjectId();
