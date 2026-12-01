@@ -10,6 +10,7 @@ import { useRoute, useNavigation } from '@react-navigation/native';
 import { DEFAULT_SURVEY_SCHEMA } from '@agri-field/shared';
 import FormRenderer from './FormRenderer';
 import { db } from '../../core/database';
+import { getUserId } from '../../core/session';
 import { generateMerkleProof } from '../../utils/merkle';
 import { MarketplaceClient } from '../marketplace/MarketplaceClient';
 
@@ -18,7 +19,7 @@ const marketplaceClient = new MarketplaceClient(db);
 export default function SurveyFormScreen() {
   const route = useRoute();
   const navigation = useNavigation();
-  const { farmerId, plotId, agentId = 'current_agent' } = route.params || {};
+  const { farmerId, plotId } = route.params || {};
 
   const [schema, setSchema] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -37,6 +38,8 @@ export default function SurveyFormScreen() {
   const handleSubmit = async (formData, durationSeconds) => {
     setSaving(true);
     try {
+      const agentId = await getUserId();
+      if (!agentId) throw new Error('authenticated_user_context_required');
       const surveyId = `srv_${Date.now()}`;
       const createdAt = new Date().toISOString();
       const formDataJson = JSON.stringify(formData);
