@@ -416,6 +416,31 @@ describe('evidence review authorization', () => {
     expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
   });
 
+  it('rejects the incoming sync event atomically without changing the operational entity', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({
+      conflict: {
+        conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1',
+        resolution_status: 'OPEN', incoming_event_id: 'event-1', entity_type: 'FARMER', entity_id: 'farmer-1',
+      },
+    });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Device-ID': 'device-1' }, body: JSON.stringify({ resolution_status: 'REJECTED' }) }),
+      env, context, url,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ conflict_id: 'conflict-1', resolution_status: 'REJECTED' });
+    const conflictUpdate = env._rows.find(row => row.sql.startsWith('UPDATE conflicts SET'));
+    const eventUpdate = env._rows.find(row => row.sql.startsWith("UPDATE sync_events SET status = 'REJECTED'"));
+    const audit = env._rows.find(row => row.sql.startsWith('INSERT INTO audit_log'));
+    expect(conflictUpdate.sql).toContain('EXISTS (SELECT 1 FROM sync_events');
+    expect(eventUpdate.args).toContain('event-1');
+    expect(eventUpdate.sql).toContain("status = 'CONFLICT'");
+    expect(audit.sql).toContain('WHERE changes() = 1');
+    expect(env._rows.filter(row => row.batch).map(row => row.sql)).toHaveLength(3);
+    expect(env._rows.some(row => /UPDATE (farmers|plots|surveys)/.test(row.sql))).toBe(false);
+  });
+
   it('denies field agents conflict resolution', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
     const env = mockEnv({ memberRole: 'FIELD_AGENT' });
