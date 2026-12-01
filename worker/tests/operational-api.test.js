@@ -95,8 +95,10 @@ describe('operational API boundaries', () => {
     const target = url('/api/v1/farmers?project_id=project-1');
     const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
       farmer_id: 'farmer-new', first_name: 'A', last_name: 'B', village_name: 'Village',
-      organization_id: 'attacker-org', project_id: 'attacker-project', created_by: 'attacker-user', updated_by: 'attacker-user', version: 99,
-    }), env, context, target);
+      organization_id: 'attacker-org', project_id: 'attacker-project', created_by: 'attacker-user', updated_by: 'attacker-user',
+      created_at: '2000-01-01T00:00:00.000Z', deleted_at: '2000-01-01T00:00:00.000Z',
+      sync_status: 'SYNCED', device_id: 'attacker-device', version: 99,
+    }, { 'X-Device-ID': 'device-verified' }), env, context, target);
     expect(response.status).toBe(201);
     const body = await response.json();
     expect(body.organization_id).toBe('org-1');
@@ -104,5 +106,32 @@ describe('operational API boundaries', () => {
     expect(body.created_by).toBe('user-1');
     expect(body.updated_by).toBe('user-1');
     expect(body.version).toBe(1);
+    expect(body.deleted_at).toBeNull();
+    expect(body.sync_status).toBe('PENDING');
+    expect(body.device_id).toBe('device-verified');
+    expect(body.created_at).not.toBe('2000-01-01T00:00:00.000Z');
+  });
+
+  it('prevents ordinary write permission from soft-deleting a farmer through PUT', async () => {
+    const env = mockEnv({ memberRole: 'FIELD_AGENT' });
+    const fieldAgent = { ...context, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      deleted_at: '2026-12-01T00:00:00.000Z', version: 2,
+    }), env, fieldAgent, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'deleted_at' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
+  });
+
+  it('prevents clients from spoofing update actor and sync metadata', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      first_name: 'Changed', updated_by: 'attacker-user', sync_status: 'SYNCED', version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'updated_by' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
   });
 });
