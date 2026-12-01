@@ -9,7 +9,7 @@ import { handleEvidenceConflictApi } from './evidence-api.js';
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID, If-Match-Version',
 };
 
 const SUPPORTED_ENTITIES = ['FARMER', 'PLOT', 'SURVEY', 'SCHEMA'];
