@@ -6,7 +6,7 @@
     "dev": "pnpm --parallel dev",
     "build": "pnpm --filter=!worker --filter=!@agri-field/mobile build",
     "typecheck": "pnpm --parallel typecheck",
-    "deploy:worker": "pnpm --filter=worker deploy",
+    "deploy:worker": "pnpm --filter=@agri-field/worker deploy",
     "deploy:all": "pnpm run deploy:worker && pnpm run build && pnpm --filter=web deploy",
     "test": "pnpm --parallel test",
     "test:migrations": "python3 -m unittest discover -s worker/tests/migrations -p 'test_*.py' -v",
