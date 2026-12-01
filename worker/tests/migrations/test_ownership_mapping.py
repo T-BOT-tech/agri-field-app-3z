@@ -102,6 +102,35 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         )
         db.close()
 
+    def test_organization_wide_schema_and_template_assignments_are_complete(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO survey_schemas
+               (schema_id, version, title, schema_json)
+               VALUES ('schema-org', 1, 'Organization schema', '{}')"""
+        )
+        db.execute(
+            """INSERT INTO marketplace_templates
+               (template_id, name, version, manifest)
+               VALUES ('template-org', 'Organization template', 1, '{}')"""
+        )
+        db.commit()
+        db.close()
+
+        schema_row = self.row("survey_schemas", "schema-org@1", "org-a", "")
+        template_row = self.row("marketplace_templates", "template-org", "org-a", "")
+        code, report = self.run_validator([schema_row, template_row])
+
+        self.assertEqual(code, 0, report)
+        for table in ("survey_schemas", "marketplace_templates"):
+            counts = report["ownership_counts"][table]
+            self.assertTrue(counts["project_optional"])
+            self.assertEqual(counts["after"]["complete"], 1)
+            self.assertEqual(counts["after"]["missing_organization"], 0)
+            # This remains a raw NULL-project diagnostic, not an incompleteness
+            # signal for tables that explicitly permit organization-wide scope.
+            self.assertEqual(counts["after"]["missing_project"], 1)
+
     def test_rejects_project_from_another_organization(self):
         code, report = self.run_validator([self.row("farmers", "farmer-1", "org-a", "project-b")])
         self.assertEqual(code, 1)
