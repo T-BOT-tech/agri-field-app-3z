@@ -1,4 +1,4 @@
-import { derivePlotRisk, normalizePlotGeometry } from '@agri-field/shared';
+import { derivePlotRisk, normalizePlotGeometry, sha256Hex, surveyProofV2Payload, validateSurveyAnswers } from '@agri-field/shared';
 import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
@@ -247,6 +247,7 @@ async function handleConflicts(request, env, context, url) {
       if (!target) return json({ error: 'not_found' }, 404);
       if (target.entity_type === 'FARMER') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
       if (target.entity_type === 'PLOT') return applyPlotConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
+      if (target.entity_type === 'SURVEY') return applySurveyConflictSnapshot(id, request, env, context, projectId, target);
       return json({ error: 'entity_apply_not_supported', entity_type: target.entity_type }, 400);
     }
     const status = String(parsed.value.resolution_status || '').toUpperCase();
