@@ -70,12 +70,51 @@ describe('handleSyncIngest', () => {
   });
 
   it('returns the original result without reapplying a duplicate event', async () => {
-    const db = mockDb({ replay: { sync_event_id: 'event-original', status: 'APPLIED', client_version: '2', error_json: null, payload_json: '{"version":2}' } });
+    const db = mockDb({ replay: { sync_event_id: 'event-original', status: 'APPLIED', client_version: '2', error_json: null, entity_type: 'FARMER', entity_id: 'farmer-1', payload_json: '{"farmer_id":"farmer-1","version":2}' } });
     const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', version: 2 }), { DB: db }, context);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'SUCCESS', event_id: 'event-original', version: 2 });
     expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('FROM sync_events') && call.query.includes('organization_id = ? AND project_id = ? AND idempotency_key = ?') && call.args.join('|') === 'org-1|project-1|event-1')).toBe(true);
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('rejects reuse of an idempotency key for a different payload', async () => {
+    const db = mockDb({ replay: {
+      sync_event_id: 'event-original',
+      status: 'APPLIED',
+      client_version: '2',
+      error_json: null,
+      entity_type: 'FARMER',
+      entity_id: 'farmer-1',
+      payload_json: '{"farmer_id":"farmer-1","first_name":"Original","version":2}',
+    } });
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-1', first_name: 'Changed', version: 2 }),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'idempotency_key_reused' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('rejects reuse of an idempotency key for a different entity', async () => {
+    const db = mockDb({ replay: {
+      sync_event_id: 'event-original',
+      status: 'APPLIED',
+      client_version: '2',
+      error_json: null,
+      entity_type: 'FARMER',
+      entity_id: 'farmer-original',
+      payload_json: '{"farmer_id":"farmer-original","version":2}',
+    } });
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-other', version: 2 }),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'idempotency_key_reused' });
   });
 
   it('commits entity application, APPLIED status, and audit in one batch', async () => {
