@@ -133,7 +133,11 @@ The validator opens SQLite with `mode=ro` and `PRAGMA query_only=ON`. It checks
 supported entity types and exact record keys, duplicate/unknown records, required
 review evidence, target organization/project existence and consistency, conflicts
 with existing scope, and farmer/plot/survey relationship scope after proposed
-assignments. It prints a JSON dry-run report and always reports zero mutations.
+assignments. It also reconciles every row surfaced by the seven inventory sections:
+each candidate must have exactly one explicit ASSIGN, HOLD, or EXCLUDE decision.
+Unmapped candidates are listed in the JSON report and make the dry-run invalid.
+The report includes per-table candidate counts, unmapped record keys, proposed
+decisions, and always reports zero mutations.
 It does not connect to Cloudflare and is not a backfill tool.
 
 For `survey_schemas`, use `schema_id@version` as `source_record_id`; for
