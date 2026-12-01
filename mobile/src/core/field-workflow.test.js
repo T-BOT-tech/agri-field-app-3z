@@ -114,6 +114,48 @@ describe('field evidence workflow', () => {
     expect(updates).toBe(0);
   });
 
+  it('reconciles an already-uploaded survey photo and attaches it without a second binary upload', async () => {
+    const item = {
+      evidence_id: 'ev-recovered-survey-photo', entity_type: 'SURVEY', entity_id: 'survey-recovered',
+      evidence_type: 'PHOTO', local_uri: 'file:///photo.jpg', content_hash: 'e'.repeat(64),
+      content_length: 4, content_type: 'image/jpeg', captured_at: '2026-12-01T10:00:00.000Z',
+      latitude: null, longitude: null, accuracy_meters: null, metadata_json: '{}', file_name: 'photo.jpg',
+      status: 'PENDING', retry_count: 0,
+    };
+    const survey = {
+      survey_id: 'survey-recovered', farmer_id: 'farmer-1', plot_id: null, agent_id: 'agent-1',
+      schema_id: 'schema-1', schema_version: 1, estimated_yield_kg: 5, actual_harvest_kg: null,
+      pest_infestation_level: null, survey_duration_seconds: 20, form_data_json: '{}',
+      confidence_rating: 'HIGH', photo_manifest_json: null, gps_latitude: null, gps_longitude: null,
+      gps_accuracy_meters: null, merkle_proof_hash: 'old-proof', sync_status: 'PENDING',
+    };
+    const queue = new Map([[item.evidence_id, item]]);
+    const db = { query: (table) => ({
+      find: async ({ status }) => table === 'evidence_queue' ? [...queue.values()].filter(row => row.status === status) : [],
+      findOne: async () => table === 'surveys' ? survey : null,
+      insert: async row => queue.set(row.evidence_id, row),
+      update: async (where, patch) => {
+        if (table === 'evidence_queue') Object.assign(queue.get(where.evidence_id), patch);
+        if (table === 'surveys') Object.assign(survey, patch);
+      },
+    }) };
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({
+      evidence_id: item.evidence_id, uploaded_at: '2026-12-01T10:05:00.000Z', status: 'PENDING',
+    }), { status: 200 }));
+    const readBytes = vi.fn();
+
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes });
+
+    expect(result.uploaded).toBe(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(readBytes).not.toHaveBeenCalled();
+    expect(queue.get(item.evidence_id).status).toBe('UPLOADED');
+    expect(parseSurveyEvidenceManifest(survey.photo_manifest_json).items).toEqual([
+      { evidence_id: item.evidence_id, content_hash: item.content_hash },
+    ]);
+    expect(survey.merkle_proof_hash).toMatch(/^v2:[a-f0-9]{64}$/);
+  });
+
   it('does not treat an evidence provenance conflict as a successful metadata retry', async () => {
     global.fetch = vi.fn(async () => new Response(JSON.stringify({ error: 'evidence_id_conflict' }), { status: 409 }));
     await expect(createEvidenceMetadata({
