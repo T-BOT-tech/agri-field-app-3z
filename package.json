@@ -10,7 +10,8 @@
     "deploy:all": "pnpm run deploy:worker && pnpm run build && pnpm --filter=web deploy",
     "test": "pnpm --parallel test",
     "test:migrations": "python3 -m unittest discover -s worker/tests/migrations -p 'test_*.py' -v",
-    "test:d1:migrations": "node worker/scripts/test-d1-migrations.mjs"
+    "test:d1:migrations": "node worker/scripts/test-d1-migrations.mjs",
+    "test:d1:runtime": "node worker/scripts/test-d1-runtime-integrity.mjs"
   },
   "devDependencies": {
     "pnpm": "^10.0.0"
