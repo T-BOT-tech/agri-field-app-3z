@@ -412,7 +412,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertEqual(result_sets[1][0][0], "plot-inventory-1")
         self.assertEqual(result_sets[1][0][-1], "FARMER_SCOPE_INCOMPLETE")
         self.assertEqual(result_sets[2][0][0], "survey-inventory-1")
-        self.assertEqual(result_sets[2][0][-1], "RELATIONSHIP_REQUIRES_REVIEW")
+        self.assertEqual(result_sets[2][0][-1], "FARMER_SCOPE_INCOMPLETE")
         summary = {row[0]: row[1:] for row in result_sets[6]}
         self.assertEqual(summary["farmers"], (1, 1))
         self.assertEqual(summary["plots"], (1, 1))
@@ -423,6 +423,48 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
                        ("farmer-inventory-1",)).fetchone(),
             (None, None),
         )
+        db.close()
+
+    def test_read_only_ownership_inventory_includes_fully_scoped_rows_with_unassigned_links(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash)
+               VALUES ('farmer-unassigned-link', 'Test', 'Farmer', 'Village', 'qr-unassigned-link')"""
+        )
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, farmer_id, area_hectares, geometry_type, geojson_data,
+                organization_id, project_id)
+               VALUES ('plot-scoped-link', 'farmer-unassigned-link', 1, 'Polygon',
+                       '{"type":"Polygon"}', 'org-a', 'project-a')"""
+        )
+        db.execute(
+            """INSERT INTO surveys
+               (survey_id, plot_id, farmer_id, agent_id, schema_id, schema_version,
+                survey_duration_seconds, form_data_json, merkle_proof_hash,
+                organization_id, project_id)
+               VALUES ('survey-scoped-link', 'plot-scoped-link', 'farmer-unassigned-link',
+                       'agent-1', 'schema-1', 1, 60, '{}', 'proof-link', 'org-a', 'project-a')"""
+        )
+        db.commit()
+        inventory = (FIXTURES / "P0_01B_OWNERSHIP_INVENTORY.sql").read_text(encoding="utf-8")
+        pending = ""
+        result_sets = []
+        for line in inventory.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                pending = ""
+                if statement:
+                    cursor = db.execute(statement)
+                    if cursor.description:
+                        result_sets.append(cursor.fetchall())
+        plot_rows = {row[0]: row for row in result_sets[1]}
+        survey_rows = {row[0]: row for row in result_sets[2]}
+        self.assertEqual(plot_rows["plot-scoped-link"][-1], "FARMER_SCOPE_INCOMPLETE")
+        self.assertEqual(survey_rows["survey-scoped-link"][-1], "FARMER_SCOPE_INCOMPLETE")
         db.close()
 
     def test_read_only_ownership_inventory_flags_cross_scope_plot_and_survey_links(self):
