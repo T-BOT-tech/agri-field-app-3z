@@ -107,3 +107,6 @@ same SQL used by the handler. The batch test still validates D1 batch rollback
 semantics with representative ordered mutations, not the complete production
 survey-conflict batch. The full survey-conflict statement sequence is therefore
 not yet claimed as D1-runtime tested.
+
+
+The production survey-conflict batch builder is shared by the handler and Miniflare runtime test. The runtime test executes the actual four-statement D1 batch and asserts all resulting state transitions and the audit record.
