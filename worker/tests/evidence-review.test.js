@@ -58,6 +58,33 @@ describe('evidence review authorization', () => {
     expect(response.status).toBe(403);
   });
 
+  it('uses project membership role rather than the account-level role for review access', async () => {
+    const context = { ...baseContext, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/evidence/ev-1?project_id=project-1');
+    const env = mockEnv({ memberRole: 'REVIEWER' });
+    const response = await handleEvidenceConflictApi(
+      request('PUT', target, { status: 'VERIFIED' }),
+      env,
+      context,
+      target,
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it('does not let an account-level reviewer role override field-agent project membership', async () => {
+    const context = { ...baseContext, role: 'REVIEWER' };
+    const target = url('/api/v1/evidence/ev-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      request('PUT', target, { status: 'VERIFIED' }),
+      mockEnv({ memberRole: 'FIELD_AGENT' }),
+      context,
+      target,
+    );
+
+    expect(response.status).toBe(403);
+  });
+
   it('allows a reviewer to verify pending evidence and records an audit write', async () => {
     const target = url('/api/v1/evidence/ev-1?project_id=project-1');
     const env = mockEnv();

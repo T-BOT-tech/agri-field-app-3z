@@ -2,7 +2,6 @@ import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
 const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED']);
-const REVIEW_ROLES = new Set(['OWNER', 'ADMIN', 'MANAGER', 'REVIEWER']);
 const ENTITY_TABLES = {
   FARMER: { table: 'farmers', id: 'farmer_id' },
   PLOT: { table: 'plots', id: 'plot_id' },
@@ -89,7 +88,6 @@ async function handleEvidence(request, env, context, url) {
   }
 
   if (request.method === 'PUT' && id) {
-    if (!REVIEW_ROLES.has(context.role)) return json({ error: 'forbidden' }, 403);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
     const status = String(parsed.value.status || '').toUpperCase();
     if (!['PENDING', 'VERIFIED', 'REJECTED'].includes(status)) return json({ error: 'invalid_status' }, 400);
