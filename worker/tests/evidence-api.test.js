@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null, surveyRow = null, surveySchema = null, surveyAgent = true, incomingEvent = null } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -13,7 +13,13 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
             return {
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
-                if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) {
+                  if (sql.includes("role IN ('MANAGER', 'FIELD_AGENT')")) return surveyAgent ? { user_id: args[1] } : null;
+                  return { role: memberRole, status: 'ACTIVE' };
+                }
+                if (sql.includes('FROM surveys')) return surveyRow;
+                if (sql.includes('FROM survey_schemas')) return surveySchema;
+                if (sql.includes('FROM sync_events')) return incomingEvent;
                 if (sql.includes('FROM plots')) { rows.push({ sql, args }); return plotRow || { plot_id: args[0], farmer_id: 'farmer-1', version: 2, geometry_type: 'Polygon', geojson_data: '{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]]}', area_hectares: 1.2, eudr_deforestation_risk: 'PASS' }; }
                 if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && activeFarmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
                 if (sql.includes('FROM evidence') && sql.includes('WHERE evidence_id = ?')) return evidence?.evidence_id === args[0] ? evidence : null;
