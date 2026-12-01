@@ -1,7 +1,7 @@
 // worker/index.js — Cloudflare Worker backend
 // Bindings: DB, MODELS, JWT_SECRET. Optional: JWT_ISSUER, JWT_AUDIENCE.
 
-import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity } from '@agri-field/shared';
+import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity, validateSurveyAnswers } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
@@ -87,6 +87,18 @@ export async function handleSyncIngest(request, env, context) {
       if (expectedProof !== suppliedProof) return json({ status: 'REJECTED', reason: 'tampered_data', proof_version: 1 }, 422);
     } else {
       return json({ status: 'REJECTED', reason: 'unsupported_proof_version' }, 422);
+    }
+  }
+  if (entityType === 'SURVEY') {
+    if (typeof payload.form_data_json !== 'string') {
+      return json({ status: 'REJECTED', reason: 'invalid_survey_schema_or_answers' }, 422);
+    }
+    const schemaRow = await env.DB.prepare(`SELECT schema_json FROM survey_schemas WHERE schema_id = ? AND version = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) LIMIT 1`)
+      .bind(payload.schema_id, Number(payload.schema_version), context.organizationId, projectId).first();
+    if (!schemaRow) return json({ status: 'REJECTED', reason: 'survey_schema_not_found' }, 422);
+    const answerValidation = validateSurveyAnswers(schemaRow.schema_json, payload.form_data_json);
+    if (!answerValidation.ok) {
+      return json({ status: 'REJECTED', reason: answerValidation.reason, field: answerValidation.field }, 422);
     }
   }
   if (entityType === 'PLOT') {
