@@ -48,7 +48,6 @@ export const SURVEY_PROOF_V2_FIELDS = Object.freeze([
   'gps_latitude',
   'gps_longitude',
   'gps_accuracy_meters',
-  'version',
 ]);
 
 function canonicalize(value) {
