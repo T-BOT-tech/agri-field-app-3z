@@ -1,4 +1,4 @@
-import { derivePlotRisk, normalizePlotGeometry, sha256Hex, surveyProofV2Payload, validateSurveyAnswers } from '@agri-field/shared';
+import { derivePlotRisk, normalizePlotGeometry, sha256Hex, surveyProofV2Payload, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
@@ -349,6 +349,8 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
   if (!schemaRow) return json({ error: 'survey_schema_not_found' }, 422);
   const answerValidation = validateSurveyAnswers(schemaRow.schema_json, incoming.form_data_json);
   if (!answerValidation.ok) return json({ error: answerValidation.reason, field: answerValidation.field }, 422);
+  const projectionValidation = validateSurveyAnswerProjection(incoming);
+  if (!projectionValidation.ok) return json({ error: projectionValidation.reason, field: projectionValidation.field }, 422);
 
   const farmer = await env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`)
     .bind(incoming.farmer_id, context.organizationId, projectId).first();
