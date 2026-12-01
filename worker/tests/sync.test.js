@@ -339,6 +339,7 @@ describe('sync server-owned metadata boundaries', () => {
     const columns = upsert.query.match(/INSERT INTO farmers \(([^)]+)\)/)[1].split(', ');
     const values = Object.fromEntries(columns.map((column, index) => [column, upsert.args[index]]));
     expect(values.created_by).toBeNull();
+    expect(values.created_at).toBeNull();
     expect(values.updated_by).toBe('user-1');
   });
 
