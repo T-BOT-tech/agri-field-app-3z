@@ -9,6 +9,6 @@ export {
 
 export { DEFAULT_SURVEY_SCHEMA } from './schemas.js';
 
-export { sha256Hex, generateMerkleProof, surveyMerklePayload } from './crypto.js';
+export { sha256Hex, generateMerkleProof, surveyMerklePayload, SURVEY_PROOF_V2_FIELDS, surveyProofV2Payload, generateSurveyProofV2 } from './crypto.js';
 
 export { normalizePlotGeometry, derivePlotRisk } from './plot-geometry.js';
