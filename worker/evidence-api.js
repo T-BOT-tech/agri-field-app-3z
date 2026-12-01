@@ -128,6 +128,7 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
   const bucket = evidenceBucket(env);
   if (!bucket || typeof bucket.put !== 'function') return json({ error: 'evidence_storage_not_configured' }, 503);
   if (evidence.status !== 'PENDING') return json({ error: 'evidence_status_locked', status: evidence.status }, 409);
+  if (evidence.uploaded_at) return json({ error: 'evidence_already_uploaded' }, 409);
   const lengthHeader = request.headers.get('Content-Length');
   if (!lengthHeader) return json({ error: 'content_length_required' }, 411);
   const length = Number(lengthHeader);
@@ -153,7 +154,7 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
     },
   });
   const now = new Date().toISOString();
-  const mutation = env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId);
+  const mutation = env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING' AND uploaded_at IS NULL`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId);
   const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null }, true)]);
   if (!results[0]?.meta?.changes) return json({ error: 'evidence_upload_conflict' }, 409);
   return json({ evidence_id: evidenceId, storage_key: evidence.storage_key, etag: object?.etag || null, content_hash: actualHash }, 201);
