@@ -122,7 +122,7 @@ describe('conflict resolution authorization', () => {
     expect(response.status).toBe(403);
   });
 
-  it('allows a reviewer to resolve an open conflict once', async () => {
+  it('does not close a conflict using an ACCEPTED label without applying incoming data', async () => {
     const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
     const env = mockEnv({ conflictStatus: 'OPEN' });
     const response = await handleEvidenceConflictApi(
@@ -132,13 +132,10 @@ describe('conflict resolution authorization', () => {
       target,
     );
 
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.conflict_id).toBe('conflict-1');
-    expect(body.resolution_status).toBe('ACCEPTED');
-    expect(body.resolved_by).toBe('user-1');
-    expect(env._writes.some(({ sql }) => sql.includes("resolution_status = 'OPEN'"))).toBe(true);
-    expect(env._writes.some(({ sql }) => sql.includes('INSERT INTO audit_log'))).toBe(true);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'resolution_action_not_supported' });
+    expect(env._writes.some(({ sql }) => sql.includes('UPDATE conflicts SET'))).toBe(false);
+    expect(env._writes.some(({ sql }) => sql.includes('INSERT INTO audit_log'))).toBe(false);
   });
 
   it('rejects a second resolution of an already resolved conflict', async () => {
