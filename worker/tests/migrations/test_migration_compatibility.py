@@ -567,5 +567,37 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         db.close()
 
 
+    def test_fresh_schema_enforces_same_enum_constraints_as_upgrade_migrations(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+
+        invalid_statements = [
+            ("INSERT INTO organizations (id, name, slug, status) VALUES ('o', 'Org', 'org', 'INVALID')",),
+            ("INSERT INTO users (id, organization_id, name, role) VALUES ('u', 'o', 'User', 'INVALID')",),
+            ("INSERT INTO users (id, organization_id, name, role, status) VALUES ('u2', 'o', 'User', 'VIEWER', 'INVALID')",),
+            ("INSERT INTO projects (id, organization_id, name, status) VALUES ('p', 'o', 'Project', 'INVALID')",),
+            ("INSERT INTO project_members (project_id, user_id, role) VALUES ('p', 'u', 'INVALID')",),
+            ("INSERT INTO project_members (project_id, user_id, role, status) VALUES ('p2', 'u2', 'MANAGER', 'INVALID')",),
+            ("""INSERT INTO sync_events
+                (sync_event_id, idempotency_key, organization_id, entity_type, entity_id, operation, payload_json)
+                VALUES ('e1', 'key1', 'o', 'FARMER', 'f1', 'INVALID', '{}')""",),
+            ("""INSERT INTO sync_events
+                (sync_event_id, idempotency_key, organization_id, entity_type, entity_id, operation, payload_json, status)
+                VALUES ('e2', 'key2', 'o', 'FARMER', 'f1', 'CREATE', '{}', 'INVALID')""",),
+            ("""INSERT INTO conflicts
+                (conflict_id, organization_id, entity_type, entity_id, incoming_event_id, incoming_payload_json, resolution_status)
+                VALUES ('c1', 'o', 'FARMER', 'f1', 'e1', '{}', 'INVALID')""",),
+            ("""INSERT INTO evidence
+                (evidence_id, organization_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status)
+                VALUES ('v1', 'o', 'FARMER', 'f1', 'PHOTO', 'key', 'hash', 'INVALID')""",),
+        ]
+
+        for (statement,) in invalid_statements:
+            with self.subTest(statement=statement), self.assertRaises(sqlite3.IntegrityError):
+                db.execute(statement)
+
+        db.close()
+
+
 if __name__ == "__main__":
     unittest.main()
