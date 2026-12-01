@@ -228,7 +228,8 @@ async function handleConflicts(request, env, context, url) {
     if (!writeAccess.ok) return withCors(writeAccess.response);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
     const status = String(parsed.value.resolution_status || '').toUpperCase();
-    if (!['ACCEPTED', 'REJECTED', 'MERGED'].includes(status)) return json({ error: 'invalid_resolution' }, 400);
+    // Only rejection is currently an executable resolution. ACCEPTED/MERGED must not close a conflict until an entity-specific, version-checked apply operation exists.
+    if (status !== 'REJECTED') return json({ error: 'resolution_action_not_supported' }, 400);
     const current = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: current.resolution_status }, 409);
