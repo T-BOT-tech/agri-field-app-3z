@@ -59,10 +59,21 @@ function canonicalize(value) {
   );
 }
 
+function canonicalJsonField(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.stringify(canonicalize(JSON.parse(value)));
+  } catch {
+    return value;
+  }
+}
+
 export function surveyProofV2Payload(payload) {
   const snapshot = Object.fromEntries(
     SURVEY_PROOF_V2_FIELDS.map((field) => [field, payload[field] ?? null]),
   );
+  snapshot.form_data_json = canonicalJsonField(snapshot.form_data_json);
+  snapshot.photo_manifest_json = canonicalJsonField(snapshot.photo_manifest_json);
   return JSON.stringify(canonicalize(snapshot));
 }
 
