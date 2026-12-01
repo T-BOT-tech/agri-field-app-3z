@@ -55,10 +55,16 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=FIELDS)
             writer.writeheader()
             writer.writerows(rows)
+        database_before = self.db_path.read_bytes()
         result = subprocess.run(
             [sys.executable, str(VALIDATOR), "--database", str(self.db_path),
              "--mapping", str(mapping_path)],
             capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(
+            self.db_path.read_bytes(),
+            database_before,
+            "ownership mapping validator must never modify the SQLite snapshot",
         )
         return result.returncode, json.loads(result.stdout)
 
