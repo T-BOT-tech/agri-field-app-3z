@@ -274,6 +274,99 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
         db.close()
 
+    def test_survey_conflict_batch_transitions_and_audit_are_atomic(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE surveys (survey_id TEXT PRIMARY KEY, organization_id TEXT,
+              project_id TEXT, version INTEGER);
+            CREATE TABLE conflicts (conflict_id TEXT PRIMARY KEY, organization_id TEXT,
+              project_id TEXT, entity_type TEXT, entity_id TEXT, resolution_status TEXT,
+              resolved_by TEXT, resolved_at TEXT);
+            CREATE TABLE sync_events (sync_event_id TEXT PRIMARY KEY, organization_id TEXT,
+              project_id TEXT, entity_type TEXT, entity_id TEXT, status TEXT,
+              applied_at TEXT, error_json TEXT);
+            CREATE TABLE audit_log (entity_type TEXT, entity_id TEXT, action TEXT,
+              actor_id TEXT, organization_id TEXT, project_id TEXT, device_id TEXT,
+              detail_json TEXT);
+        """)
+
+        def seed():
+            db.execute("DELETE FROM audit_log")
+            db.execute("DELETE FROM surveys")
+            db.execute("DELETE FROM conflicts")
+            db.execute("DELETE FROM sync_events")
+            db.execute("INSERT INTO surveys VALUES ('survey-1','org-1','project-1',2)")
+            db.execute("INSERT INTO conflicts VALUES ('conflict-1','org-1','project-1','SURVEY','survey-1','OPEN',NULL,NULL)")
+            db.execute("INSERT INTO sync_events VALUES ('event-1','org-1','project-1','SURVEY','survey-1','CONFLICT',NULL,NULL)")
+
+        update_survey = """UPDATE surveys SET version = 3
+          WHERE survey_id='survey-1' AND organization_id='org-1'
+            AND project_id='project-1' AND version=2
+            AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e
+              ON e.sync_event_id=c.incoming_event_id
+              WHERE c.conflict_id='conflict-1' AND c.organization_id='org-1'
+                AND c.project_id='project-1' AND c.entity_type='SURVEY'
+                AND c.entity_id=surveys.survey_id AND c.resolution_status='OPEN'
+                AND e.status='CONFLICT' AND e.entity_type='SURVEY'
+                AND e.entity_id=c.entity_id AND e.organization_id=c.organization_id
+                AND e.project_id=c.project_id)"""
+        apply_event = """UPDATE sync_events SET status='APPLIED', applied_at='now',
+          error_json=NULL WHERE sync_event_id='event-1' AND organization_id='org-1'
+          AND project_id='project-1' AND status='CONFLICT' AND entity_type='SURVEY'
+          AND entity_id='survey-1' AND changes()=1"""
+        resolve_conflict = """UPDATE conflicts SET resolution_status='APPLIED',
+          resolved_by='manager-1', resolved_at='now' WHERE conflict_id='conflict-1'
+          AND organization_id='org-1' AND project_id='project-1'
+          AND resolution_status='OPEN' AND entity_type='SURVEY' AND entity_id='survey-1'
+          AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id='event-1'
+            AND status='APPLIED' AND entity_type='SURVEY' AND entity_id='survey-1'
+            AND organization_id='org-1' AND project_id='project-1')"""
+        insert_audit = """INSERT INTO audit_log
+          (entity_type,entity_id,action,actor_id,organization_id,project_id,device_id,detail_json)
+          SELECT 'SURVEY','survey-1','CONFLICT_INCOMING_APPLIED','manager-1',
+            'org-1','project-1',NULL,'{}'
+          WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id='conflict-1'
+            AND resolution_status='APPLIED' AND entity_type='SURVEY' AND entity_id='survey-1')
+          AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id='event-1'
+            AND status='APPLIED' AND entity_type='SURVEY' AND entity_id='survey-1'
+            AND organization_id='org-1' AND project_id='project-1')"""
+
+        # Successful ordered batch: each transition is gated by the previous.
+        seed()
+        db.execute("BEGIN")
+        db.execute(update_survey)
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.execute(apply_event)
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.execute(resolve_conflict)
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.execute(insert_audit)
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.commit()
+        self.assertEqual(db.execute("SELECT version FROM surveys").fetchone()[0], 3)
+        self.assertEqual(db.execute("SELECT status FROM sync_events").fetchone()[0], "APPLIED")
+        self.assertEqual(db.execute("SELECT resolution_status FROM conflicts").fetchone()[0], "APPLIED")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0], 1)
+
+        # Simulate an audit insert failure. D1 batch semantics require all
+        # earlier statements in the batch to roll back as well.
+        seed()
+        db.execute("""CREATE TRIGGER reject_audit BEFORE INSERT ON audit_log
+          BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "audit unavailable"):
+            db.execute("BEGIN")
+            db.execute(update_survey)
+            db.execute(apply_event)
+            db.execute(resolve_conflict)
+            db.execute(insert_audit)
+            db.commit()
+        db.rollback()
+        self.assertEqual(db.execute("SELECT version FROM surveys").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT status FROM sync_events").fetchone()[0], "CONFLICT")
+        self.assertEqual(db.execute("SELECT resolution_status FROM conflicts").fetchone()[0], "OPEN")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0], 0)
+        db.close()
+
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
         db = sqlite3.connect(":memory:")
         with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
