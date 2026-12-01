@@ -66,29 +66,20 @@ Plot sync and incoming-plot conflict application share the server-side geometry 
 - The stored EUDR field is never accepted from an incoming snapshot. The existing geometry threshold warning is derived server-side and a trusted existing `FAIL` state is preserved. Geometry alone does not establish forest-cover or deforestation status; that assessment remains `UNKNOWN` unless an authoritative existing assessment is available.
 - Plot row update, sync-event APPLIED transition, conflict APPLIED transition and audit insertion are submitted in one D1 batch.
 
-## Survey conflict application remains intentionally disabled
+## Survey conflict application — guarded v2 path
 
-Survey conflicts remain review-only. The current integrity contract is not yet sufficient for safe incoming-snapshot application:
+Survey incoming application is now implemented with a deliberately narrow eligibility boundary:
 
-- The current survey proof hashes only `plot_id`, `farmer_id`, `estimated_yield_kg`, `form_data_json`, and client `created_at`; it does not bind every persisted survey field (including schema identity/version, agent identity, GPS fields, confidence, duration, or photo manifest).
-- The proof payload is concatenated without an unambiguous field encoding. Changing it in place would break compatibility with already-created offline surveys, so a versioned proof contract is required.
-- Sync verifies the proof before it replaces `created_at` with server-controlled metadata. A later verifier cannot safely recompute the old proof from the stored snapshot alone.
-- Sync checks that the exact schema version exists and that the authenticated operator is an active MANAGER/FIELD_AGENT in the project, but it does not validate every submitted form value against the schema's required fields, types, options, and constraints.
-- Evidence is stored and reconciled independently from survey rows. Applying a survey snapshot must not overwrite, delete, or falsely claim to apply photo/evidence objects; `photo_manifest_json` is not currently a complete authoritative evidence-link contract.
+- Only server-stored v2 snapshots are applicable. Legacy v1 conflicts remain review-only because the original client `created_at` used by v1 was replaced with server metadata during ingest and cannot be reconstructed.
+- The server re-verifies the v2 digest, resolves the exact organization/project-scoped schema version, validates all schema answers, and verifies that projected top-level yield/harvest/pest/confidence values match their form answers.
+- The live survey version must still equal the conflict's recorded current version. The original sync event must still be CONFLICT, identify the same SURVEY entity, and have an actor matching the incoming `agent_id`.
+- Farmer and optional plot references are revalidated in the same organization/project; the plot must still belong to the incoming farmer. The original agent must still be an active MANAGER/FIELD_AGENT project member.
+- Only survey domain fields are updated. Server tenant, creator, creation timestamp, device, sync lifecycle and version remain server-controlled. Version increments by compare-and-set.
+- Survey application is blocked unless both current and incoming `photo_manifest_json` are null. Evidence rows are separate immutable records and are not modified/deleted by this action; non-null manifests remain unsupported until an authoritative evidence-reference contract is implemented.
+- Survey row update, linked sync-event APPLIED transition, conflict APPLIED transition, and audit insertion are submitted in one D1 batch.
+- Mobile Conflict Review exposes the survey action and explains its v2/schema/agent/evidence preconditions.
 
-Before implementing survey apply, complete these steps in order:
-
-1. Introduce a versioned, canonical survey integrity envelope that binds every mutable survey field while preserving verification of legacy proof version 1 records.
-2. Add backend validation against the exact stored schema version (required fields, types, options, bounds, and malformed JSON rejection).
-3. Revalidate active same-project farmer, optional plot/farmer relationship, schema scope/version, and authenticated active operator at application time.
-4. Define evidence references as immutable, separately scoped records; never apply an incoming manifest unless each reference is proven to belong to the same survey, organization, and project.
-5. Define a narrow survey-field allowlist that preserves original attribution, creation metadata, evidence state, and server-owned fields.
-6. Add version CAS and atomic survey update, linked sync-event APPLIED, conflict APPLIED, and audit transitions.
-7. Add regression tests for legacy/new proof versions, tampering of each bound field, schema failures, removed/mismatched references, evidence integrity, authorization, stale versions, and concurrent application.
-8. Only then expose the survey action in mobile Conflict Review.
-
-Until these prerequisites pass Worker CI and the local D1 regression suite, SURVEY `APPLY_INCOMING` must continue returning `entity_apply_not_supported`.
-
+This does not turn the unkeyed SHA-256 digest into device attestation. It provides a consistent tamper-detection checksum when the digest is retained independently; a malicious client that can rewrite both payload and digest can recompute it. Device-signed capture attestation remains separate future work.
 
 ## Versioned survey integrity proof
 
