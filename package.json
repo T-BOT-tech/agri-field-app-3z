@@ -29,5 +29,6 @@
       "expo-modules-autolinking",
       "sharp"
     ]
-  }
+  },
+  "packageManager": "pnpm@10.34.5"
 }
