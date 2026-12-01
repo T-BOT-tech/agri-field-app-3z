@@ -277,6 +277,131 @@ async function handleConflicts(request, env, context, url) {
 }
 
 
+async function applySurveyConflictSnapshot(conflictId, request, env, context, projectId, conflict) {
+  if (conflict.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: conflict.resolution_status }, 409);
+  if (!Number.isInteger(Number(conflict.current_version)) || !Number.isInteger(Number(conflict.incoming_version))) {
+    return json({ error: 'conflict_version_invalid' }, 409);
+  }
+
+  let incoming;
+  try { incoming = JSON.parse(conflict.incoming_payload_json); } catch { return json({ error: 'incoming_snapshot_invalid' }, 422); }
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) ||
+      incoming.survey_id !== conflict.entity_id ||
+      Number(incoming.version) !== Number(conflict.incoming_version)) {
+    return json({ error: 'incoming_snapshot_invalid' }, 422);
+  }
+
+  // V1 included client created_at, which the server replaces on ingest. Its
+  // proof cannot be reconstructed from the stored conflict snapshot. Only v2
+  // can be safely applied from this immutable server-stored representation.
+  if (typeof incoming.merkle_proof_hash !== 'string' || !incoming.merkle_proof_hash.startsWith('v2:')) {
+    return json({ error: 'legacy_survey_proof_not_applicable' }, 422);
+  }
+  const expectedProof = `v2:${await sha256Hex(surveyProofV2Payload(incoming))}`;
+  if (expectedProof !== incoming.merkle_proof_hash) return json({ error: 'tampered_data', proof_version: 2 }, 422);
+
+  const current = await env.DB.prepare(`SELECT * FROM surveys WHERE survey_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+    .bind(conflict.entity_id, context.organizationId, projectId).first();
+  if (!current) return json({ error: 'survey_not_found' }, 404);
+  const currentVersion = Number(current.version || 1);
+  const expectedVersion = Number(conflict.current_version);
+  if (currentVersion !== expectedVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+
+  // Evidence objects are independent immutable records. Until a signed,
+  // schema-defined evidence manifest exists, reconciliation is permitted only
+  // when both snapshots have no mutable manifest. Existing evidence rows are
+  // never updated or deleted by this operation.
+  if (current.photo_manifest_json !== null && current.photo_manifest_json !== undefined ||
+      incoming.photo_manifest_json !== null && incoming.photo_manifest_json !== undefined) {
+    return json({ error: 'survey_evidence_manifest_not_supported' }, 409);
+  }
+
+  if (typeof incoming.farmer_id !== 'string' || !incoming.farmer_id.trim() ||
+      typeof incoming.agent_id !== 'string' || !incoming.agent_id.trim() ||
+      typeof incoming.schema_id !== 'string' || !incoming.schema_id.trim() ||
+      !Number.isInteger(Number(incoming.schema_version)) || Number(incoming.schema_version) < 1 ||
+      typeof incoming.form_data_json !== 'string') {
+    return json({ error: 'incoming_snapshot_invalid', field: 'survey_required_fields' }, 422);
+  }
+  if (typeof incoming.estimated_yield_kg !== 'number' || !Number.isFinite(incoming.estimated_yield_kg) || incoming.estimated_yield_kg < 0 ||
+      (incoming.actual_harvest_kg !== null && incoming.actual_harvest_kg !== undefined &&
+        (typeof incoming.actual_harvest_kg !== 'number' || !Number.isFinite(incoming.actual_harvest_kg) || incoming.actual_harvest_kg < 0)) ||
+      !Number.isInteger(incoming.survey_duration_seconds) || incoming.survey_duration_seconds < 0 ||
+      (incoming.pest_infestation_level !== null && incoming.pest_infestation_level !== undefined && typeof incoming.pest_infestation_level !== 'string') ||
+      !['HIGH', 'LOW_ESTIMATE'].includes(incoming.confidence_rating)) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'survey_measurement_fields' }, 422);
+  }
+  const hasLatitude = incoming.gps_latitude !== null && incoming.gps_latitude !== undefined;
+  const hasLongitude = incoming.gps_longitude !== null && incoming.gps_longitude !== undefined;
+  if (hasLatitude !== hasLongitude ||
+      (hasLatitude && (typeof incoming.gps_latitude !== 'number' || !Number.isFinite(incoming.gps_latitude) || incoming.gps_latitude < -90 || incoming.gps_latitude > 90 ||
+        typeof incoming.gps_longitude !== 'number' || !Number.isFinite(incoming.gps_longitude) || incoming.gps_longitude < -180 || incoming.gps_longitude > 180)) ||
+      (incoming.gps_accuracy_meters !== null && incoming.gps_accuracy_meters !== undefined &&
+        (typeof incoming.gps_accuracy_meters !== 'number' || !Number.isFinite(incoming.gps_accuracy_meters) || incoming.gps_accuracy_meters < 0))) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'survey_gps_fields' }, 422);
+  }
+  if (incoming.plot_id !== null && incoming.plot_id !== undefined && typeof incoming.plot_id !== 'string') {
+    return json({ error: 'incoming_snapshot_invalid', field: 'plot_id' }, 422);
+  }
+
+  const schemaRow = await env.DB.prepare(`SELECT schema_json FROM survey_schemas WHERE schema_id = ? AND version = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) LIMIT 1`)
+    .bind(incoming.schema_id, Number(incoming.schema_version), context.organizationId, projectId).first();
+  if (!schemaRow) return json({ error: 'survey_schema_not_found' }, 422);
+  const answerValidation = validateSurveyAnswers(schemaRow.schema_json, incoming.form_data_json);
+  if (!answerValidation.ok) return json({ error: answerValidation.reason, field: answerValidation.field }, 422);
+
+  const farmer = await env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`)
+    .bind(incoming.farmer_id, context.organizationId, projectId).first();
+  if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+  if (incoming.plot_id) {
+    const plot = await env.DB.prepare(`SELECT plot_id, farmer_id FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+      .bind(incoming.plot_id, context.organizationId, projectId).first();
+    if (!plot || (plot.farmer_id && plot.farmer_id !== incoming.farmer_id)) return json({ error: 'plot_farmer_relationship_invalid' }, 404);
+  }
+
+  const event = await env.DB.prepare(`SELECT actor_id, entity_type, entity_id, status FROM sync_events WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+    .bind(conflict.incoming_event_id, context.organizationId, projectId).first();
+  if (!event || event.status !== 'CONFLICT' || event.entity_type !== 'SURVEY' ||
+      event.entity_id !== conflict.entity_id || event.actor_id !== incoming.agent_id) {
+    return json({ error: 'survey_conflict_event_invalid' }, 409);
+  }
+  const agent = await env.DB.prepare(`SELECT user_id FROM project_members WHERE project_id = ? AND user_id = ? AND status = 'ACTIVE' AND role IN ('MANAGER', 'FIELD_AGENT') LIMIT 1`)
+    .bind(projectId, incoming.agent_id).first();
+  if (!agent) return json({ error: 'survey_agent_not_active' }, 409);
+
+  const now = new Date().toISOString();
+  const nextVersion = currentVersion + 1;
+  const fields = [
+    'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version',
+    'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level',
+    'survey_duration_seconds', 'form_data_json', 'confidence_rating',
+    'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters',
+  ];
+  const assignments = [...fields.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
+  const values = [...fields.map(field => incoming[field] ?? null), context.userId, now, 'SYNCED', nextVersion,
+    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId, context.organizationId, projectId];
+  const updateSurvey = env.DB.prepare(`UPDATE surveys SET ${assignments.join(', ')} WHERE survey_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ? AND c.entity_type = 'SURVEY' AND c.entity_id = surveys.survey_id AND c.resolution_status = 'OPEN' AND e.status = 'CONFLICT' AND e.entity_type = 'SURVEY' AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id AND e.project_id = c.project_id)`).bind(...values);
+  const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND entity_type = 'SURVEY' AND entity_id = ? AND changes() = 1`)
+    .bind(now, conflict.incoming_event_id, context.organizationId, projectId, conflict.entity_id);
+  const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND entity_type = 'SURVEY' AND entity_id = ? AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'SURVEY' AND entity_id = ? AND organization_id = ? AND project_id = ?)`)
+    .bind(context.userId, now, conflictId, context.organizationId, projectId, conflict.entity_id, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
+  const audit = env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT 'SURVEY', ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED' AND entity_type = 'SURVEY' AND entity_id = ?) AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'SURVEY' AND entity_id = ? AND organization_id = ? AND project_id = ?)`)
+    .bind(conflict.entity_id, context.userId, context.organizationId, projectId, request.headers.get('X-Device-ID') || null,
+      JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id, previous_version: currentVersion, version: nextVersion, proof_version: 2 }),
+      conflictId, conflict.entity_id, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
+
+  let results;
+  try {
+    results = await env.DB.batch([updateSurvey, applyEvent, resolveConflict, audit]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || error))) return json({ error: 'survey_field_conflict' }, 409);
+    return json({ error: 'conflict_apply_failed' }, 500);
+  }
+  const changed = result => Number(result?.meta?.changes ?? result?.changes ?? 0) > 0;
+  if (!changed(results[0]) || !changed(results[1]) || !changed(results[2])) return json({ error: 'conflict_apply_race' }, 409);
+  return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: 'SURVEY', entity_id: conflict.entity_id, version: nextVersion });
+}
+
 async function applyFarmerConflictSnapshot(conflictId, body, request, env, context, projectId) {
   const conflict = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(conflictId, context.organizationId, projectId).first();
   if (!conflict) return json({ error: 'not_found' }, 404);
