@@ -3,7 +3,7 @@ import { derivePlotRisk, normalizePlotGeometry } from '@agri-field/shared';
 
 const smallPolygon = {
   type: 'Polygon',
-  coordinates: [[[0, 0], [0.001, 0], [0.01, 0.01], [0, 0.01], [0, 0]]],
+  coordinates: [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]],
 };
 
 describe('plot geometry validation', () => {
