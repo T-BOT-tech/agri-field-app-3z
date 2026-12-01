@@ -4,8 +4,11 @@ import { OfflineSyncManager } from './sync-manager';
 function makeDb(item) {
   const updates = [];
   const query = vi.fn((table) => ({
-    find: vi.fn(async () => table === 'sync_queue' ? [item] : []),
-    update: vi.fn(async (where, values) => updates.push({ table, where, values })),
+    find: vi.fn(async (where = {}) => table === 'sync_queue' && item.status === where.status ? [item] : []),
+    update: vi.fn(async (where, values) => {
+      updates.push({ table, where, values });
+      if (table === 'sync_queue' && where.queue_id === item.queue_id) Object.assign(item, values);
+    }),
   }));
   return { query, syncEndpoint: 'https://worker.example/api/sync/ingest', updates };
 }
@@ -139,6 +142,39 @@ describe('OfflineSyncManager', () => {
     await manager.runSyncCycle();
     expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'PENDING', retry_count: 1, last_error: 'sync_response_unconfirmed' }) }));
     expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('recovers PROCESSING rows after an app interruption and retries with the same idempotency key', async () => {
+    const item = { queue_id: 21, entity_type: 'FARMER', entity_id: 'farmer-21', payload_json: '{}', priority: 1, retry_count: 0, status: 'PROCESSING', idempotency_key: 'stable-key-21', updated_at: '2026-12-01T00:00:00.000Z' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-21' }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('stable-key-21');
+    expect(db.updates).toContainEqual(expect.objectContaining({ values: expect.objectContaining({ status: 'PENDING', last_error: 'recovered_after_interruption' }) }));
+    expect(item.status).toBe('SYNCED');
+  });
+
+  it('replays stale RECEIVED events with the original idempotency key', async () => {
+    const item = { queue_id: 22, entity_type: 'PLOT', entity_id: 'plot-22', payload_json: '{}', priority: 1, retry_count: 0, status: 'RECEIVED', idempotency_key: 'stable-key-22', last_error: 'event:event-22', updated_at: '2026-11-30T00:00:00.000Z' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-22', version: 2 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', receivedRetryAfterMs: 1000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('stable-key-22');
+    expect(item.status).toBe('SYNCED');
+  });
+
+  it('does not replay a recently received event before the reconciliation delay', async () => {
+    const item = { queue_id: 23, entity_type: 'FARMER', entity_id: 'farmer-23', payload_json: '{}', priority: 1, retry_count: 0, status: 'RECEIVED', idempotency_key: 'stable-key-23', last_error: 'event:event-23', updated_at: new Date().toISOString() };
+    const db = makeDb(item);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', receivedRetryAfterMs: 60_000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(item.status).toBe('RECEIVED');
   });
 
   it('stops on missing auth context instead of sending an unauthenticated request', async () => {
