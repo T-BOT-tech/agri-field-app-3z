@@ -182,7 +182,7 @@ describe('evidence review authorization', () => {
     const response = await handleEvidenceConflictApi(
       new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
       env,
-      { ...context, role: 'OWNER' },
+      { ...context, role: 'MANAGER' },
       url,
     );
     expect(response.status).toBe(403);
@@ -203,3 +203,17 @@ describe('evidence review authorization', () => {
     expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(true);
   });
 });
+
+
+  it('denies field agents conflict resolution', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ memberRole: 'FIELD_AGENT' });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resolution_status: 'REJECTED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(403);
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE conflicts SET'))).toBe(false);
+  });
