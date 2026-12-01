@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Read-only validator/dry-run for operator-reviewed legacy ownership mappings."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sqlite3
+import sys
+from datetime import datetime
+from pathlib import Path
+
+TABLE_KEYS = {
+    "farmers": ("farmer_id",),
+    "plots": ("plot_id",),
+    "surveys": ("survey_id",),
+    "survey_schemas": ("schema_id", "version"),
+    "marketplace_templates": ("template_id",),
+    "sync_queue": ("queue_id",),
+    "audit_log": ("log_id",),
+}
+FIELDS = (
+    "source_table", "source_record_id", "target_organization_id",
+    "target_project_id", "decision", "reviewer_id", "reviewed_at",
+    "approval_ref", "reason",
+)
+PROJECT_OPTIONAL = {"survey_schemas", "marketplace_templates"}
+
+
+def parse_record_id(table: str, value: str):
+    if table == "survey_schemas":
+        if "@" not in value:
+            raise ValueError("survey_schemas source_record_id must be schema_id@version")
+        schema_id, version = value.rsplit("@", 1)
+        if not schema_id or not version.isdigit():
+            raise ValueError("survey_schemas source_record_id must be schema_id@integer-version")
+        return (schema_id, int(version))
+    if table in {"sync_queue", "audit_log"}:
+        if not value.isdigit():
+            raise ValueError(f"{table} source_record_id must be an integer")
+        return (int(value),)
+    return (value,)
+
+
+def effective_scope(conn, table, record_id, mapping):
+    decision = mapping.get((table, record_id))
+    if decision and decision["decision"] == "ASSIGN":
+        return decision["target_organization_id"], decision["target_project_id"]
+    key_cols = TABLE_KEYS[table]
+    where = " AND ".join(f'"{col}" = ?' for col in key_cols)
+    row = conn.execute(
+        f'SELECT organization_id, project_id FROM "{table}" WHERE {where}',
+        record_id,
+    ).fetchone()
+    return (row[0], row[1]) if row else (None, None)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", required=True, help="SQLite snapshot path; opened read-only")
+    parser.add_argument("--mapping", required=True, help="Operator-reviewed CSV mapping")
+    args = parser.parse_args()
+
+    errors: list[str] = []
+    mappings: dict[tuple[str, tuple], dict] = {}
+    proposals = []
+    db_uri = Path(args.database).resolve().as_uri() + "?mode=ro"
+    try:
+        conn = sqlite3.connect(db_uri, uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+    except sqlite3.Error as exc:
+        print(json.dumps({"valid": False, "errors": [f"cannot open database read-only: {exc}"]}, indent=2))
+        return 2
+
+    try:
+        with open(args.mapping, newline="", encoding="utf-8-sig") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames != list(FIELDS):
+                errors.append("CSV header must exactly match the documented ownership mapping columns")
+            for line, raw in enumerate(reader, start=2):
+                row = {key: (raw.get(key) or "").strip() for key in FIELDS}
+                if not any(row.values()):
+                    continue
+                prefix = f"line {line}"
+                missing = [key for key in FIELDS if not row[key]]
+                if missing:
+                    errors.append(f"{prefix}: missing required values: {', '.join(missing)}")
+                    continue
+                table = row["source_table"]
+                if table not in TABLE_KEYS:
+                    errors.append(f"{prefix}: unsupported source_table {table!r}")
+                    continue
+                try:
+                    record_id = parse_record_id(table, row["source_record_id"])
+                except ValueError as exc:
+                    errors.append(f"{prefix}: {exc}")
+                    continue
+                identity = (table, record_id)
+                if identity in mappings:
+                    errors.append(f"{prefix}: duplicate mapping for {table}:{row['source_record_id']}")
+                    continue
+                decision = row["decision"].upper()
+                if decision not in {"ASSIGN", "HOLD", "EXCLUDE"}:
+                    errors.append(f"{prefix}: decision must be ASSIGN, HOLD, or EXCLUDE")
+                    continue
+                row["decision"] = decision
+                try:
+                    timestamp = datetime.fromisoformat(row["reviewed_at"].replace("Z", "+00:00"))
+                    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                        raise ValueError("timezone offset required")
+                except ValueError:
+                    errors.append(f"{prefix}: reviewed_at must be ISO-8601 with an explicit timezone")
+                    continue
+                if decision == "ASSIGN":
+                    if not row["target_organization_id"]:
+                        errors.append(f"{prefix}: ASSIGN requires target_organization_id")
+                        continue
+                    if table not in PROJECT_OPTIONAL and not row["target_project_id"]:
+                        errors.append(f"{prefix}: ASSIGN requires target_project_id for {table}")
+                        continue
+                elif row["target_organization_id"] or row["target_project_id"]:
+                    errors.append(f"{prefix}: HOLD/EXCLUDE must not specify target scope")
+                    continue
+                mappings[identity] = row
+                proposals.append(row)
+
+        # Validate target existence and existing ownership without changing rows.
+        for (table, record_id), row in mappings.items():
+            key_cols = TABLE_KEYS[table]
+            where = " AND ".join(f'"{col}" = ?' for col in key_cols)
+            source = conn.execute(
+                f'SELECT organization_id, project_id FROM "{table}" WHERE {where}',
+                record_id,
+            ).fetchone()
+            if source is None:
+                errors.append(f"{table}:{row['source_record_id']}: source record does not exist")
+                continue
+            if row["decision"] != "ASSIGN":
+                continue
+            org = conn.execute("SELECT id FROM organizations WHERE id = ?",
+                               (row["target_organization_id"],)).fetchone()
+            if org is None:
+                errors.append(f"{table}:{row['source_record_id']}: target organization does not exist")
+                continue
+            project_id = row["target_project_id"] or None
+            if project_id:
+                project = conn.execute(
+                    "SELECT organization_id FROM projects WHERE id = ?", (project_id,)
+                ).fetchone()
+                if project is None:
+                    errors.append(f"{table}:{row['source_record_id']}: target project does not exist")
+                elif project[0] != row["target_organization_id"]:
+                    errors.append(f"{table}:{row['source_record_id']}: target project belongs to another organization")
+            if source["organization_id"] not in (None, row["target_organization_id"]):
+                errors.append(f"{table}:{row['source_record_id']}: existing organization conflicts with proposed target")
+            if source["project_id"] not in (None, project_id):
+                errors.append(f"{table}:{row['source_record_id']}: existing project conflicts with proposed target")
+
+        # Check farmer/plot/survey relationships using proposed ASSIGN scopes
+        # plus current database scopes. No scope is inferred or written.
+        for (table, record_id), row in mappings.items():
+            if row["decision"] != "ASSIGN" or table not in {"plots", "surveys"}:
+                continue
+            key_cols = TABLE_KEYS[table]
+            where = " AND ".join(f'"{col}" = ?' for col in key_cols)
+            source = conn.execute(f'SELECT * FROM "{table}" WHERE {where}', record_id).fetchone()
+            if source is None:
+                continue
+            expected = (row["target_organization_id"], row["target_project_id"] or None)
+            related = []
+            if table == "plots" and source["farmer_id"]:
+                related.append(("farmer", "farmers", (source["farmer_id"],)))
+            if table == "surveys":
+                related.append(("farmer", "farmers", (source["farmer_id"],)))
+                if source["plot_id"]:
+                    related.append(("plot", "plots", (source["plot_id"],)))
+            for label, related_table, related_id in related:
+                scope = effective_scope(conn, related_table, related_id, mappings)
+                if scope == (None, None):
+                    errors.append(f"{table}:{row['source_record_id']}: linked {label} has unresolved ownership")
+                elif scope != expected:
+                    errors.append(f"{table}:{row['source_record_id']}: linked {label} scope {scope!r} differs from proposed {expected!r}")
+
+        report = {
+            "valid": not errors,
+            "mode": "READ_ONLY_DRY_RUN",
+            "database": str(Path(args.database).resolve()),
+            "mapping_rows": len(proposals),
+            "assign": sum(r["decision"] == "ASSIGN" for r in proposals),
+            "hold": sum(r["decision"] == "HOLD" for r in proposals),
+            "exclude": sum(r["decision"] == "EXCLUDE" for r in proposals),
+            "errors": errors,
+            "proposals": [
+                {
+                    "source_table": r["source_table"],
+                    "source_record_id": r["source_record_id"],
+                    "decision": r["decision"],
+                    "target_organization_id": r["target_organization_id"] or None,
+                    "target_project_id": r["target_project_id"] or None,
+                    "reviewer_id": r["reviewer_id"],
+                    "approval_ref": r["approval_ref"],
+                }
+                for r in proposals
+            ],
+            "mutations_performed": 0,
+        }
+        print(json.dumps(report, indent=2))
+        return 0 if not errors else 1
+    except (OSError, sqlite3.Error, csv.Error) as exc:
+        print(json.dumps({"valid": False, "errors": [str(exc)], "mutations_performed": 0}, indent=2))
+        return 2
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
