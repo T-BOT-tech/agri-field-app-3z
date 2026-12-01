@@ -14,7 +14,7 @@ function mockEnv({ farmerExists = true, evidence = null, conflict = null, upload
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-                if (sql.includes('FROM farmers')) return farmerExists ? { farmer_id: args[0] } : null;
+                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && sql.includes('deleted_at IS NULL') ? { farmer_id: args[0] } : null; }
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) return conflict || null;
                 return null;
@@ -88,6 +88,25 @@ describe('evidence metadata', () => {
     );
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'entity_not_found' });
+  });
+
+  it('rejects new evidence attached to a soft-deleted farmer', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
+    const env = mockEnv({ farmerExists: false });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'FARMER', entity_id: 'farmer-deleted', evidence_type: 'PHOTO', storage_key: 'photo.jpg', content_hash: HASH }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'entity_not_found' });
+    expect(env._rows.some(row => row.sql.includes('FROM farmers') && row.sql.includes('deleted_at IS NULL'))).toBe(true);
+    expect(env._rows.some(row => row.sql.startsWith('INSERT INTO evidence'))).toBe(false);
   });
 
   it('requires a SHA-256 evidence hash', async () => {
