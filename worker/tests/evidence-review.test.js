@@ -21,6 +21,8 @@ function mockEnv({ memberRole = 'REVIEWER', evidenceStatus = 'PENDING', conflict
         return {
           bind(...args) {
             return {
+              sql,
+              args,
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
@@ -33,6 +35,10 @@ function mockEnv({ memberRole = 'REVIEWER', evidenceStatus = 'PENDING', conflict
             };
           },
         };
+      },
+      async batch(statements) {
+        for (const statement of statements) writes.push({ sql: statement.sql, args: statement.args });
+        return statements.map(() => ({ meta: { changes: 1 } }));
       },
     },
     EVIDENCE: { async put() { return { etag: 'etag-1' }; }, async get() { return null; } },
