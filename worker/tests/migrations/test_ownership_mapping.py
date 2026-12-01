@@ -119,7 +119,14 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
 
         schema_row = self.row("survey_schemas", "schema-org@1", "org-a", "")
         template_row = self.row("marketplace_templates", "template-org", "org-a", "")
-        code, report = self.run_validator([schema_row, template_row])
+        # The fixture's three operational records are also inventory candidates;
+        # explicitly HOLD them so this test isolates organization-wide scope.
+        unresolved_rows = [
+            self.row("farmers", "farmer-1", decision="HOLD"),
+            self.row("plots", "plot-1", decision="HOLD"),
+            self.row("surveys", "survey-1", decision="HOLD"),
+        ]
+        code, report = self.run_validator([*unresolved_rows, schema_row, template_row])
 
         self.assertEqual(code, 0, report)
         for table in ("survey_schemas", "marketplace_templates"):
