@@ -12,6 +12,7 @@ const session = {
   getAuthToken: vi.fn(),
   setAuthToken: vi.fn(),
   setProjectId: vi.fn(),
+  setUserId: vi.fn(),
   clearAuthSession: vi.fn(),
 };
 
@@ -25,6 +26,7 @@ describe('auth client', () => {
     session.getAuthToken.mockResolvedValue('access-token');
     session.setAuthToken.mockResolvedValue(undefined);
     session.setProjectId.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
     global.fetch = vi.fn();
   });
@@ -86,5 +88,44 @@ describe('auth client', () => {
 
     await expect(selectProject(7)).rejects.toThrow('project_not_authorized');
     expect(session.setProjectId).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('authenticated user identity persistence', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.getAuthToken.mockResolvedValue('access-token');
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setProjectId.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    global.fetch = vi.fn();
+  });
+
+  it('persists the verified user id returned by the authenticated session endpoint', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ user: { id: 'user-42' }, organization: { id: 'org-1' } }),
+    }).mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ projects: [{ id: 'project-1', name: 'Field project' }] }),
+    });
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token');
+    expect(result.user.id).toBe('user-42');
+    expect(session.setUserId).toHaveBeenCalledWith('user-42');
+    expect(session.setProjectId).toHaveBeenCalledWith('project-1');
+  });
+
+  it('fails closed if the authenticated session has no user id', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ organization: { id: 'org-1' } }),
+    });
+    const { establishSession } = await import('./auth-client');
+    await expect(establishSession('access-token')).rejects.toThrow('authenticated_user_id_missing');
+    expect(session.setUserId).not.toHaveBeenCalled();
   });
 });
