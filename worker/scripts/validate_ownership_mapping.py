@@ -174,6 +174,13 @@ def main() -> int:
             if table == "surveys":
                 related.append(("farmer", "farmers", (source["farmer_id"],)))
                 if source["plot_id"]:
+                    plot = conn.execute(
+                        "SELECT farmer_id FROM plots WHERE plot_id = ?", (source["plot_id"],)
+                    ).fetchone()
+                    if plot is None:
+                        errors.append(f"surveys:{row['source_record_id']}: linked plot reference does not exist")
+                    elif plot["farmer_id"] != source["farmer_id"]:
+                        errors.append(f"surveys:{row['source_record_id']}: linked plot belongs to a different farmer")
                     related.append(("plot", "plots", (source["plot_id"],)))
             for label, related_table, related_id in related:
                 scope = effective_scope(conn, related_table, related_id, mappings)
