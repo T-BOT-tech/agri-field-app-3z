@@ -111,3 +111,38 @@ insert failure that must roll back survey, sync-event, conflict, and audit state
 
 
 The production survey-conflict batch builder is shared by the handler and Miniflare runtime test. The runtime test executes the actual four-statement D1 batch and asserts all resulting state transitions and the audit record.
+
+
+## Operator-reviewed ownership mapping (read-only)
+
+The contract and required CSV columns are defined in
+`docs/P0_01B_OWNERSHIP_MAPPING_CONTRACT.md`. Start from
+`worker/tests/migrations/ownership_mapping_template.csv`; each row must include
+a source table/key, explicit decision, target scope for ASSIGN, reviewer identity,
+timezone-aware review timestamp, approval reference, and reason.
+
+Validate a mapping against a local review snapshot with:
+
+```sh
+python3 worker/scripts/validate_ownership_mapping.py \
+  --database /path/to/review-snapshot.sqlite \
+  --mapping /path/to/approved-ownership-mapping.csv
+```
+
+The validator opens SQLite with `mode=ro` and `PRAGMA query_only=ON`. It checks
+supported entity types and exact record keys, duplicate/unknown records, required
+review evidence, target organization/project existence and consistency, conflicts
+with existing scope, and farmer/plot/survey relationship scope after proposed
+assignments. It prints a JSON dry-run report and always reports zero mutations.
+It does not connect to Cloudflare and is not a backfill tool.
+
+For `survey_schemas`, use `schema_id@version` as `source_record_id`; for
+`sync_queue` and `audit_log`, use the numeric primary key as text. Project ID
+may be blank for organization-wide schema/template records only. For all other
+ASSIGN rows it is required.
+
+The Python migration test discovery command also runs
+`test_ownership_mapping.py`, covering valid related assignments, cross-org
+project rejection, duplicate/unknown rows, relationship mismatches, timezone
+validation, and proof that source rows remain unchanged. Passing tests validate
+the local read-only contract only; they do not approve any real ownership mapping.
