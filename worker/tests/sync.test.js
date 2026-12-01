@@ -219,7 +219,10 @@ describe('survey agent relationship boundaries', () => {
                 first: async () => {
                   if (query.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
                   if (query.includes('FROM survey_schemas')) return { schema_id: 'schema-1' };
-                  if (query.includes('FROM project_members')) return agent;
+                  if (query.includes('FROM project_members')) {
+                    if (!agent || agent.status !== 'ACTIVE' || !['MANAGER', 'FIELD_AGENT'].includes(agent.role)) return null;
+                    return agent;
+                  }
                   return null;
                 },
               };
