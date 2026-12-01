@@ -6,7 +6,8 @@ vi.mock('./session', () => ({
   getDeviceId: vi.fn(async () => 'device-1'),
 }));
 
-import { captureAndUploadEvidence, createEvidenceMetadata, enqueueEvidence, processEvidenceQueue } from './field-workflow';
+import { attachUploadedSurveyEvidence, captureAndUploadEvidence, createEvidenceMetadata, enqueueEvidence, processEvidenceQueue } from './field-workflow';
+import { parseSurveyEvidenceManifest } from '@agri-field/shared';
 
 describe('field evidence workflow', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -50,6 +51,64 @@ describe('field evidence workflow', () => {
     expect(result.uploaded).toBe(1);
     expect(rows.get(queued.evidence_id).status).toBe('UPLOADED');
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('attaches an uploaded survey photo to the manifest and refreshes its v2 proof', async () => {
+    const survey = {
+      survey_id: 'survey-1', farmer_id: 'farmer-1', plot_id: null, agent_id: 'agent-1',
+      schema_id: 'schema-1', schema_version: 1, estimated_yield_kg: 10,
+      actual_harvest_kg: null, pest_infestation_level: null, survey_duration_seconds: 30,
+      form_data_json: '{}', confidence_rating: 'HIGH', photo_manifest_json: null,
+      gps_latitude: null, gps_longitude: null, gps_accuracy_meters: null,
+      merkle_proof_hash: 'old-proof', sync_status: 'SYNCED',
+    };
+    const evidence = {
+      evidence_id: 'ev-survey-photo', entity_type: 'SURVEY', entity_id: 'survey-1',
+      evidence_type: 'PHOTO', content_hash: 'b'.repeat(64), status: 'UPLOADING',
+    };
+    const updates = [];
+    const db = { query: (table) => ({
+      findOne: async () => table === 'surveys' ? survey : null,
+      find: async ({ status }) => table === 'evidence_queue' && status === 'UPLOADED' ? [] : [],
+      update: async (where, patch) => {
+        updates.push({ table, where, patch });
+        if (table === 'surveys') Object.assign(survey, patch);
+      },
+    }) };
+
+    const result = await attachUploadedSurveyEvidence(db, evidence);
+    expect(result.attached).toBe(true);
+    expect(parseSurveyEvidenceManifest(survey.photo_manifest_json)).toEqual({
+      ok: true,
+      manifest: { version: 1, items: [{ evidence_id: 'ev-survey-photo', content_hash: 'b'.repeat(64) }] },
+      items: [{ evidence_id: 'ev-survey-photo', content_hash: 'b'.repeat(64) }],
+    });
+    expect(survey.merkle_proof_hash).toMatch(/^v2:[a-f0-9]{64}$/);
+    expect(survey.sync_status).toBe('PENDING');
+    expect(updates).toHaveLength(1);
+    expect(updates[0].table).toBe('surveys');
+  });
+
+  it('does not duplicate a survey evidence reference when an upload retry is reconciled', async () => {
+    const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-repeat', content_hash: 'c'.repeat(64) }] });
+    const survey = {
+      survey_id: 'survey-2', farmer_id: 'farmer-2', plot_id: null, agent_id: 'agent-2',
+      schema_id: 'schema-1', schema_version: 1, estimated_yield_kg: 0,
+      actual_harvest_kg: null, pest_infestation_level: null, survey_duration_seconds: 10,
+      form_data_json: '{}', confidence_rating: 'HIGH', photo_manifest_json: manifest,
+      gps_latitude: null, gps_longitude: null, gps_accuracy_meters: null,
+      merkle_proof_hash: 'v2:' + 'd'.repeat(64), sync_status: 'PENDING',
+    };
+    const evidence = { evidence_id: 'ev-repeat', entity_type: 'SURVEY', entity_id: 'survey-2', evidence_type: 'PHOTO', content_hash: 'c'.repeat(64) };
+    let updates = 0;
+    const db = { query: (table) => ({
+      findOne: async () => table === 'surveys' ? survey : null,
+      find: async () => [],
+      update: async (_where, patch) => { if (table === 'surveys') { updates += 1; Object.assign(survey, patch); } },
+    }) };
+    const result = await attachUploadedSurveyEvidence(db, evidence);
+    expect(result).toEqual({ attached: false, unchanged: true });
+    expect(updates).toBe(0);
   });
 
   it('does not treat an evidence provenance conflict as a successful metadata retry', async () => {
