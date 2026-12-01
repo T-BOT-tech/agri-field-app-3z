@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator, RefreshControl, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, RefreshControl, SafeAreaView, ScrollView,
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { fetchConflictDetails, fetchOpenConflicts } from '../../core/conflict-client';
+import { fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
 
 function prettyPayload(value) {
   if (!value) return 'No payload snapshot was stored.';
@@ -43,6 +43,7 @@ export default function ConflictReviewScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [resolving, setResolving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +80,32 @@ export default function ConflictReviewScreen() {
   };
 
   const selectedRow = conflicts.find(row => row.conflict_id === selected);
+  const keepServerVersion = () => {
+    if (!selectedRow || resolving) return;
+    Alert.alert(
+      'Keep current server record?',
+      'The incoming device change will be rejected permanently. The current server record will remain unchanged.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Keep server version', style: 'destructive', onPress: async () => {
+          setResolving(true);
+          setError('');
+          try {
+            await keepServerConflictVersion(selectedRow.conflict_id);
+            setSelected(null);
+            setDetails(null);
+            await load();
+            Alert.alert('Conflict resolved', 'The incoming change was rejected. The server record was kept unchanged.');
+          } catch (err) {
+            setError(String(err?.message || err));
+          } finally {
+            setResolving(false);
+          }
+        } },
+      ],
+    );
+  };
+
 
   return (
     <SafeAreaView style={styles.container}>
@@ -121,6 +148,9 @@ export default function ConflictReviewScreen() {
                   <Text selectable style={styles.payload}>{prettyPayload(details.incoming_payload_json)}</Text>
                 </>
               ) : <ActivityIndicator color="#2e7d32" />}
+              <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={keepServerVersion} style={styles.resolveButton}>
+                {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Keep server version</Text>}
+              </TouchableOpacity>
               <View style={styles.notice}>
                 <Text style={styles.noticeTitle}>No automatic overwrite</Text>
                 <Text style={styles.noticeText}>This screen is read-only. The current API records review status but does not apply an incoming payload. Keep both snapshots until a version-checked reconciliation action is implemented.</Text>
@@ -154,6 +184,8 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#20382c', fontWeight: '700', fontSize: 18, marginBottom: 6 },
   payloadTitle: { color: '#20382c', fontWeight: '700', marginTop: 16, marginBottom: 7 },
   payload: { backgroundColor: '#f2f4f2', color: '#34443a', borderRadius: 8, padding: 10, fontSize: 11, lineHeight: 16 },
+  resolveButton: { marginTop: 16, padding: 14, borderRadius: 9, backgroundColor: '#8b2f24', alignItems: 'center' },
+  resolveButtonText: { color: '#fff', fontWeight: '700' },
   notice: { marginTop: 16, padding: 12, backgroundColor: '#fff7e8', borderRadius: 8, borderWidth: 1, borderColor: '#f1dfba' },
   noticeTitle: { color: '#805000', fontWeight: '700', marginBottom: 4 },
   noticeText: { color: '#705a35', fontSize: 12, lineHeight: 18 },
