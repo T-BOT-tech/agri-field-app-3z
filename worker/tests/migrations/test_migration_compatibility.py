@@ -120,6 +120,41 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM sync_events").fetchone()[0], 2)
         db.close()
 
+    def test_conditional_upsert_rejects_equal_or_older_versions(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash,
+                organization_id, project_id, version)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("farmer-version-1", "Initial", "Farmer", "Village", "qr-version-1",
+             "org-1", "project-1", 1),
+        )
+        statement = """INSERT INTO farmers
+            (farmer_id, first_name, last_name, village_name, qr_code_hash,
+             organization_id, project_id, version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (farmer_id) DO UPDATE SET
+              first_name = excluded.first_name,
+              version = excluded.version
+            WHERE farmers.version < excluded.version"""
+        db.execute(statement, ("farmer-version-1", "Winner", "Farmer", "Village",
+                               "qr-version-1", "org-1", "project-1", 2))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.execute(statement, ("farmer-version-1", "Stale duplicate", "Farmer", "Village",
+                               "qr-version-1", "org-1", "project-1", 2))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
+        db.execute(statement, ("farmer-version-1", "Older", "Farmer", "Village",
+                               "qr-version-1", "org-1", "project-1", 1))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
+        self.assertEqual(
+            db.execute("SELECT first_name, version FROM farmers WHERE farmer_id = ?",
+                       ("farmer-version-1",)).fetchone(),
+            ("Winner", 2),
+        )
+        db.close()
+
     def test_canonical_schema_is_a_valid_fresh_database_path(self):
         db = sqlite3.connect(":memory:")
         run_sql(db, WORKER / "schema.sql")
