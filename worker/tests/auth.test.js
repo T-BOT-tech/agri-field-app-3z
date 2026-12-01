@@ -132,3 +132,50 @@ describe('audit-log authorization', () => {
     expect(result.ok).toBe(true);
   });
 });
+
+
+describe('inactive and missing project boundaries', () => {
+  const context = { userId: 'user-a', organizationId: 'org-a', role: 'FIELD_AGENT' };
+
+  it('rejects a project that is not active before checking membership', async () => {
+    const result = await requireProjectAccess(
+      context,
+      'project-a',
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'SUSPENDED' }, member: { role: 'FIELD_AGENT', status: 'ACTIVE' } }),
+      'read',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.response.status).toBe(403);
+  });
+
+  it('rejects an inactive project membership', async () => {
+    const result = await requireProjectAccess(
+      context,
+      'project-a',
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'MANAGER', status: 'SUSPENDED' } }),
+      'write',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.response.status).toBe(403);
+  });
+
+  it('rejects missing project context without querying the database', async () => {
+    let queries = 0;
+    const env = { DB: { prepare() { queries += 1; throw new Error('unexpected database query'); } } };
+    const result = await requireProjectAccess(context, '', env, 'read');
+    expect(result.ok).toBe(false);
+    expect(result.response.status).toBe(400);
+    expect(queries).toBe(0);
+  });
+
+  it('fails closed for an unknown permission name', async () => {
+    const result = await requireProjectAccess(
+      context,
+      'project-a',
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: { role: 'MANAGER', status: 'ACTIVE' } }),
+      'unknown_permission',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.response.status).toBe(403);
+  });
+});
