@@ -73,9 +73,25 @@ export class OfflineSyncManager {
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${context.token}`, 'X-Entity-Type': item.entity_type, 'X-Project-ID': context.projectId, 'Idempotency-Key': idempotencyKey };
       if (context.deviceId) headers['X-Device-ID'] = context.deviceId;
       const res = await fetch(endpoint, { method: 'POST', headers, body: item.payload_json });
+      const details = await this._safeJson(res);
       if (res.status === 401 || res.status === 403) { await this._markFailed(item.queue_id, `auth_required_${res.status}`); if (this.onAuthRequired) await this.onAuthRequired(res.status); return; }
-      if (res.status === 409) { const details = await this._safeJson(res); const conflictId = details?.conflict_id || details?.conflictId || null; await this._markFailed(item.queue_id, conflictId ? `conflict:${conflictId}` : 'conflict:409'); if (this.onConflict) await this.onConflict({ item, conflictId, details }); return; }
+      if (details?.status === 'CONFLICT' || (res.status === 409 && details?.conflict_id)) {
+        const conflictId = details?.conflict_id || details?.conflictId || null;
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'CONFLICT', last_error: conflictId ? `conflict:${conflictId}` : 'conflict:409', updated_at: new Date().toISOString() });
+        if (this.onConflict) await this.onConflict({ item, conflictId, details });
+        return;
+      }
+      if (details?.status === 'REJECTED' || res.status === 400 || res.status === 422) {
+        const reason = details?.reason || `sync_rejected_${res.status}`;
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'REJECTED', last_error: reason, updated_at: new Date().toISOString() });
+        return;
+      }
+      if (details?.status === 'RECEIVED' || res.status === 202) {
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'RECEIVED', last_error: details?.event_id ? `event:${details.event_id}` : 'server_received_not_applied', updated_at: new Date().toISOString() });
+        return;
+      }
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
+      if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
       await this.db.query(this._tableForEntity(item.entity_type)).update({ [this._idFieldForEntity(item.entity_type)]: item.entity_id }, { sync_status: 'SYNCED' });
     } catch (err) {
