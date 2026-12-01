@@ -6,7 +6,7 @@ vi.mock('./session', () => ({
   getProjectId: async () => session.projectId,
 }));
 
-import { applyIncomingFarmerConflict, applyIncomingPlotConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from './conflict-client';
+import { applyIncomingFarmerConflict, applyIncomingPlotConflict, applyIncomingSurveyConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from './conflict-client';
 
 describe('mobile conflict client', () => {
   beforeEach(() => {
@@ -50,6 +50,16 @@ describe('mobile conflict client', () => {
     global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c-plot', resolution_status: 'APPLIED', entity_type: 'PLOT', version: 5 }), { status: 200 }));
     await expect(applyIncomingPlotConflict('c-plot', { EXPO_PUBLIC_API_URL: 'https://worker.example' })).resolves.toMatchObject({ resolution_status: 'APPLIED', entity_type: 'PLOT', version: 5 });
     expect(global.fetch).toHaveBeenCalledWith('https://worker.example/api/v1/conflicts/c-plot?project_id=project-1', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ action: 'APPLY_INCOMING' }),
+      headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }),
+    }));
+  });
+
+  it('applies the stored incoming survey snapshot with authenticated project scope', async () => {
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c-survey', resolution_status: 'APPLIED', entity_type: 'SURVEY', version: 3 }), { status: 200 }));
+    await expect(applyIncomingSurveyConflict('c-survey', { EXPO_PUBLIC_API_URL: 'https://worker.example' })).resolves.toMatchObject({ resolution_status: 'APPLIED', entity_type: 'SURVEY', version: 3 });
+    expect(global.fetch).toHaveBeenCalledWith('https://worker.example/api/v1/conflicts/c-survey?project_id=project-1', expect.objectContaining({
       method: 'PUT',
       body: JSON.stringify({ action: 'APPLY_INCOMING' }),
       headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }),
