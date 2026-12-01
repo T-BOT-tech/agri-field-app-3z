@@ -110,3 +110,21 @@ Every command explicitly uses `--local`; the runner rejects remote mode and
 removes Cloudflare API credentials from its subprocess environment. This is
 disposable local validation only. It does not inspect or migrate production D1
 and does not authorize deployment.
+
+
+## P0-03 — tenant-scoped idempotency and concurrent writes
+
+Migration `0003_sync_event_tenant_idempotency.sql` rebuilds the legacy
+`sync_events` table and replaces global idempotency-key uniqueness with a
+unique organization/project/key scope. The canonical fresh schema uses the
+same scoped uniqueness rule.
+
+Sync replay lookup is scoped by the authenticated organization and authorized
+project. Entity upserts now include a version predicate so a request cannot
+overwrite a row that has already advanced beyond its incoming version. A
+zero-change conditional upsert is preserved as a conflict event.
+
+The migration compatibility suite verifies same-key reuse across tenants and
+projects, and rejects duplicate reuse inside one tenant/project scope. Worker
+tests cover replay scoping and a simulated concurrent version winner. These
+checks are local tests only; they do not inspect production D1.
