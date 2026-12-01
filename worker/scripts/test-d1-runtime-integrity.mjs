@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { EVIDENCE_REJECTION_MANIFEST_GUARD_SQL } from "../lib/evidence-review-sql.js";
+import { buildSurveyConflictBatch } from "../lib/survey-conflict-batch.js";
 
 // Runs against Miniflare's D1 binding implementation (workerd), never remote D1.
 const mf = new Miniflare({
@@ -18,15 +19,24 @@ try {
   )`).run();
   await db.prepare(`CREATE TABLE surveys (
     survey_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-    project_id TEXT NOT NULL, photo_manifest_json TEXT
+    project_id TEXT NOT NULL, photo_manifest_json TEXT,
+    version INTEGER NOT NULL DEFAULT 1, farmer_id TEXT, updated_by TEXT,
+    updated_at TEXT, sync_status TEXT
   )`).run();
   await db.prepare(`CREATE TABLE sync_events (
-    sync_event_id TEXT PRIMARY KEY, status TEXT NOT NULL
+    sync_event_id TEXT PRIMARY KEY, status TEXT NOT NULL,
+    organization_id TEXT, project_id TEXT, entity_type TEXT, entity_id TEXT,
+    applied_at TEXT, error_json TEXT
   )`).run();
   await db.prepare(`CREATE TABLE conflicts (
-    conflict_id TEXT PRIMARY KEY, resolution_status TEXT NOT NULL
+    conflict_id TEXT PRIMARY KEY, resolution_status TEXT NOT NULL,
+    organization_id TEXT, project_id TEXT, entity_type TEXT, entity_id TEXT,
+    incoming_event_id TEXT, resolved_by TEXT, resolved_at TEXT
   )`).run();
-  await db.prepare("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, action TEXT NOT NULL)").run();
+  await db.prepare(`CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY, entity_type TEXT, entity_id TEXT, action TEXT,
+    actor_id TEXT, organization_id TEXT, project_id TEXT, device_id TEXT, detail_json TEXT
+  )`).run();
 
   const rejectionSql = `
     UPDATE evidence SET status = ?, updated_at = ?
@@ -37,7 +47,7 @@ try {
 
   await db.prepare("INSERT INTO evidence VALUES (?, ?, ?, 'PENDING', NULL)")
     .bind("ev-1", "org-1", "project-1").run();
-  await db.prepare("INSERT INTO surveys VALUES (?, ?, ?, ?)")
+  await db.prepare("INSERT INTO surveys (survey_id, organization_id, project_id, photo_manifest_json) VALUES (?, ?, ?, ?)")
     .bind("survey-1", "org-1", "project-1", JSON.stringify({ version: 1, items: [{ evidence_id: "ev-1" }] })).run();
 
   const blocked = await db.prepare(rejectionSql)
@@ -49,8 +59,8 @@ try {
     .bind("REJECTED", "2026-12-02T00:00:00.000Z", "ev-1", "org-1", "project-1", "REJECTED").run();
   assert.equal(rejected.meta.changes, 1, "evidence can be rejected before any manifest references it");
 
-  await db.prepare("INSERT INTO sync_events VALUES ('event-1', 'CONFLICT')").run();
-  await db.prepare("INSERT INTO conflicts VALUES ('conflict-1', 'OPEN')").run();
+  await db.prepare("INSERT INTO sync_events (sync_event_id, status) VALUES ('event-1', 'CONFLICT')").run();
+  await db.prepare("INSERT INTO conflicts (conflict_id, resolution_status) VALUES ('conflict-1', 'OPEN')").run();
   await db.prepare(`CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log
     BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END`).run();
   await assert.rejects(db.batch([
@@ -73,6 +83,34 @@ try {
 
   console.log("PASS: Miniflare D1 JSON1 evidence-manifest rejection guard");
   console.log("PASS: Miniflare D1 batch rollback on audit failure");
+
+  await db.prepare("DROP TRIGGER fail_audit").run();
+  const batchContext = { userId: "user-1", organizationId: "org-1" };
+  const batchConflict = { entity_id: "survey-batch-1", incoming_event_id: "event-batch-1" };
+  await db.prepare("INSERT INTO surveys (survey_id, organization_id, project_id, version, farmer_id) VALUES ('survey-batch-1', 'org-1', 'project-1', 1, 'farmer-old')").run();
+  await db.prepare("INSERT INTO sync_events (sync_event_id, status, organization_id, project_id, entity_type, entity_id) VALUES ('event-batch-1', 'CONFLICT', 'org-1', 'project-1', 'SURVEY', 'survey-batch-1')").run();
+  await db.prepare("INSERT INTO conflicts (conflict_id, resolution_status, organization_id, project_id, entity_type, entity_id, incoming_event_id) VALUES ('conflict-batch-1', 'OPEN', 'org-1', 'project-1', 'SURVEY', 'survey-batch-1', 'event-batch-1')").run();
+  const productionBatch = buildSurveyConflictBatch(db, {
+    fields: ["farmer_id"], incoming: { farmer_id: "farmer-new" },
+    context: batchContext, projectId: "project-1", now: "2026-12-02T01:00:00.000Z",
+    nextVersion: 2, conflict: batchConflict, conflictId: "conflict-batch-1",
+    expectedVersion: 1, evidenceGuards: [],
+    request: { headers: { get: () => "device-1" } },
+  });
+  const applied = await db.batch(productionBatch);
+  assert.equal(applied.length, 4);
+  const [surveyAfter, eventAfter, conflictAfter, auditAfter] = await Promise.all([
+    db.prepare("SELECT farmer_id, version, sync_status FROM surveys WHERE survey_id = 'survey-batch-1'").first(),
+    db.prepare("SELECT status FROM sync_events WHERE sync_event_id = 'event-batch-1'").first(),
+    db.prepare("SELECT resolution_status FROM conflicts WHERE conflict_id = 'conflict-batch-1'").first(),
+    db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_id = 'survey-batch-1'").first(),
+  ]);
+  assert.deepEqual(surveyAfter, { farmer_id: "farmer-new", version: 2, sync_status: "SYNCED" });
+  assert.equal(eventAfter.status, "APPLIED");
+  assert.equal(conflictAfter.resolution_status, "APPLIED");
+  assert.equal(auditAfter.count, 1);
+  console.log("PASS: Miniflare D1 executes the production four-statement survey conflict batch");
+
 } finally {
   await mf.dispose();
 }
