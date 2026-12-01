@@ -161,3 +161,19 @@ access and receives only organization-wide plus that project's records.
 Regression coverage now includes JWT temporal claims, project membership checks,
 and schema/template project scoping. Continue auditing every route and role mapping
 before treating P0-02 as fully closed.
+
+
+## P0-01B — read-only ownership inventory
+
+The row-level inventory report is available at
+`worker/tests/migrations/P0_01B_OWNERSHIP_INVENTORY.sql`. Run it only against a
+review copy or explicitly selected local/staging database after the foundation
+schema exists. It lists unassigned farmers, plots, surveys, schemas/templates,
+legacy sync-queue rows, and audit rows; it also surfaces farmer/plot/survey
+relationship and scope mismatches. Payload JSON and national-ID values are not
+printed in the report.
+
+The report is strictly read-only. Existing relationships, creator IDs, agent IDs,
+and device IDs are review signals only; none is treated as proof of tenant
+ownership. No row may be assigned until an operator-approved mapping exists.
+The report does not perform a backfill and does not authorize production D1 access.
