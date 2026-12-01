@@ -115,3 +115,12 @@ This closes the partial-field proof gap for new captures. It does not by itself 
 
 
 **Cryptographic scope:** v1/v2 are unkeyed SHA-256 integrity digests, not digital signatures or proof of device authorship. They detect a mismatch when the stored digest is retained independently, but a malicious client able to rewrite both the payload and digest can recompute it. Device-signed capture attestations or a server-issued challenge are a separate future control; the current digest must not be described as non-repudiation.
+
+
+### Evidence metadata retry and provenance integrity
+
+- Evidence metadata creation now treats an existing evidence ID as idempotent only when organization/project scope, entity type/ID, evidence type, and content hash match. A mismatched reuse returns HTTP 409 `evidence_id_conflict`.
+- The organization-wide unique content-hash constraint is checked before insertion; reusing an existing hash under another evidence ID returns HTTP 409 `evidence_content_conflict`.
+- Exact metadata retries return the existing evidence row and do not insert a second row or audit event. This permits safe recovery even if the referenced farmer was soft-deleted after the original evidence record was created.
+- The mobile queue no longer treats arbitrary HTTP 409 responses as successful metadata creation. If the server confirms that the exact evidence row already has `uploaded_at`, the client marks the durable queue item UPLOADED without uploading the bytes a second time.
+- Evidence records remain independently scoped by entity type/ID, organization and project. Survey conflict application must continue to preserve these rows and verify any future manifest references against them.
