@@ -189,11 +189,57 @@ def main() -> int:
                 elif scope != expected:
                     errors.append(f"{table}:{row['source_record_id']}: linked {label} scope {scope!r} differs from proposed {expected!r}")
 
+        # Reconcile every row surfaced by the ownership inventory. A mapping
+        # must explicitly ASSIGN, HOLD, or EXCLUDE each candidate; omissions
+        # are unresolved work and block a valid dry-run.
+        candidate_queries = {
+            "farmers": "SELECT farmer_id FROM farmers WHERE organization_id IS NULL OR project_id IS NULL",
+            "plots": """SELECT p.plot_id FROM plots p
+                LEFT JOIN farmers f ON f.farmer_id = p.farmer_id
+                WHERE p.organization_id IS NULL OR p.project_id IS NULL
+                   OR p.farmer_id IS NULL OR f.farmer_id IS NULL
+                   OR f.organization_id IS NULL OR f.project_id IS NULL
+                   OR (p.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND p.organization_id <> f.organization_id)
+                   OR (p.project_id IS NOT NULL AND f.project_id IS NOT NULL AND p.project_id <> f.project_id)""",
+            "surveys": """SELECT s.survey_id FROM surveys s
+                LEFT JOIN farmers f ON f.farmer_id = s.farmer_id
+                LEFT JOIN plots p ON p.plot_id = s.plot_id
+                WHERE s.organization_id IS NULL OR s.project_id IS NULL
+                   OR f.farmer_id IS NULL OR f.organization_id IS NULL OR f.project_id IS NULL
+                   OR (s.plot_id IS NOT NULL AND p.plot_id IS NULL)
+                   OR (s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND (p.organization_id IS NULL OR p.project_id IS NULL))
+                   OR (s.plot_id IS NOT NULL AND p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id)
+                   OR (s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id)
+                   OR (s.project_id IS NOT NULL AND f.project_id IS NOT NULL AND s.project_id <> f.project_id)
+                   OR (s.plot_id IS NOT NULL AND s.organization_id IS NOT NULL AND p.organization_id IS NOT NULL AND s.organization_id <> p.organization_id)
+                   OR (s.plot_id IS NOT NULL AND s.project_id IS NOT NULL AND p.project_id IS NOT NULL AND s.project_id <> p.project_id)""",
+            "survey_schemas": "SELECT schema_id || '@' || version FROM survey_schemas WHERE organization_id IS NULL OR project_id IS NULL",
+            "marketplace_templates": "SELECT template_id FROM marketplace_templates WHERE organization_id IS NULL OR project_id IS NULL",
+            "sync_queue": "SELECT CAST(queue_id AS TEXT) FROM sync_queue WHERE organization_id IS NULL OR project_id IS NULL",
+            "audit_log": "SELECT CAST(log_id AS TEXT) FROM audit_log WHERE organization_id IS NULL OR project_id IS NULL",
+        }
+        uncovered = []
+        candidate_counts = {}
+        for candidate_table, query in candidate_queries.items():
+            keys = [str(item[0]) for item in conn.execute(query).fetchall()]
+            candidate_counts[candidate_table] = len(keys)
+            for key in keys:
+                try:
+                    identity = (candidate_table, parse_record_id(candidate_table, key))
+                except ValueError:
+                    identity = (candidate_table, (key,))
+                if identity not in mappings:
+                    uncovered.append({"source_table": candidate_table, "source_record_id": key})
+        if uncovered:
+            errors.append(f"{len(uncovered)} ownership inventory candidate(s) have no explicit mapping decision")
+
         report = {
             "valid": not errors,
             "mode": "READ_ONLY_DRY_RUN",
             "database": str(Path(args.database).resolve()),
             "mapping_rows": len(proposals),
+            "inventory_candidate_counts": candidate_counts,
+            "unmapped_candidates": uncovered,
             "assign": sum(r["decision"] == "ASSIGN" for r in proposals),
             "hold": sum(r["decision"] == "HOLD" for r in proposals),
             "exclude": sum(r["decision"] == "EXCLUDE" for r in proposals),
