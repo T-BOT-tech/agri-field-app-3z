@@ -153,7 +153,7 @@ async function applySurveyConflict({ fixture = surveyApplyFixture(), envOverride
   return { response, env, fixture };
 }
 
-async function applySurveyPhotoFixture({ evidenceOverrides = {}, objectOverrides = {}, objectMissing = false, currentManifest = false } = {}) {
+async function applySurveyPhotoFixture({ evidenceOverrides = {}, objectOverrides = {}, objectMissing = false, currentManifest = false, envOverrides = {} } = {}) {
   const bytes = new TextEncoder().encode('photo-fixture-bytes');
   const hash = await sha256Hex('photo-fixture-bytes');
   const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-fixture', content_hash: hash }] });
@@ -190,6 +190,7 @@ async function applySurveyPhotoFixture({ evidenceOverrides = {}, objectOverrides
           };
         },
       },
+      ...envOverrides,
     },
   });
   return { response, env, evidence, manifest, hash };
