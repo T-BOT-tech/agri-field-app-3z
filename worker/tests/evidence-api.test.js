@@ -153,6 +153,48 @@ async function applySurveyConflict({ fixture = surveyApplyFixture(), envOverride
   return { response, env, fixture };
 }
 
+async function applySurveyPhotoFixture({ evidenceOverrides = {}, objectOverrides = {}, objectMissing = false, currentManifest = false } = {}) {
+  const bytes = new TextEncoder().encode('photo-fixture-bytes');
+  const hash = await sha256Hex('photo-fixture-bytes');
+  const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-fixture', content_hash: hash }] });
+  const fixture = surveyApplyFixture({
+    incoming: { photo_manifest_json: manifest },
+    ...(currentManifest ? { current: { photo_manifest_json: manifest } } : {}),
+  });
+  const evidence = {
+    evidence_id: 'ev-photo-fixture', organization_id: 'org-1', project_id: 'project-1',
+    entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
+    storage_key: 'evidence/org-1/project-1/ev-photo-fixture/photo.jpg',
+    content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z',
+    content_length: bytes.byteLength, content_type: 'image/jpeg',
+    ...evidenceOverrides,
+  };
+  const { response, env } = await applySurveyConflict({
+    fixture,
+    envOverrides: {
+      surveyEvidenceRows: [evidence],
+      upload: {
+        async get() {
+          if (objectMissing) return null;
+          return {
+            size: bytes.byteLength,
+            customMetadata: {
+              evidenceId: evidence.evidence_id, organizationId: 'org-1',
+              projectId: 'project-1', contentHash: hash,
+              ...objectOverrides.metadata,
+            },
+            async arrayBuffer() {
+              const body = objectOverrides.bytes || bytes;
+              return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+            },
+          };
+        },
+      },
+    },
+  });
+  return { response, env, evidence, manifest, hash };
+}
+
 describe('survey conflict application', () => {
   it('applies a valid v2 survey snapshot with version CAS and atomic event/conflict/audit transitions', async () => {
     const { response, env } = await applySurveyConflict();
@@ -304,6 +346,82 @@ describe('survey conflict application', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'survey_evidence_provenance_invalid' });
     expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects evidence from another organization or project before mutation', async () => {
+    for (const overrides of [
+      { organization_id: 'org-other' },
+      { project_id: 'project-other' },
+    ]) {
+      const { response, env } = await applySurveyPhotoFixture({ evidenceOverrides: overrides });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'survey_evidence_reference_not_found' });
+      expect(env._rows.some(row => row.batch)).toBe(false);
+    }
+  });
+
+  it('rejects evidence attached to a different entity or with a non-PHOTO evidence type', async () => {
+    for (const overrides of [
+      { entity_type: 'FARMER' },
+      { evidence_type: 'DOCUMENT' },
+    ]) {
+      const { response, env } = await applySurveyPhotoFixture({ evidenceOverrides: overrides });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'survey_evidence_reference_not_found' });
+      expect(env._rows.some(row => row.batch)).toBe(false);
+    }
+  });
+
+  it('rejects rejected evidence and non-image content types', async () => {
+    for (const overrides of [
+      { status: 'REJECTED' },
+      { content_type: 'application/pdf' },
+    ]) {
+      const { response, env } = await applySurveyPhotoFixture({ evidenceOverrides: overrides });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'survey_evidence_provenance_invalid' });
+      expect(env._rows.some(row => row.batch)).toBe(false);
+    }
+  });
+
+  it('rejects missing R2 objects and mismatched R2 provenance metadata', async () => {
+    const missing = await applySurveyPhotoFixture({ objectMissing: true });
+    expect(missing.response.status).toBe(409);
+    expect(await missing.response.json()).toEqual({ error: 'survey_evidence_object_missing' });
+    expect(missing.env._rows.some(row => row.batch)).toBe(false);
+
+    const mismatched = await applySurveyPhotoFixture({ objectOverrides: { metadata: { organizationId: 'org-other' } } });
+    expect(mismatched.response.status).toBe(409);
+    expect(await mismatched.response.json()).toEqual({ error: 'survey_evidence_object_provenance_invalid' });
+    expect(mismatched.env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects R2 object size mismatches before any database mutation', async () => {
+    const { response, env } = await applySurveyPhotoFixture({ objectOverrides: { size: 999 } });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_object_provenance_invalid' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('verifies the existing server manifest as well as the incoming manifest', async () => {
+    const { response, env } = await applySurveyPhotoFixture({
+      currentManifest: true,
+      evidenceOverrides: { content_hash: 'f'.repeat(64) },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_provenance_invalid' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rechecks verified photo ownership and review state in the survey CAS SQL', async () => {
+    const { response, env } = await applySurveyPhotoFixture();
+    expect(response.status).toBe(200);
+    const update = env._rows.find(row => row.batch && row.sql.includes('UPDATE surveys SET'));
+    expect(update.sql).toContain("ev.status IN ('PENDING', 'VERIFIED')");
+    expect(update.sql).toContain("ev.entity_type = 'SURVEY'");
+    expect(update.sql).toContain("ev.evidence_type = 'PHOTO'");
+    expect(update.sql).toContain('ev.uploaded_at IS NOT NULL');
+    expect(update.args).toContain('ev-photo-fixture');
   });
 
   it('rejects schema-invalid answers even when the snapshot proof is valid', async () => {
