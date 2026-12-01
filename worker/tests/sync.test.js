@@ -273,3 +273,65 @@ describe('survey agent relationship boundaries', () => {
     await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', { ...survey, agent_id: null })).resolves.toBe(false);
   });
 });
+
+
+describe('sync server-owned metadata boundaries', () => {
+  it('overrides client-supplied tenant, actor, lifecycle, and device metadata', async () => {
+    const db = mockDb();
+    const req = new Request('https://example.test/api/sync/ingest', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Entity-Type': 'FARMER',
+        'X-Project-ID': 'project-1',
+        'X-Device-ID': 'device-authenticated',
+        'Idempotency-Key': 'event-metadata-boundary',
+      },
+      body: JSON.stringify({
+        farmer_id: 'farmer-new',
+        organization_id: 'org-attacker',
+        project_id: 'project-attacker',
+        created_by: 'attacker',
+        updated_by: 'attacker',
+        created_at: '2000-01-01T00:00:00.000Z',
+        updated_at: '2000-01-01T00:00:00.000Z',
+        deleted_at: '2000-01-01T00:00:00.000Z',
+        sync_status: 'PENDING',
+        device_id: 'device-attacker',
+        version: 1,
+      }),
+    });
+    const response = await handleSyncIngest(req, { DB: db }, context);
+    expect(response.status).toBe(200);
+    const upsert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO farmers'));
+    expect(upsert).toBeTruthy();
+    const columns = upsert.query.match(/INSERT INTO farmers \(([^)]+)\)/)[1].split(', ');
+    const values = Object.fromEntries(columns.map((column, index) => [column, upsert.args[index]]));
+    expect(values.organization_id).toBe('org-1');
+    expect(values.project_id).toBe('project-1');
+    expect(values.created_by).toBe('user-1');
+    expect(values.updated_by).toBe('user-1');
+    expect(values.deleted_at).toBeNull();
+    expect(values.sync_status).toBe('SYNCED');
+    expect(values.device_id).toBe('device-authenticated');
+    expect(values.created_at).not.toBe('2000-01-01T00:00:00.000Z');
+  });
+
+  it('does not allow sync to modify a soft-deleted farmer', async () => {
+    const db = mockDb({ existing: {
+      farmer_id: 'farmer-1',
+      organization_id: 'org-1',
+      project_id: 'project-1',
+      version: 2,
+      deleted_at: '2026-12-01T00:00:00.000Z',
+    } });
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-1', first_name: 'Resurrected', version: 3 }, 'event-resurrect'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ reason: 'resource_deleted' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+});
