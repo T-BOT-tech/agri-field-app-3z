@@ -77,3 +77,22 @@ export function validateSurveyAnswers(schemaInput, answersInput) {
 
   return { ok: true };
 }
+
+export function validateSurveyAnswerProjection(payload) {
+  let answers;
+  try {
+    answers = typeof payload.form_data_json === 'string' ? JSON.parse(payload.form_data_json) : payload.form_data_json;
+  } catch {
+    return { ok: false, reason: 'invalid_survey_schema_or_answers' };
+  }
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+    return { ok: false, reason: 'invalid_survey_schema_or_answers' };
+  }
+  for (const field of ['estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'confidence_rating']) {
+    if (Object.prototype.hasOwnProperty.call(answers, field) &&
+        !Object.is(answers[field], payload[field] ?? null)) {
+      return { ok: false, reason: 'survey_answer_projection_mismatch', field };
+    }
+  }
+  return { ok: true };
+}
