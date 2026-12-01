@@ -3,7 +3,7 @@ import { handleOperationalApi } from '../operational-api.js';
 
 const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
 
-function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true, memberRole = 'MANAGER' } = {}) {
+function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true, memberRole = 'MANAGER', plotDependents = { surveys: 0, evidence: 0 } } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -16,6 +16,8 @@ function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: nul
                 if (sql.includes('FROM projects')) return project ? { id: args[0], organization_id: 'org-1', status: 'ACTIVE' } : null;
                 if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
                 if (sql.includes('FROM farmers') && sql.includes('farmer_id')) return farmer;
+                if (sql.includes('FROM surveys') && sql.includes('COUNT(*)')) return { count: plotDependents.surveys };
+                if (sql.includes('FROM evidence') && sql.includes('COUNT(*)')) return { count: plotDependents.evidence };
                 if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2 };
                 return null;
               },
@@ -88,6 +90,20 @@ describe('operational API boundaries', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ deleted: true, id: 'farmer-1' });
     expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at'))).toBe(true);
+  });
+
+
+
+  it('prevents hard-deleting plots that still have surveys or evidence', async () => {
+    const env = mockEnv({ plotDependents: { surveys: 2, evidence: 1 } });
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: 'resource_has_dependents',
+      dependencies: { surveys: 2, evidence: 1 },
+    });
+    expect(env._calls.some(call => call.sql.startsWith('DELETE FROM plots'))).toBe(false);
   });
 
   it('forces tenant and actor fields on farmer creation', async () => {
