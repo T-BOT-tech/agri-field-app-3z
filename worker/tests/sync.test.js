@@ -117,6 +117,26 @@ describe('handleSyncIngest', () => {
     expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'idempotency_key_reused' });
   });
 
+  it('replays a terminally rejected conflict event as REJECTED, not CONFLICT or RECEIVED', async () => {
+    const db = mockDb({ replay: {
+      sync_event_id: 'event-rejected',
+      status: 'REJECTED',
+      client_version: '4',
+      error_json: JSON.stringify({ reason: 'conflict_rejected', conflict_id: 'conflict-1' }),
+      entity_type: 'FARMER',
+      entity_id: 'farmer-1',
+      payload_json: JSON.stringify({ farmer_id: 'farmer-1', first_name: 'Incoming', version: 4 }),
+    } });
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-1', first_name: 'Incoming', version: 4 }, 'event-rejected'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', event_id: 'event-rejected', reason: 'conflict_rejected', conflict_id: 'conflict-1' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
   it('commits entity application, APPLIED status, and audit in one batch', async () => {
     const db = mockDb();
     const response = await handleSyncIngest(
