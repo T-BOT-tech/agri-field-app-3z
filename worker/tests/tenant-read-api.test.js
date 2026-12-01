@@ -39,7 +39,7 @@ describe('project-scoped schema and template reads', () => {
     expect(response.status).toBe(200);
     const query = env.calls.find(call => call.sql.includes('FROM survey_schemas'));
     expect(query.sql).toContain('(project_id IS NULL OR project_id = ?)');
-    expect(query.args).toEqual(['schema-1', 'org-1', null]);
+    expect(query.args).toEqual(['schema-1', 'org-1', null, null]);
   });
 
   it('requires project membership before returning project-specific schemas', async () => {
@@ -47,7 +47,7 @@ describe('project-scoped schema and template reads', () => {
     const response = await handleSchemasLatest(url('/api/schemas/latest?schema_id=schema-1&project_id=project-1'), env, context);
     expect(response.status).toBe(200);
     expect(env.calls.some(call => call.sql.includes('FROM project_members'))).toBe(true);
-    expect(env.calls.find(call => call.sql.includes('FROM survey_schemas')).args).toEqual(['schema-1', 'org-1', 'project-1']);
+    expect(env.calls.find(call => call.sql.includes('FROM survey_schemas')).args).toEqual(['schema-1', 'org-1', 'project-1', 'project-1']);
   });
 
   it('does not return project-specific templates when no project is selected', async () => {
