@@ -94,6 +94,18 @@ describe('operational API boundaries', () => {
 
 
 
+
+
+  it('enforces plot dependency checks inside the DELETE statement to close races', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    const deletion = env._calls.find(call => call.sql.startsWith('DELETE FROM plots'));
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM surveys');
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM evidence');
+  });
+
   it('prevents hard-deleting plots that still have surveys or evidence', async () => {
     const env = mockEnv({ plotDependents: { surveys: 2, evidence: 1 } });
     const target = url('/api/v1/plots/plot-1?project_id=project-1');
