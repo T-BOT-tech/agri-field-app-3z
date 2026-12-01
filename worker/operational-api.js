@@ -83,12 +83,12 @@ async function create(request, env, context, config, projectId) {
   const columns = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(values, field));
   const placeholders = columns.map(() => '?').join(', ');
   try {
-    await env.DB.prepare(`INSERT INTO ${config.table} (${columns.join(', ')}) VALUES (${placeholders})`).bind(...columns.map((field) => values[field])).run();
+    const insert = env.DB.prepare(`INSERT INTO ${config.table} (${columns.join(', ')}) VALUES (${placeholders})`).bind(...columns.map((field) => values[field]));
+    await env.DB.batch([insert, auditStatement(env.DB, context, projectId, config.table.toUpperCase(), id, 'CREATE', { device_id: values.device_id })]);
   } catch (err) {
     if (/unique|constraint/i.test(String(err.message || err))) return json({ error: 'conflict', detail: 'resource_already_exists' }, 409);
     return json({ error: 'create_failed' }, 500);
   }
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'CREATE', { device_id: values.device_id });
   return json(values, 201);
 }
 
@@ -112,10 +112,10 @@ async function update(request, env, context, config, projectId, id) {
   const nextVersion = currentVersion + 1;
   const assignments = [...changes.map((field) => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'version = ?'];
   const values = [...changes.map((field) => body.value[field]), context.userId, new Date().toISOString(), nextVersion, id, context.organizationId, projectId, currentVersion];
-  const result = await env.DB.prepare(`UPDATE ${config.table} SET ${assignments.join(', ')} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(...values).run();
-  if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+  const mutation = env.DB.prepare(`UPDATE ${config.table} SET ${assignments.join(', ')} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(...values);
+  const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, config.table.toUpperCase(), id, 'UPDATE', { version: nextVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null }, true)]);
+  if (!results[0]?.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   const row = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'UPDATE', { version: nextVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null });
   return json(row);
 }
 
@@ -135,14 +135,14 @@ async function remove(request, env, context, config, projectId, id) {
     }
   }
   const now = new Date().toISOString();
-  let result;
+  let mutation;
   if (config.table === 'farmers') {
-    result = await env.DB.prepare(`UPDATE farmers SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(now, now, context.userId, id, context.organizationId, projectId, currentVersion).run();
+    mutation = env.DB.prepare(`UPDATE farmers SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(now, now, context.userId, id, context.organizationId, projectId, currentVersion);
   } else {
-    result = await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM surveys WHERE surveys.plot_id = plots.plot_id AND surveys.organization_id = plots.organization_id AND surveys.project_id = plots.project_id) AND NOT EXISTS (SELECT 1 FROM evidence WHERE evidence.entity_type = 'PLOT' AND evidence.entity_id = plots.plot_id AND evidence.organization_id = plots.organization_id AND evidence.project_id = plots.project_id)`).bind(id, context.organizationId, projectId, currentVersion).run();
+    mutation = env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM surveys WHERE surveys.plot_id = plots.plot_id AND surveys.organization_id = plots.organization_id AND surveys.project_id = plots.project_id) AND NOT EXISTS (SELECT 1 FROM evidence WHERE evidence.entity_type = 'PLOT' AND evidence.entity_id = plots.plot_id AND evidence.organization_id = plots.organization_id AND evidence.project_id = plots.project_id)`).bind(id, context.organizationId, projectId, currentVersion);
   }
-  if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null });
+  const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null }, true)]);
+  if (!results[0]?.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   return json({ deleted: true, id });
 }
 
@@ -150,8 +150,11 @@ async function findFarmer(env, context, projectId, farmerId) {
   return env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`).bind(farmerId, context.organizationId, projectId).first();
 }
 
-async function audit(env, context, projectId, entityType, entityId, action, detail = {}) {
-  await env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || context.deviceId || null, JSON.stringify(detail)).run();
+function auditStatement(db, context, projectId, entityType, entityId, action, detail = {}, onlyIfPreviousChanged = false) {
+  const sql = onlyIfPreviousChanged
+    ? `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`
+    : `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  return db.prepare(sql).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || context.deviceId || null, JSON.stringify(detail));
 }
 
 async function parseJson(request) {
