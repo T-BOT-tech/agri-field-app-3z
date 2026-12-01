@@ -435,7 +435,8 @@ describe('survey conflict application', () => {
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'conflict_apply_race' });
-    expect(env._rows.some(row => row.batch)).toBe(false);
+    expect(env._rows.filter(row => row.batch)).toHaveLength(1);
+    expect(env._rows.find(row => row.batch).sql).toContain('UPDATE surveys SET');
   });
 
   it('rejects schema-invalid answers even when the snapshot proof is valid', async () => {
