@@ -21,7 +21,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' } } = {}) {
+function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT' } = {})
   const calls = [];
   let farmerReads = 0;
   const db = {
@@ -34,7 +34,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
           return {
             async first() {
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
-              if (query.includes('FROM project_members')) return { role: 'FIELD_AGENT', status: 'ACTIVE' };
+              if (query.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
               if (query.includes('FROM farmers')) {
@@ -170,6 +170,32 @@ describe('sync relationship tenant boundaries', () => {
     const db = mockDb({ farmerReference: { farmer_id: 'farmer-1' } });
     const response = await handleSyncIngest(
       request({ plot_id: 'plot-new', farmer_id: 'farmer-1', geojson_data: '{"type":"Polygon"}', area_hectares: 1, version: 1 }, 'event-valid-farmer', 'PLOT'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+  });
+});
+
+
+describe('schema sync authorization', () => {
+  it('requires project management permission to publish survey schemas', async () => {
+    const db = mockDb({ memberRole: 'FIELD_AGENT' });
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 1, title: 'Crop survey', schema_json: '{}' }, 'event-schema-agent', 'SCHEMA'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'forbidden' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('allows a project manager to publish survey schemas', async () => {
+    const db = mockDb({ memberRole: 'MANAGER' });
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 1, title: 'Crop survey', schema_json: '{}' }, 'event-schema-manager', 'SCHEMA'),
       { DB: db },
       context,
     );

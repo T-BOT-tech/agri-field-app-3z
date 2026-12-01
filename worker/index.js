@@ -67,7 +67,8 @@ export async function handleSyncIngest(request, env, context) {
   try { payload = await request.json(); } catch { return json({ status: 'REJECTED', reason: 'invalid_json' }, 400); }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({ status: 'REJECTED', reason: 'invalid_payload' }, 400);
   const projectId = request.headers.get('X-Project-ID') || payload.project_id;
-  const access = await requireProjectAccess(context, projectId, env, 'write');
+  const permission = entityType === 'SCHEMA' ? 'manage' : 'write';
+  const access = await requireProjectAccess(context, projectId, env, permission);
   if (!access.ok) return withCors(access.response);
   const entityId = payload[idField];
   if (!entityId) return json({ status: 'REJECTED', reason: 'missing_entity_id' }, 400);
