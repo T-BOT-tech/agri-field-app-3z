@@ -1,7 +1,7 @@
 // worker/index.js — Cloudflare Worker backend
 // Bindings: DB, MODELS, JWT_SECRET. Optional: JWT_ISSUER, JWT_AUDIENCE.
 
-import { EUDR_POLYGON_THRESHOLD_HA, idFieldForEntity, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
+import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
@@ -81,10 +81,10 @@ export async function handleSyncIngest(request, env, context) {
     if (expectedHash !== payload.merkle_proof_hash) return json({ status: 'REJECTED', reason: 'tampered_data' }, 422);
   }
   if (entityType === 'PLOT') {
-    try {
-      const geojson = JSON.parse(payload.geojson_data);
-      if (geojson.type === 'Polygon' && Number(payload.area_hectares || 0) < EUDR_POLYGON_THRESHOLD_HA) payload.eudr_deforestation_risk = 'WARNING';
-    } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
+    const geometry = normalizePlotGeometry(payload.geometry_type, payload.geojson_data, payload.area_hectares);
+    if (!geometry.ok) return json({ status: 'REJECTED', reason: geometry.reason }, 422);
+    payload.geojson_data = geometry.geojsonData;
+    payload.area_hectares = geometry.areaHectares;
   }
   try {
     const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json, entity_type, entity_id FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
@@ -92,6 +92,9 @@ export async function handleSyncIngest(request, env, context) {
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
     if (entityType === 'FARMER' && existing?.deleted_at) return json({ status: 'REJECTED', reason: 'resource_deleted' }, 404);
+    if (entityType === 'PLOT') {
+      payload.eudr_deforestation_risk = derivePlotRisk(payload.geometry_type, payload.area_hectares, existing?.eudr_deforestation_risk || 'UNKNOWN');
+    }
 
     // Client sync payloads contain local row metadata. Rebuild server-owned
     // tenancy, actor, lifecycle and synchronization fields from trusted context.
