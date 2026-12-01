@@ -11,7 +11,7 @@ an input to a read-only validator/dry-run only; it is not a backfill command.
 | source_table | One of farmers, plots, surveys, survey_schemas, marketplace_templates, sync_queue, audit_log |
 | source_record_id | Exact primary-key value, represented as text |
 | target_organization_id | Required for ASSIGN; must identify an existing organization |
-| target_project_id | Required for ASSIGN when assigning project-scoped data; must belong to the target organization |
+| target_project_id | Required for ASSIGN when assigning project-scoped data; may be blank for organization-wide `survey_schemas` and `marketplace_templates`; any supplied project must belong to the target organization |
 | decision | ASSIGN, HOLD, or EXCLUDE |
 | reviewer_id | Stable identity of the accountable human reviewer; never inferred from created_by/agent_id |
 | reviewed_at | ISO-8601 timestamp including UTC offset |
@@ -20,11 +20,11 @@ an input to a read-only validator/dry-run only; it is not a backfill command.
 
 ## Decision semantics
 
-- ASSIGN proposes the explicit target organization/project. It does not mutate data.
+- ASSIGN proposes the explicit target organization/project. For `survey_schemas` and `marketplace_templates`, an organization-only assignment is valid and represents organization-wide scope. It does not mutate data.
 - HOLD means ownership is unresolved; target IDs must be blank and the row remains unassigned.
 - EXCLUDE means the row is intentionally excluded from this backfill scope; target IDs must be blank. Exclusion does not delete or alter the source row.
 
-Every source row may appear at most once. Unknown tables/records, duplicate mappings,
+Every inventory candidate must have exactly one explicit decision. A mapping for a real source record that is not present in the ownership inventory is also rejected; this prevents accidentally widening the migration scope. Every source row may appear at most once. Unknown tables/records, duplicate mappings,
 missing reviewer/evidence fields, malformed timestamps, nonexistent target IDs,
 and project/organization mismatches are validation errors.
 
