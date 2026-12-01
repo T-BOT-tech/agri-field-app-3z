@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { webcrypto } from 'node:crypto';
+
+globalThis.crypto ||= webcrypto;
 
 vi.mock('./session', () => ({
   getAuthToken: vi.fn(async () => 'jwt-token'),
