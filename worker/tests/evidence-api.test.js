@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -14,7 +14,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, evidence = null, 
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? { farmer_id: args[0], deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null } : null; }
+                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) { rows.push({ sql, args }); return conflict || null; }
                 return null;
@@ -388,6 +388,53 @@ describe('evidence review authorization', () => {
     const lookup = env._rows.find(row => row.sql.includes('FROM conflicts') && row.sql.includes('resolution_status = ?'));
     expect(lookup.sql).toContain('organization_id = ? AND project_id = ?');
     expect(lookup.args).toEqual(['org-1', 'project-1', 'OPEN']);
+  });
+
+  it('applies an incoming farmer snapshot with a version CAS and atomic event, conflict, and audit transitions', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const conflict = {
+      conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'FARMER', entity_id: 'farmer-1', incoming_event_id: 'event-1',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({ farmer_id: 'farmer-1', version: 3, first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village', organization_id: 'attacker-org', qr_code_hash: 'attacker-hash', credit_score: 999 }),
+    };
+    const env = mockEnv({ conflict, farmerRow: { farmer_id: 'farmer-1', version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: null } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }),
+      env, context, url,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ conflict_id: 'conflict-1', resolution_status: 'APPLIED', entity_id: 'farmer-1', version: 3 });
+    const writes = env._rows.filter(row => row.batch);
+    expect(writes).toHaveLength(4);
+    expect(writes[0].sql).toContain("version = ?");
+    expect(writes[0].sql).toContain("c.resolution_status = 'OPEN'");
+    expect(writes[0].sql).toContain("e.status = 'CONFLICT'");
+    expect(writes[1].sql).toContain("status = 'APPLIED'");
+    expect(writes[2].sql).toContain("resolution_status = 'APPLIED'");
+    expect(writes[3].sql).toContain("CONFLICT_INCOMING_APPLIED");
+    expect(writes[0].args).not.toContain('attacker-org');
+    expect(writes[0].args).not.toContain('attacker-hash');
+    expect(writes[0].args).not.toContain(999);
+  });
+
+  it('rejects farmer incoming apply when the live server version has advanced', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const conflict = { conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1', entity_type: 'FARMER', entity_id: 'farmer-1', incoming_event_id: 'event-1', current_version: 2, incoming_version: 3, resolution_status: 'OPEN', incoming_payload_json: JSON.stringify({ farmer_id: 'farmer-1', version: 3, first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village' }) };
+    const env = mockEnv({ conflict, farmerRow: { farmer_id: 'farmer-1', version: 4, first_name: 'Newer', last_name: 'Farmer', village_name: 'Village', deleted_at: null } });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'version_conflict', current_version: 4 });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('does not apply incoming snapshots for unsupported entity types', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN', entity_type: 'PLOT' } });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'entity_apply_not_supported', entity_type: 'PLOT' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
   it.each(['ACCEPTED', 'MERGED'])('does not close a conflict for unsupported %s review labels', async status => {
