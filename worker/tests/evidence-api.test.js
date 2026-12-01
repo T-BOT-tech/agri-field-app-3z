@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleEvidenceConflictApi } from '../evidence-api.js';
+import { generateSurveyProofV2 } from '@agri-field/shared';
 
 const HASH = 'a'.repeat(64);
 
@@ -64,6 +65,167 @@ it('requires a project boundary', async () => {
   );
   expect(response.status).toBe(400);
   expect(await response.json()).toEqual({ error: 'project_id_required' });
+});
+
+function surveyApplyFixture(overrides = {}) {
+  const incoming = {
+    survey_id: 'survey-1',
+    plot_id: null,
+    farmer_id: 'farmer-1',
+    agent_id: 'agent-1',
+    schema_id: 'schema-1',
+    schema_version: 1,
+    estimated_yield_kg: 12,
+    actual_harvest_kg: null,
+    pest_infestation_level: 'Low',
+    survey_duration_seconds: 90,
+    form_data_json: JSON.stringify({ estimated_yield_kg: 12, pest_infestation_level: 'Low' }),
+    confidence_rating: 'HIGH',
+    photo_manifest_json: null,
+    gps_latitude: 9.01,
+    gps_longitude: 38.75,
+    gps_accuracy_meters: 8,
+    version: 1,
+    created_at: '2026-12-01T10:00:00.000Z',
+  };
+  const schema = {
+    schema_id: 'schema-1',
+    schema_json: JSON.stringify({ fields: [
+      { id: 'estimated_yield_kg', type: 'number', required: true, min: 0 },
+      { id: 'pest_infestation_level', type: 'select', required: true, options: ['None', 'Low', 'Medium', 'High'] },
+    ] }),
+  };
+  const conflict = {
+    conflict_id: 'conflict-survey',
+    organization_id: 'org-1',
+    project_id: 'project-1',
+    entity_type: 'SURVEY',
+    entity_id: 'survey-1',
+    incoming_event_id: 'event-survey',
+    current_version: 2,
+    incoming_version: 1,
+    resolution_status: 'OPEN',
+    incoming_payload_json: '',
+  };
+  const current = {
+    survey_id: 'survey-1',
+    organization_id: 'org-1',
+    project_id: 'project-1',
+    farmer_id: 'farmer-1',
+    agent_id: 'agent-1',
+    schema_id: 'schema-1',
+    schema_version: 1,
+    estimated_yield_kg: 10,
+    actual_harvest_kg: null,
+    pest_infestation_level: 'None',
+    survey_duration_seconds: 80,
+    form_data_json: JSON.stringify({ estimated_yield_kg: 10, pest_infestation_level: 'None' }),
+    confidence_rating: 'HIGH',
+    photo_manifest_json: null,
+    merkle_proof_hash: 'v2:old',
+    gps_latitude: null,
+    gps_longitude: null,
+    gps_accuracy_meters: null,
+    version: 2,
+  };
+  const event = { actor_id: 'agent-1', entity_type: 'SURVEY', entity_id: 'survey-1', status: 'CONFLICT' };
+  return { incoming: { ...incoming, ...overrides.incoming }, schema: overrides.schema || schema, conflict: { ...conflict, ...overrides.conflict }, current: { ...current, ...overrides.current }, event: { ...event, ...overrides.event } };
+}
+
+async function applySurveyConflict({ fixture = surveyApplyFixture(), envOverrides = {} } = {}) {
+  fixture.incoming.merkle_proof_hash = await generateSurveyProofV2(fixture.incoming);
+  fixture.conflict.incoming_payload_json = JSON.stringify(fixture.incoming);
+  const url = new URL('https://worker.test/api/v1/conflicts/conflict-survey?project_id=project-1');
+  const env = mockEnv({
+    conflict: fixture.conflict,
+    surveyRow: fixture.current,
+    surveySchema: fixture.schema,
+    incomingEvent: fixture.event,
+    ...envOverrides,
+  });
+  const response = await handleEvidenceConflictApi(
+    new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }),
+    env,
+    context,
+    url,
+  );
+  return { response, env, fixture };
+}
+
+describe('survey conflict application', () => {
+  it('applies a valid v2 survey snapshot with version CAS and atomic event/conflict/audit transitions', async () => {
+    const { response, env } = await applySurveyConflict();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      conflict_id: 'conflict-survey', resolution_status: 'APPLIED', entity_type: 'SURVEY', entity_id: 'survey-1', version: 3,
+    });
+    const statements = env._rows.filter(row => row.batch);
+    expect(statements).toHaveLength(4);
+    const surveyUpdate = statements[0].sql;
+    expect(surveyUpdate).toContain('UPDATE surveys SET');
+    expect(surveyUpdate).toContain('version = ?');
+    expect(surveyUpdate).toContain("resolution_status = 'OPEN'");
+    expect(surveyUpdate).toContain("e.status = 'CONFLICT'");
+    expect(surveyUpdate).not.toContain('photo_manifest_json =');
+    expect(statements[1].sql).toContain("SET status = 'APPLIED'");
+    expect(statements[2].sql).toContain("resolution_status = 'APPLIED'");
+    expect(statements[3].sql).toContain("'CONFLICT_INCOMING_APPLIED'");
+  });
+
+  it('rejects a tampered v2 snapshot before any database mutation', async () => {
+    const fixture = surveyApplyFixture();
+    fixture.incoming.merkle_proof_hash = await generateSurveyProofV2(fixture.incoming);
+    fixture.incoming.form_data_json = JSON.stringify({ estimated_yield_kg: 999, pest_infestation_level: 'High' });
+    fixture.conflict.incoming_payload_json = JSON.stringify(fixture.incoming);
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-survey?project_id=project-1');
+    const env = mockEnv({ conflict: fixture.conflict, surveyRow: fixture.current, surveySchema: fixture.schema, incomingEvent: fixture.event });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'tampered_data', proof_version: 2 });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects legacy v1 survey conflicts because the original client timestamp is unavailable', async () => {
+    const fixture = surveyApplyFixture({ incoming: { merkle_proof_hash: HASH } });
+    fixture.conflict.incoming_payload_json = JSON.stringify(fixture.incoming);
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-survey?project_id=project-1');
+    const env = mockEnv({ conflict: fixture.conflict, surveyRow: fixture.current });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'legacy_survey_proof_not_applicable' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('keeps evidence manifests immutable until an authoritative reference contract exists', async () => {
+    const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: JSON.stringify(['ev-unverified']) } });
+    const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_manifest_not_supported' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects schema-invalid answers even when the snapshot proof is valid', async () => {
+    const fixture = surveyApplyFixture({ incoming: { form_data_json: JSON.stringify({ estimated_yield_kg: 12 }) } });
+    const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: 'required_survey_answer_missing', field: 'pest_infestation_level' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects a stale current survey version without mutation', async () => {
+    const fixture = surveyApplyFixture({ current: { version: 3 } });
+    const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'version_conflict', current_version: 3 });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects a survey whose original agent is no longer an active project operator', async () => {
+    const { response, env } = await applySurveyConflict({ envOverrides: { surveyAgent: false } });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_agent_not_active' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
 });
 
 describe('evidence metadata', () => {
