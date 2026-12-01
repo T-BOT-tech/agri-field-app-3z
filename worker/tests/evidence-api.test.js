@@ -215,7 +215,7 @@ describe('survey conflict application', () => {
       entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
       storage_key: 'evidence/org-1/project-1/ev-photo-1/photo.jpg',
       content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z',
-      content_length: bytes.byteLength,
+      content_length: bytes.byteLength, content_type: 'image/jpeg',
     };
     const { response, env } = await applySurveyConflict({
       fixture,
@@ -248,7 +248,7 @@ describe('survey conflict application', () => {
         evidence_id: 'ev-photo-2', organization_id: 'org-1', project_id: 'project-1',
         entity_type: 'SURVEY', entity_id: 'survey-other', evidence_type: 'PHOTO',
         storage_key: 'evidence/org-1/project-1/ev-photo-2/photo.jpg',
-        content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z', content_length: 5,
+        content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z', content_length: 5, content_type: 'image/jpeg',
       }] },
     });
     expect(response.status).toBe(409);
@@ -266,7 +266,7 @@ describe('survey conflict application', () => {
         evidence_id: 'ev-photo-3', organization_id: 'org-1', project_id: 'project-1',
         entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
         storage_key: 'evidence/org-1/project-1/ev-photo-3/photo.jpg',
-        content_hash: hash, status: 'PENDING', uploaded_at: null, content_length: 5,
+        content_hash: hash, status: 'PENDING', uploaded_at: null, content_length: 5, content_type: 'image/jpeg',
       }] },
     });
     expect(response.status).toBe(409);
