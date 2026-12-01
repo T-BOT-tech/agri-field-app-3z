@@ -110,7 +110,7 @@ describe('handleSyncIngest', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ status: 'CONFLICT', reason: 'concurrent_version_conflict', server_version: 5 });
     expect(batches).toBe(2);
-    expect(db.calls.some(call => typeof call === 'string' && call.includes('WHERE farmers.version < excluded.version'))).toBe(true);
+    expect(db.calls.some(call => typeof call === 'string' && call.includes('WHERE farmers.version < excluded.version AND farmers.organization_id = excluded.organization_id AND farmers.project_id IS excluded.project_id'))).toBe(true);
   });
 
   it('rejects a concurrent insert won by another tenant without copying its row into conflicts', async () => {
