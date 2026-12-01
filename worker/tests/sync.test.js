@@ -336,6 +336,7 @@ describe('sync server-owned metadata boundaries', () => {
       organization_id: 'org-1',
       project_id: 'project-1',
       created_by: null,
+      created_at: null,
       version: 1,
     } });
     const response = await handleSyncIngest(
