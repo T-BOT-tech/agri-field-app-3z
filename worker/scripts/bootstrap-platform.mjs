@@ -23,7 +23,7 @@
  *
  * Optional:
  *   BOOTSTRAP_USER_ROLE=OWNER|ADMIN (default: OWNER)
- *   BOOTSTRAP_PROJECT_TYPE=general (default: general)
+ *   BOOTSTRAP_PROJECT_TYPE=AGRICULTURE (default: AGRICULTURE)
  *   D1_TARGET=agri-field-db (default: agri-field-db)
  *   D1_REMOTE=true (default: false)
  *   BOOTSTRAP_REMOTE_CONFIRM=I_HAVE_VERIFIED_THE_TARGET (required for remote)
