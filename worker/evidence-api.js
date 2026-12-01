@@ -421,7 +421,7 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
   }
 
   for (const item of parsed.items) {
-    const evidence = await env.DB.prepare(`SELECT evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status, uploaded_at, content_length FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND entity_type = 'SURVEY' AND entity_id = ? LIMIT 1`)
+    const evidence = await env.DB.prepare(`SELECT evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status, uploaded_at, content_length, content_type FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND entity_type = 'SURVEY' AND entity_id = ? LIMIT 1`)
       .bind(item.evidence_id, context.organizationId, projectId, surveyId).first();
     if (!evidence) return { ok: false, reason: 'survey_evidence_reference_not_found' };
     if (evidence.evidence_type !== 'PHOTO' || !['PENDING', 'VERIFIED'].includes(evidence.status) ||
