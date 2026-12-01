@@ -102,3 +102,13 @@ Survey sync now supports a versioned integrity proof without invalidating alread
 - The mobile survey form now emits v2 proofs. No schema migration is needed because the proof version is encoded in the proof string itself.
 
 This closes the partial-field proof gap for new captures. It does not by itself complete schema-answer validation or evidence-object reconciliation; survey conflict application remains disabled until those separate controls are implemented.
+
+
+### Server-side survey answer validation
+
+- Sync resolves the exact `schema_id` + `schema_version` within the authenticated organization and organization-wide or same-project scope before accepting a survey.
+- The server parses the schema and answer JSON, rejects malformed documents, duplicate/invalid field IDs, unsupported field types, unknown answer keys, missing required visible answers, and answers for fields hidden by `dependsOn`.
+- Supported answer types are `text`, `number`, `select`, `boolean`, and `photo`. Numeric values must be finite JSON numbers and respect schema min/max; select values must match a published option; text/photo values must be strings and honor configured length bounds.
+- The mobile survey form now normalizes number and boolean answers before serialization and proof generation, so the proof and schema validator operate on stable JSON types.
+- Invalid schema/answers are rejected with HTTP 422 before any survey, sync-event, or audit write.
+- Photo answers are still answer data, not proof that a separately uploaded evidence object exists. Evidence ownership and immutable reference validation remain a separate prerequisite for survey conflict application.
