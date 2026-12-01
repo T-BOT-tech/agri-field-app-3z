@@ -95,7 +95,8 @@ async function handleEvidence(request, env, context, url) {
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.status !== 'PENDING' && status !== current.status) return json({ error: 'evidence_status_locked', status: current.status }, 409);
     const now = new Date().toISOString();
-    await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ?`).bind(status, now, id, context.organizationId, projectId).run();
+    const update = await env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'`).bind(status, now, id, context.organizationId, projectId).run();
+    if (!update.meta?.changes) return json({ error: 'evidence_status_conflict' }, 409);
     await audit(env, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status, device_id: request.headers.get('X-Device-ID') || null });
     return json({ evidence_id: id, status });
   }
@@ -204,7 +205,8 @@ async function handleConflicts(request, env, context, url) {
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: current.resolution_status }, 409);
     const now = new Date().toISOString();
-    await env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId).run();
+    const update = await env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId).run();
+    if (!update.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
     await audit(env, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null });
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
