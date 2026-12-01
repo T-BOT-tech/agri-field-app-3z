@@ -138,6 +138,13 @@ export async function handleSyncIngest(request, env, context) {
     if (!(await syncReferencesBelongToProject(env, context, projectId, entityType, referenceCandidate))) {
       return json({ status: 'REJECTED', reason: 'reference_not_found' }, 404);
     }
+    if (payload.version !== undefined && (!Number.isInteger(Number(payload.version)) || Number(payload.version) < 1)) {
+      return json({ status: 'REJECTED', reason: 'invalid_entity_version' }, 422);
+    }
+    if (!existing && payload.version !== undefined && Number(payload.version) !== 1) {
+      return json({ status: 'REJECTED', reason: 'invalid_initial_entity_version' }, 422);
+    }
+    if (!existing) payload.version = 1;
     const incomingVersion = normalizeVersion(payload.version, 1);
     const currentVersion = existing ? normalizeVersion(existing.version, 1) : null;
     const operation = existing ? 'UPDATE' : 'CREATE';
