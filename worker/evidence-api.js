@@ -145,15 +145,39 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
   const actualHash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   if (actualHash !== String(evidence.content_hash).toLowerCase()) return json({ error: 'content_hash_mismatch' }, 422);
 
-  const object = await bucket.put(evidence.storage_key, bytes, {
+  const objectMetadata = {
+    evidenceId: evidence.evidence_id,
+    organizationId: evidence.organization_id,
+    projectId: evidence.project_id,
+    contentHash: actualHash,
+  };
+  // Evidence keys are create-once. A retry may find an orphaned object left
+  // by a prior D1 failure; never overwrite it, even during concurrent retries.
+  let object = await bucket.put(evidence.storage_key, bytes, {
+    onlyIf: { etagDoesNotMatch: '*' },
     httpMetadata: { contentType, contentLength: length },
-    customMetadata: {
-      evidenceId: evidence.evidence_id,
-      organizationId: evidence.organization_id,
-      projectId: evidence.project_id,
-      contentHash: actualHash,
-    },
+    customMetadata: objectMetadata,
+    sha256: digest,
   });
+  if (!object) {
+    const existingObject = await bucket.get(evidence.storage_key);
+    if (!existingObject) return json({ error: 'evidence_object_conflict' }, 409);
+    const metadata = existingObject.customMetadata || {};
+    if (
+      metadata.evidenceId !== evidence.evidence_id ||
+      metadata.organizationId !== evidence.organization_id ||
+      metadata.projectId !== evidence.project_id ||
+      String(metadata.contentHash || '').toLowerCase() !== actualHash ||
+      existingObject.size !== length
+    ) {
+      return json({ error: 'evidence_object_mismatch' }, 409);
+    }
+    const existingBytes = await existingObject.arrayBuffer();
+    const existingDigest = await crypto.subtle.digest('SHA-256', existingBytes);
+    const existingHash = [...new Uint8Array(existingDigest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (existingHash !== actualHash) return json({ error: 'evidence_object_content_mismatch' }, 409);
+    object = existingObject;
+  }
   const now = new Date().toISOString();
   const mutation = env.DB.prepare(`UPDATE evidence SET content_type = ?, content_length = ?, storage_etag = ?, uploaded_at = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING' AND uploaded_at IS NULL`).bind(contentType, length, object?.etag || null, now, now, evidenceId, context.organizationId, projectId);
   const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, evidenceId, 'UPLOAD', { storage_key: evidence.storage_key, content_type: contentType, content_length: length, content_hash: actualHash, etag: object?.etag || null, device_id: request.headers.get('X-Device-ID') || null }, true)]);
