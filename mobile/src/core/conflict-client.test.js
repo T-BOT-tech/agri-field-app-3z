@@ -6,7 +6,7 @@ vi.mock('./session', () => ({
   getProjectId: async () => session.projectId,
 }));
 
-import { fetchConflictDetails, fetchOpenConflicts } from './conflict-client';
+import { fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from './conflict-client';
 
 describe('mobile conflict client', () => {
   beforeEach(() => {
@@ -28,6 +28,12 @@ describe('mobile conflict client', () => {
     global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c/2', current_payload_json: '{}', incoming_payload_json: '{}' }), { status: 200 }));
     await fetchConflictDetails('c/2', { EXPO_PUBLIC_API_URL: 'https://worker.example' });
     expect(global.fetch.mock.calls[0][0]).toBe('https://worker.example/api/v1/conflicts/c%2F2?project_id=project-1');
+  });
+
+  it('keeps the server version by rejecting the incoming event with project scope', async () => {
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c-3', resolution_status: 'REJECTED' }), { status: 200 }));
+    await expect(keepServerConflictVersion('c-3', { EXPO_PUBLIC_API_URL: 'https://worker.example' })).resolves.toMatchObject({ resolution_status: 'REJECTED' });
+    expect(global.fetch).toHaveBeenCalledWith('https://worker.example/api/v1/conflicts/c-3?project_id=project-1', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ resolution_status: 'REJECTED' }), headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }) }));
   });
 
   it('fails closed when authentication is absent', async () => {
