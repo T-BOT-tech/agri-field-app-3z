@@ -50,8 +50,7 @@ export async function createEvidenceMetadata({ entityType, entityId, evidenceTyp
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...(evidenceId ? { evidence_id: evidenceId } : {}), entity_type: entityType, entity_id: entityId, evidence_type: evidenceType, content_hash: contentHash, storage_key: fileName, captured_at: capturedAt, latitude, longitude, accuracy_meters: accuracyMeters, metadata }),
   }, env);
-  if (!response.ok && response.status !== 409) throw new Error(`evidence_metadata_failed_${response.status}`);
-  if (response.status === 409 && evidenceId) return { evidence_id: evidenceId, status: 'PENDING' };
+  if (!response.ok) throw new Error(`evidence_metadata_failed_${response.status}`);
   return response.json();
 }
 
