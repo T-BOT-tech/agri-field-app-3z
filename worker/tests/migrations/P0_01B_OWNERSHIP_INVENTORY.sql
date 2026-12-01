@@ -74,6 +74,7 @@ SELECT
     WHEN f.farmer_id IS NULL THEN 'FARMER_REFERENCE_MISSING'
     WHEN f.organization_id IS NULL OR f.project_id IS NULL THEN 'FARMER_SCOPE_INCOMPLETE'
     WHEN s.plot_id IS NOT NULL AND p.plot_id IS NULL THEN 'PLOT_REFERENCE_MISSING'
+    WHEN s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND p.farmer_id IS NULL THEN 'PLOT_FARMER_REFERENCE_MISSING'
     WHEN s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id THEN 'FARMER_ORGANIZATION_MISMATCH'
     WHEN s.project_id IS NOT NULL AND f.project_id IS NOT NULL AND s.project_id <> f.project_id THEN 'FARMER_PROJECT_MISMATCH'
     WHEN s.plot_id IS NOT NULL AND p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id THEN 'PLOT_FARMER_MISMATCH'
@@ -90,6 +91,7 @@ WHERE s.organization_id IS NULL
    OR f.organization_id IS NULL
    OR f.project_id IS NULL
    OR (s.plot_id IS NOT NULL AND p.plot_id IS NULL)
+   OR (s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND p.farmer_id IS NULL)
    OR (s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND (p.organization_id IS NULL OR p.project_id IS NULL))
    OR (s.plot_id IS NOT NULL AND p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id)
    OR (s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id)
