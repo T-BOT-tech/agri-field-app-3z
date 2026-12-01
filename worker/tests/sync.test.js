@@ -351,7 +351,7 @@ describe('handleSyncIngest', () => {
       return statements.map(() => ({ success: true }));
     };
     const response = await handleSyncIngest(
-      request({ farmer_id: 'farmer-race', first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-race', version: 8 }, 'event-cross-tenant-race'),
+      request({ farmer_id: 'farmer-race', first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-race', version: 1 }, 'event-cross-tenant-race'),
       { DB: db },
       context,
     );
