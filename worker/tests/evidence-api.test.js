@@ -228,6 +228,30 @@ describe('survey conflict application', () => {
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
+  it('rejects a survey whose farmer has been soft-deleted', async () => {
+    const { response, env } = await applySurveyConflict({ envOverrides: { farmerDeleted: true } });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'farmer_not_found' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects a survey plot that belongs to a different farmer', async () => {
+    const fixture = surveyApplyFixture({ incoming: { plot_id: 'plot-1' } });
+    const { response, env } = await applySurveyConflict({ fixture, envOverrides: { plotRow: { plot_id: 'plot-1', farmer_id: 'farmer-other' } } });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'plot_farmer_relationship_invalid' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects an incoming survey event whose actor does not match the attributed agent', async () => {
+    const fixture = surveyApplyFixture();
+    fixture.event.actor_id = 'agent-other';
+    const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_conflict_event_invalid' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
   it('rejects a survey whose original agent is no longer an active project operator', async () => {
     const { response, env } = await applySurveyConflict({ envOverrides: { surveyAgent: false } });
     expect(response.status).toBe(409);
