@@ -2,6 +2,7 @@
 // Field workflow boundary: durable local evidence capture first, then
 // authenticated metadata + binary upload when connectivity/auth are available.
 
+import { generateSurveyProofV2, parseSurveyEvidenceManifest, serializeSurveyEvidenceManifest } from '@agri-field/shared';
 import { getAuthToken, getDeviceId, getProjectId } from './session';
 
 const MAX_RETRIES = 6;
@@ -101,6 +102,44 @@ export async function enqueueEvidence(db, input) {
   return row;
 }
 
+/**
+ * Attach a successfully uploaded survey photo to the local survey snapshot.
+ * Recompute the v2 proof after changing the client-authored manifest so the
+ * next sync sends a self-consistent snapshot. This is safe to retry: evidence
+ * IDs are unique in the manifest and serialization is deterministic.
+ */
+export async function attachUploadedSurveyEvidence(db, item) {
+  if (item.entity_type !== 'SURVEY' || item.evidence_type !== 'PHOTO') return { attached: false, reason: 'not_survey_photo' };
+  const survey = await db.query('surveys').findOne({ survey_id: item.entity_id });
+  if (!survey) throw new Error('survey_not_found_for_evidence_manifest');
+
+  const existing = parseSurveyEvidenceManifest(survey.photo_manifest_json);
+  if (!existing.ok) throw new Error(existing.reason);
+  const uploadedRows = await db.query('evidence_queue').find({ status: 'UPLOADED' });
+  const byId = new Map(existing.items.map(reference => [reference.evidence_id, reference]));
+  for (const row of uploadedRows) {
+    if (row.entity_type === 'SURVEY' && row.entity_id === item.entity_id && row.evidence_type === 'PHOTO') {
+      byId.set(row.evidence_id, { evidence_id: row.evidence_id, content_hash: row.content_hash });
+    }
+  }
+  byId.set(item.evidence_id, { evidence_id: item.evidence_id, content_hash: item.content_hash });
+  const manifest = serializeSurveyEvidenceManifest([...byId.values()]);
+  if (manifest === survey.photo_manifest_json) return { attached: false, unchanged: true };
+
+  const updatedSnapshot = { ...survey, photo_manifest_json: manifest };
+  const proof = await generateSurveyProofV2(updatedSnapshot);
+  await db.query('surveys').update(
+    { survey_id: item.entity_id },
+    {
+      photo_manifest_json: manifest,
+      merkle_proof_hash: proof,
+      sync_status: 'PENDING',
+      updated_at: new Date().toISOString(),
+    },
+  );
+  return { attached: true, count: byId.size, manifest };
+}
+
 export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes } = {}) {
   const token = await getAuthToken();
   const projectId = await getProjectId();
@@ -115,6 +154,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
       const metadata = await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
       if (metadata.evidence_id !== item.evidence_id) throw new Error('evidence_id_mismatch');
       if (metadata.uploaded_at) {
+        await attachUploadedSurveyEvidence(db, item);
         await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
         uploaded += 1;
         continue;
@@ -122,6 +162,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
       const bytes = await readBytes(item.local_uri);
       if (bytes.byteLength !== item.content_length) throw new Error('local_content_length_mismatch');
       await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      await attachUploadedSurveyEvidence(db, item);
       await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
       uploaded += 1;
     } catch (error) {
