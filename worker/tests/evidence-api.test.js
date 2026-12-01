@@ -18,7 +18,7 @@ function mockEnv({ farmerExists = true, evidence = null, upload = null, memberRo
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 return null;
               },
-              async all() { return { results: [] }; },
+              async all() { rows.push({ sql, args }); return { results: [] }; },
               async run() { rows.push({ sql, args }); return {}; },
             };
           },
