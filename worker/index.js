@@ -90,6 +90,10 @@ export async function handleSyncIngest(request, env, context) {
     if (replay) return replayResponse(replay);
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
+    const referenceCandidate = { ...(existing || {}), ...payload };
+    if (!(await syncReferencesBelongToProject(env, context, projectId, entityType, referenceCandidate))) {
+      return json({ status: 'REJECTED', reason: 'reference_not_found' }, 404);
+    }
     const incomingVersion = normalizeVersion(payload.version, 1);
     const currentVersion = existing ? normalizeVersion(existing.version, 1) : null;
     const operation = existing ? 'UPDATE' : 'CREATE';
@@ -157,6 +161,32 @@ function replayResponse(event) {
 }
 
 function normalizeVersion(value, fallback) { const parsed = Number(value); return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback; }
+
+async function syncReferencesBelongToProject(env, context, projectId, entityType, entity) {
+  if (entityType === 'PLOT' || entityType === 'SURVEY') {
+    if (entity.farmer_id) {
+      const farmer = await env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(entity.farmer_id, context.organizationId, projectId).first();
+      if (!farmer) return false;
+    } else if (entityType === 'SURVEY') {
+      return false;
+    }
+  }
+
+  if (entityType === 'SURVEY') {
+    if (entity.plot_id) {
+      const plot = await env.DB.prepare(`SELECT plot_id, farmer_id FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+        .bind(entity.plot_id, context.organizationId, projectId).first();
+      if (!plot || (entity.farmer_id && plot.farmer_id && plot.farmer_id !== entity.farmer_id)) return false;
+    }
+    if (!entity.schema_id || !Number.isInteger(Number(entity.schema_version))) return false;
+    const schema = await env.DB.prepare(`SELECT schema_id FROM survey_schemas WHERE schema_id = ? AND version = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) LIMIT 1`)
+      .bind(entity.schema_id, Number(entity.schema_version), context.organizationId, projectId).first();
+    if (!schema) return false;
+  }
+
+  return true;
+}
 
 function buildUpsertStatement(db, entityType, table, idField, payload) {
   const columns = ALLOWED_COLUMNS[entityType].filter(c => Object.prototype.hasOwnProperty.call(payload, c));

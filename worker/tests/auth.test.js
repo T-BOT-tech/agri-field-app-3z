@@ -52,3 +52,47 @@ describe('tenant authorization', () => {
     expect(result.response.status).toBe(403);
   });
 });
+
+
+describe('organization role boundary', () => {
+  it.each(['OWNER', 'ADMIN'])('%s can access projects only inside its own organization', async role => {
+    const sameOrg = await requireProjectAccess(
+      { userId: 'user-a', organizationId: 'org-a', role },
+      'project-a',
+      envFor({ project: { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' }, member: null }),
+      'manage',
+    );
+    expect(sameOrg.ok).toBe(true);
+
+    const otherOrg = await requireProjectAccess(
+      { userId: 'user-a', organizationId: 'org-a', role },
+      'project-b',
+      envFor({ project: { id: 'project-b', organization_id: 'org-b', status: 'ACTIVE' }, member: null }),
+      'read',
+    );
+    expect(otherOrg.ok).toBe(false);
+    expect(otherOrg.response.status).toBe(404);
+  });
+});
+
+describe('project role permissions', () => {
+  const project = { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' };
+
+  it('allows reviewers to review but not write operational data', async () => {
+    const context = { userId: 'user-a', organizationId: 'org-a', role: 'FIELD_AGENT' };
+    const env = envFor({ project, member: { role: 'REVIEWER', status: 'ACTIVE' } });
+    expect((await requireProjectAccess(context, 'project-a', env, 'review')).ok).toBe(true);
+    const write = await requireProjectAccess(context, 'project-a', env, 'write');
+    expect(write.ok).toBe(false);
+    expect(write.response.status).toBe(403);
+  });
+
+  it('keeps viewers read-only', async () => {
+    const context = { userId: 'user-a', organizationId: 'org-a', role: 'MANAGER' };
+    const env = envFor({ project, member: { role: 'VIEWER', status: 'ACTIVE' } });
+    expect((await requireProjectAccess(context, 'project-a', env, 'read')).ok).toBe(true);
+    const write = await requireProjectAccess(context, 'project-a', env, 'write');
+    expect(write.ok).toBe(false);
+    expect(write.response.status).toBe(403);
+  });
+});

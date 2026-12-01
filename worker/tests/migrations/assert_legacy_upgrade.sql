@@ -31,19 +31,19 @@ SELECT 'tenant-scoped idempotency', CASE WHEN (SELECT COUNT(*) FROM sync_events 
 
 -- Verify that equal/older versions cannot overwrite a row after it advances.
 INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
-VALUES ('farmer-version-wrangler-1','Version Winner','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
+VALUES ('farmer-version-wrangler-1','Version Winner','Bekele','Kebele 01','qr-version-wrangler-1','org-v','project-v',2)
 ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
 WHERE farmers.version < excluded.version
   AND farmers.organization_id = excluded.organization_id
   AND farmers.project_id IS excluded.project_id;
 INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
-VALUES ('farmer-version-wrangler-1','Stale Overwrite','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
+VALUES ('farmer-version-wrangler-1','Stale Overwrite','Bekele','Kebele 01','qr-version-wrangler-1','org-v','project-v',2)
 ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
 WHERE farmers.version < excluded.version
   AND farmers.organization_id = excluded.organization_id
   AND farmers.project_id IS excluded.project_id;
 INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
-VALUES ('farmer-version-wrangler-1','Cross Tenant Overwrite','Bekele','Kebele 01','qr-wrangler-1','org-other','project-other',3)
+VALUES ('farmer-version-wrangler-1','Cross Tenant Overwrite','Bekele','Kebele 01','qr-version-wrangler-1','org-other','project-other',3)
 ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
 WHERE farmers.version < excluded.version
   AND farmers.organization_id = excluded.organization_id

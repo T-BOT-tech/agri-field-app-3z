@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
+function mockEnv({ farmerExists = true, evidence = null, upload = null, memberRole = 'MANAGER' } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -13,7 +13,7 @@ function mockEnv({ farmerExists = true, evidence = null, upload = null } = {}) {
             return {
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
-                if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
                 if (sql.includes('FROM farmers')) return farmerExists ? { farmer_id: args[0] } : null;
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 return null;
@@ -169,5 +169,37 @@ describe('evidence download', () => {
     const response = await handleEvidenceConflictApi(new Request(url, { method: 'GET' }), env, context, url);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'object_metadata_mismatch' });
+  });
+});
+
+
+describe('evidence review authorization', () => {
+  const pendingEvidence = { evidence_id: 'ev-review', status: 'PENDING' };
+
+  it('denies field agents evidence status review even when the account role differs', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
+    const env = mockEnv({ evidence: pendingEvidence, memberRole: 'FIELD_AGENT' });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
+      env,
+      { ...context, role: 'OWNER' },
+      url,
+    );
+    expect(response.status).toBe(403);
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(false);
+  });
+
+  it('allows project reviewers to review evidence', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
+    const env = mockEnv({ evidence: pendingEvidence, memberRole: 'REVIEWER' });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ evidence_id: 'ev-review', status: 'VERIFIED' });
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(true);
   });
 });

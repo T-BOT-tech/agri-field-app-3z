@@ -8,12 +8,12 @@ const context = {
   claims: { sub: 'user-1' },
 };
 
-function request(payload, key = 'event-1') {
+function request(payload, key = 'event-1', entityType = 'FARMER') {
   return new Request('https://example.test/api/sync/ingest', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Entity-Type': 'FARMER',
+      'X-Entity-Type': entityType,
       'X-Project-ID': 'project-1',
       'Idempotency-Key': key,
     },
@@ -21,7 +21,7 @@ function request(payload, key = 'event-1') {
   });
 }
 
-function mockDb({ replay = null, existing = null, latestAfterRace = null } = {}) {
+function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' } } = {}) {
   const calls = [];
   let farmerReads = 0;
   const db = {
@@ -147,5 +147,21 @@ describe('handleSyncIngest', () => {
     const response = await handleSyncIngest(request({ farmer_id: 'farmer-1', version: 3 }, 'event-cross-tenant'), { DB: db }, context);
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ reason: 'tenant_boundary_violation' });
+  });
+});
+
+
+describe('sync relationship tenant boundaries', () => {
+  it('rejects a plot that references a farmer outside the selected project', async () => {
+    const db = mockDb({ farmerReference: null });
+    const response = await handleSyncIngest(
+      request({ plot_id: 'plot-new', farmer_id: 'farmer-other', geojson_data: '{"type":"Polygon"}', area_hectares: 1, version: 1 }, 'event-foreign-farmer', 'PLOT'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'reference_not_found' });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('SELECT farmer_id FROM farmers') && call.args.join('|') === 'farmer-other|org-1|project-1')).toBe(true);
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
   });
 });
