@@ -824,10 +824,10 @@ describe('evidence review authorization', () => {
 
   it('does not apply incoming snapshots for unsupported entity types', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
-    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN', entity_type: 'SURVEY' } });
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN', entity_type: 'UNKNOWN' } });
     const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'entity_apply_not_supported', entity_type: 'SURVEY' });
+    expect(await response.json()).toEqual({ error: 'entity_apply_not_supported', entity_type: 'UNKNOWN' });
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
