@@ -118,6 +118,19 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("linked farmer scope" in error for error in report["errors"]))
 
+    def test_rejects_plot_assignment_without_farmer_reference(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, area_hectares, geometry_type, geojson_data)
+               VALUES ('plot-orphan', 1.0, 'Polygon', '{"type":"Polygon"}')"""
+        )
+        db.commit()
+        db.close()
+        code, report = self.run_validator([self.row("plots", "plot-orphan")])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("farmer reference is missing" in error for error in report["errors"]))
+
     def test_rejects_survey_whose_plot_belongs_to_another_farmer(self):
         db = sqlite3.connect(self.db_path)
         db.execute(
