@@ -44,7 +44,6 @@ state and migration history are independently verified. The repository also
 has a Wrangler local-D1 harness for isolated legacy-upgrade and fresh-schema
 paths; that local validation does not inspect or authorize changes to production D1.
 
-
 ## Survey evidence lifecycle SQL regression
 
 The Python SQLite suite also executes the survey photo-manifest review and
@@ -86,7 +85,6 @@ persistence directories, and deletes them on exit. It does not connect to or
 modify remote D1. The Python SQLite tests remain the faster lower-level layer;
 neither test layer proves production D1 state.
 
-
 ## Isolated D1 runtime integrity checks
 
 Run from the repository root:
@@ -109,9 +107,7 @@ four-statement production survey-conflict batch builder shared with the Worker
 handler. It covers successful state transitions and an injected final audit
 insert failure that must roll back survey, sync-event, conflict, and audit state.
 
-
 The production survey-conflict batch builder is shared by the handler and Miniflare runtime test. The runtime test executes the actual four-statement D1 batch and asserts all resulting state transitions and the audit record.
-
 
 ## Operator-reviewed ownership mapping (read-only)
 
@@ -144,11 +140,11 @@ ASSIGN changes the reported hypothetical scope, while HOLD and EXCLUDE preserve
 the current scope. No source rows are updated, and the report always states zero
 mutations.
 
-For survey_schemas and marketplace_templates, a non-null organization with a
+For `survey_schemas` and `marketplace_templates`, a non-null organization with a
 null project is valid organization-wide scope. Their counts therefore mark such
-rows as complete while retaining missing_project as a raw diagnostic count.
+rows as complete while retaining `missing_project` as a raw diagnostic count.
 For other tables, complete scope requires both organization and project IDs.
-The report identifies this distinction with project_optional per table.
+The report identifies this distinction with `project_optional` per table.
 
 It does not connect to Cloudflare and is not a backfill tool.
 
@@ -158,7 +154,10 @@ may be blank for organization-wide schema/template records only. For all other
 ASSIGN rows it is required.
 
 The Python migration test discovery command also runs
-`test_ownership_mapping.py`, covering valid related assignments, cross-org
-project rejection, duplicate/unknown rows, relationship mismatches, timezone
-validation, and proof that source rows remain unchanged. Passing tests validate
-the local read-only contract only; they do not approve any real ownership mapping.
+`test_ownership_mapping.py`. Coverage includes valid related assignments,
+organization-wide schema/template scope, explicit ASSIGN/HOLD/EXCLUDE decisions
+across all seven inventory tables, cross-org project rejection, duplicate and
+unknown records, relationship mismatches, timezone validation, and byte-for-byte
+proof that the source database remains unchanged after valid and invalid dry-runs.
+Passing tests validate the local read-only contract only; they do not approve any
+real ownership mapping.
