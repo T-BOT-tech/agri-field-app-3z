@@ -878,6 +878,30 @@ describe('evidence review authorization', () => {
     expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
   });
 
+  it('does not reject evidence already referenced by a survey photo manifest', async () => {
+    const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
+    const env = mockEnv({
+      evidence: pendingEvidence,
+      memberRole: 'REVIEWER',
+      // The guarded UPDATE returns zero rows because a survey manifest now
+      // references this evidence. This models the D1 predicate losing.
+      updateChanges: 0,
+    });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'REJECTED' }) }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_status_conflict' });
+    const update = env._rows.find(row => row.sql.startsWith('UPDATE evidence SET status'));
+    expect(update.sql).toContain('json_each(');
+    expect(update.sql).toContain("json_extract(manifest_item.value, '$.evidence_id')");
+    expect(update.args).toEqual(['REJECTED', expect.any(String), 'ev-review', 'org-1', 'project-1', 'REJECTED']);
+    expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
+  });
+
   it('allows project reviewers to review evidence', async () => {
     const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
     const env = mockEnv({ evidence: pendingEvidence, memberRole: 'REVIEWER' });
