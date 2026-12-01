@@ -229,6 +229,7 @@ def main() -> int:
         }
         uncovered = []
         candidate_counts = {}
+        inventory_identities = set()
         for candidate_table, query in candidate_queries.items():
             keys = [str(item[0]) for item in conn.execute(query).fetchall()]
             candidate_counts[candidate_table] = len(keys)
@@ -237,10 +238,65 @@ def main() -> int:
                     identity = (candidate_table, parse_record_id(candidate_table, key))
                 except ValueError:
                     identity = (candidate_table, (key,))
+                inventory_identities.add(identity)
                 if identity not in mappings:
                     uncovered.append({"source_table": candidate_table, "source_record_id": key})
         if uncovered:
             errors.append(f"{len(uncovered)} ownership inventory candidate(s) have no explicit mapping decision")
+
+        # Reject mappings outside the reviewed inventory. Otherwise an operator
+        # could accidentally approve a record that is not in this migration scope.
+        extraneous = []
+        for identity, row in mappings.items():
+            if identity not in inventory_identities:
+                extraneous.append({
+                    "source_table": row["source_table"],
+                    "source_record_id": row["source_record_id"],
+                })
+        if extraneous:
+            errors.append(f"{len(extraneous)} mapping row(s) are not present in the ownership inventory")
+
+        # Compute read-only baseline and hypothetical post-mapping scope counts.
+        # Only ASSIGN proposals affect the simulated counts; HOLD/EXCLUDE preserve
+        # current scope and never imply deletion or reassignment.
+        ownership_counts = {}
+        for count_table, key_columns in TABLE_KEYS.items():
+            key_sql = ", ".join(f'"{column}"' for column in key_columns)
+            rows = conn.execute(
+                f'SELECT {key_sql}, organization_id, project_id FROM "{count_table}"'
+            ).fetchall()
+            before = {"total": len(rows), "complete": 0, "missing_organization": 0, "missing_project": 0}
+            after = {"total": len(rows), "complete": 0, "missing_organization": 0, "missing_project": 0}
+            for source_row in rows:
+                record_id = tuple(source_row[index] for index in range(len(key_columns)))
+                before_org, before_project = source_row[len(key_columns)], source_row[len(key_columns) + 1]
+                after_org, after_project = before_org, before_project
+                proposal = mappings.get((count_table, record_id))
+                if proposal and proposal["decision"] == "ASSIGN":
+                    after_org = proposal["target_organization_id"]
+                    after_project = proposal["target_project_id"] or None
+                for counts, org_value, project_value in (
+                    (before, before_org, before_project),
+                    (after, after_org, after_project),
+                ):
+                    if org_value is None:
+                        counts["missing_organization"] += 1
+                    if project_value is None:
+                        counts["missing_project"] += 1
+                    if org_value is not None and project_value is not None:
+                        counts["complete"] += 1
+            ownership_counts[count_table] = {"before": before, "after": after}
+
+        decisions_by_table = {
+            table: {
+                decision.lower(): sum(
+                    row["source_table"] == table and row["decision"] == decision
+                    for row in proposals
+                )
+                for decision in ("ASSIGN", "HOLD", "EXCLUDE")
+            }
+            for table in TABLE_KEYS
+        }
 
         report = {
             "valid": not errors,
@@ -249,6 +305,9 @@ def main() -> int:
             "mapping_rows": len(proposals),
             "inventory_candidate_counts": candidate_counts,
             "unmapped_candidates": uncovered,
+            "extraneous_mappings": extraneous,
+            "ownership_counts": ownership_counts,
+            "decisions_by_table": decisions_by_table,
             "assign": sum(r["decision"] == "ASSIGN" for r in proposals),
             "hold": sum(r["decision"] == "HOLD" for r in proposals),
             "exclude": sum(r["decision"] == "EXCLUDE" for r in proposals),
