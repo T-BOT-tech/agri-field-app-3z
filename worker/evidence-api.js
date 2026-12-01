@@ -1,3 +1,4 @@
+import { derivePlotRisk, normalizePlotGeometry } from '@agri-field/shared';
 import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
@@ -228,7 +229,7 @@ async function handleConflicts(request, env, context, url) {
     if (!writeAccess.ok) return withCors(writeAccess.response);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
     const action = String(parsed.value.action || '').toUpperCase();
-    if (action === 'APPLY_INCOMING') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId);
+    if (action === 'APPLY_INCOMING') {\n      const target = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();\n      if (!target) return json({ error: 'not_found' }, 404);\n      if (target.entity_type === 'FARMER') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId, target);\n      if (target.entity_type === 'PLOT') return applyPlotConflictSnapshot(id, parsed.value, request, env, context, projectId, target);\n      return json({ error: 'entity_apply_not_supported', entity_type: target.entity_type }, 400);\n    }
     const status = String(parsed.value.resolution_status || '').toUpperCase();
     // Only rejection is supported as a review-only action. Applying incoming data
     // is a separate, entity-specific operation with a version precondition.
@@ -304,6 +305,88 @@ async function applyFarmerConflictSnapshot(conflictId, body, request, env, conte
     return json({ error: 'conflict_apply_race' }, 409);
   }
   return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: 'FARMER', entity_id: conflict.entity_id, version: nextVersion });
+}
+
+async function applyPlotConflictSnapshot(conflictId, body, request, env, context, projectId, conflict) {
+  if (conflict.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: conflict.resolution_status }, 409);
+  if (!Number.isInteger(Number(conflict.current_version)) || !Number.isInteger(Number(conflict.incoming_version))) return json({ error: 'conflict_version_invalid' }, 409);
+  let incoming;
+  try { incoming = JSON.parse(conflict.incoming_payload_json); } catch { return json({ error: 'incoming_snapshot_invalid' }, 422); }
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || incoming.plot_id !== conflict.entity_id ||
+      Number(incoming.version) !== Number(conflict.incoming_version)) return json({ error: 'incoming_snapshot_invalid' }, 422);
+
+  const current = await env.DB.prepare(`SELECT * FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(conflict.entity_id, context.organizationId, projectId).first();
+  if (!current) return json({ error: 'plot_not_found' }, 404);
+  const currentVersion = Number(current.version || 1);
+  const expectedVersion = Number(conflict.current_version);
+  if (currentVersion !== expectedVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+
+  const allowed = ['farmer_id','plot_code','plot_name','elevation_meters','slope_percentage','geometry_type','geojson_data','primary_crop','planting_year'];
+  const changes = allowed.filter(field => Object.prototype.hasOwnProperty.call(incoming, field));
+  if (!changes.includes('geometry_type') || !changes.includes('geojson_data')) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'plot_geometry_required' }, 422);
+  }
+  const mergedFarmerId = Object.prototype.hasOwnProperty.call(incoming, 'farmer_id') ? incoming.farmer_id : current.farmer_id;
+  if (mergedFarmerId !== null && mergedFarmerId !== undefined) {
+    if (typeof mergedFarmerId !== 'string' || !mergedFarmerId.trim()) return json({ error: 'incoming_snapshot_invalid', field: 'farmer_id' }, 422);
+    const farmer = await env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`).bind(mergedFarmerId, context.organizationId, projectId).first();
+    if (!farmer) return json({ error: 'farmer_not_found' }, 404);
+  }
+
+  const geometry = normalizePlotGeometry(incoming.geometry_type, incoming.geojson_data,
+    Object.prototype.hasOwnProperty.call(incoming, 'area_hectares') ? incoming.area_hectares : current.area_hectares);
+  if (!geometry.ok) return json({ error: geometry.reason, field: 'geojson_data' }, 422);
+
+  const merged = { ...current };
+  for (const field of changes) merged[field] = incoming[field];
+  merged.area_hectares = geometry.areaHectares;
+  merged.geojson_data = geometry.geojsonData;
+  merged.eudr_deforestation_risk = derivePlotRisk(merged.geometry_type, geometry.areaHectares, current.eudr_deforestation_risk || 'UNKNOWN');
+
+  const stringFields = ['plot_code','plot_name','primary_crop'];
+  if (stringFields.some(field => merged[field] !== null && merged[field] !== undefined && typeof merged[field] !== 'string')) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'plot_field_type' }, 422);
+  }
+  if (merged.farmer_id !== null && merged.farmer_id !== undefined && typeof merged.farmer_id !== 'string') {
+    return json({ error: 'incoming_snapshot_invalid', field: 'farmer_id' }, 422);
+  }
+  for (const field of ['elevation_meters','slope_percentage']) {
+    if (merged[field] !== null && merged[field] !== undefined && !Number.isFinite(Number(merged[field]))) {
+      return json({ error: 'incoming_snapshot_invalid', field }, 422);
+    }
+  }
+  if (merged.slope_percentage !== null && merged.slope_percentage !== undefined &&
+      (Number(merged.slope_percentage) < 0 || Number(merged.slope_percentage) > 100)) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'slope_percentage' }, 422);
+  }
+  if (merged.planting_year !== null && merged.planting_year !== undefined && !Number.isInteger(Number(merged.planting_year))) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'planting_year' }, 422);
+  }
+  if (!changes.length) return json({ error: 'incoming_snapshot_has_no_applicable_fields' }, 422);
+
+  const now = new Date().toISOString();
+  const nextVersion = currentVersion + 1;
+  const writable = [...changes.filter(field => field !== 'geojson_data'), 'geojson_data', 'area_hectares', 'eudr_deforestation_risk'];
+  const uniqueFields = [...new Set(writable)];
+  const assignments = [...uniqueFields.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
+  const values = [...uniqueFields.map(field => merged[field]), context.userId, now, 'SYNCED', nextVersion,
+    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId, context.organizationId, projectId];
+  const updatePlot = env.DB.prepare(`UPDATE plots SET ${assignments.join(', ')} WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ? AND c.entity_type = 'PLOT' AND c.entity_id = plots.plot_id AND c.resolution_status = 'OPEN' AND e.status = 'CONFLICT' AND e.entity_type = 'PLOT' AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id AND e.project_id = c.project_id)`).bind(...values);
+  const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND entity_type = 'PLOT' AND entity_id = ? AND changes() = 1`).bind(now, conflict.incoming_event_id, context.organizationId, projectId, conflict.entity_id);
+  const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND entity_type = 'PLOT' AND entity_id = ? AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'PLOT' AND entity_id = ? AND organization_id = ? AND project_id = ?)`).bind(context.userId, now, conflictId, context.organizationId, projectId, conflict.entity_id, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
+  const audit = env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT 'PLOT', ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED' AND entity_type = 'PLOT' AND entity_id = ?) AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'PLOT' AND entity_id = ? AND organization_id = ? AND project_id = ?)`).bind(conflict.entity_id, context.userId, context.organizationId, projectId, request.headers.get('X-Device-ID') || null, JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id, previous_version: currentVersion, version: nextVersion, area_hectares: geometry.areaHectares }), conflictId, conflict.entity_id, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
+
+  let results;
+  try {
+    results = await env.DB.batch([updatePlot, applyEvent, resolveConflict, audit]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || error))) return json({ error: 'plot_field_conflict' }, 409);
+    return json({ error: 'conflict_apply_failed' }, 500);
+  }
+  if (!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes) {
+    return json({ error: 'conflict_apply_race' }, 409);
+  }
+  return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: 'PLOT', entity_id: conflict.entity_id, version: nextVersion, area_hectares: geometry.areaHectares });
 }
 
 async function handleAudit(request, env, context, url) {
