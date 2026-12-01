@@ -8,14 +8,26 @@ export class MarketplaceClient {
     this.baseUrl = baseUrl;
   }
 
+  async _request(path) {
+    const [token, projectId] = await Promise.all([getAuthToken(), getProjectId()]);
+    if (!token) throw new Error('authentication_required');
+    const url = new URL(path, this.baseUrl);
+    if (projectId) url.searchParams.set('project_id', String(projectId));
+    const res = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return res;
+  }
+
   async listTemplates() {
-    const res = await fetch(`${this.baseUrl}/api/v1/templates`);
+    const res = await this._request('/api/v1/templates');
     if (!res.ok) throw new Error(`Failed to list templates: ${res.status}`);
     return res.json();
   }
 
   async fetchLatestSchema(schemaId) {
-    const res = await fetch(`${this.baseUrl}/api/schemas/latest?schema_id=${encodeURIComponent(schemaId)}`);
+    const path = `/api/schemas/latest?schema_id=${encodeURIComponent(schemaId)}`;
+    const res = await this._request(path);
     if (!res.ok) throw new Error(`Failed to fetch schema: ${res.status}`);
     return res.json();
   }
