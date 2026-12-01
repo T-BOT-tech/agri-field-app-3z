@@ -31,7 +31,19 @@ export class MarketplaceClient {
     const path = `/api/schemas/latest?schema_id=${encodeURIComponent(schemaId)}`;
     const res = await this._request(path);
     if (!res.ok) throw new Error(`Failed to fetch schema: ${res.status}`);
-    return res.json();
+    const row = await res.json();
+    if (row?.schema_json) {
+      const definition = typeof row.schema_json === 'string' ? JSON.parse(row.schema_json) : row.schema_json;
+      if (!definition || !Array.isArray(definition.fields)) throw new Error('invalid_survey_schema_definition');
+      return {
+        ...definition,
+        schema_id: row.schema_id,
+        version: row.version,
+        title: row.title || definition.title,
+        description: row.description || definition.description,
+      };
+    }
+    return row;
   }
 
   async installTemplate(templateId) {
