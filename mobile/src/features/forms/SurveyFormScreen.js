@@ -43,6 +43,12 @@ export default function SurveyFormScreen() {
       const surveyId = `srv_${Date.now()}`;
       const createdAt = new Date().toISOString();
       const formDataJson = JSON.stringify(formData);
+      const estimatedYield = Number(formData.estimated_yield_kg ?? 0);
+      if (!Number.isFinite(estimatedYield) || estimatedYield < 0) throw new Error('invalid_estimated_yield_kg');
+      const actualHarvest = formData.actual_harvest_kg === undefined || formData.actual_harvest_kg === ''
+        ? null
+        : Number(formData.actual_harvest_kg);
+      if (actualHarvest !== null && (!Number.isFinite(actualHarvest) || actualHarvest < 0)) throw new Error('invalid_actual_harvest_kg');
       const surveySnapshot = {
         survey_id: surveyId,
         plot_id: plotId ?? null,
@@ -50,8 +56,8 @@ export default function SurveyFormScreen() {
         agent_id: agentId,
         schema_id: schema.schema_id || 'default_schema',
         schema_version: schema.version || 1,
-        estimated_yield_kg: formData.estimated_yield_kg || 0,
-        actual_harvest_kg: formData.actual_harvest_kg ?? null,
+        estimated_yield_kg: estimatedYield,
+        actual_harvest_kg: actualHarvest,
         pest_infestation_level: formData.pest_infestation_level ?? null,
         survey_duration_seconds: durationSeconds,
         form_data_json: formDataJson,
