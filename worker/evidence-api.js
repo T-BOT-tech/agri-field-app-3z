@@ -9,6 +9,7 @@ const ENTITY_TABLES = {
   SURVEY: { table: 'surveys', id: 'survey_id' },
 };
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
+const MAX_SURVEY_EVIDENCE_TOTAL_BYTES = 100 * 1024 * 1024;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
 export async function handleEvidenceConflictApi(request, env, context, url) {
@@ -420,6 +421,7 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
     return { ok: false, reason: 'survey_evidence_storage_unavailable', status: 503 };
   }
 
+  let totalBytes = 0;
   for (const item of parsed.items) {
     const evidence = await env.DB.prepare(`SELECT evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status, uploaded_at, content_length, content_type FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND entity_type = 'SURVEY' AND entity_id = ? LIMIT 1`)
       .bind(item.evidence_id, context.organizationId, projectId, surveyId).first();
@@ -427,7 +429,8 @@ async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, r
     if (evidence.evidence_type !== 'PHOTO' || !['PENDING', 'VERIFIED'].includes(evidence.status) ||
         typeof evidence.content_type !== 'string' || !evidence.content_type.toLowerCase().startsWith('image/') ||
         !evidence.uploaded_at || !Number.isInteger(Number(evidence.content_length)) ||
-        Number(evidence.content_length) <= 0 ||
+        Number(evidence.content_length) <= 0 || Number(evidence.content_length) > MAX_EVIDENCE_BYTES ||
+        (totalBytes += Number(evidence.content_length)) > MAX_SURVEY_EVIDENCE_TOTAL_BYTES ||
         String(evidence.content_hash || '').toLowerCase() !== item.content_hash ||
         evidence.storage_key !== `evidence/${context.organizationId}/${projectId}/${item.evidence_id}/${String(evidence.storage_key || '').split('/').pop()}`) {
       return { ok: false, reason: 'survey_evidence_provenance_invalid' };
