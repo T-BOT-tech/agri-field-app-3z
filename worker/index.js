@@ -86,7 +86,7 @@ export async function handleSyncIngest(request, env, context) {
     } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
   }
   try {
-    const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first();
+    const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
     if (replay) return replayResponse(replay);
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
@@ -107,13 +107,28 @@ export async function handleSyncIngest(request, env, context) {
     }
     const upsertStmt = buildUpsertStatement(env.DB, entityType, table, idField, payload);
     const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
+    const writeResults = await env.DB.batch([eventStmt, upsertStmt]);
+    // D1 executes the conditional upsert atomically. A zero-change result means
+    // another sync request advanced/created the row after our initial read.
+    const appliedChanges = Number(writeResults?.[1]?.meta?.changes ?? writeResults?.[1]?.changes ?? 1);
+    if (appliedChanges === 0) {
+      const latest = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
+      const latestVersion = normalizeVersion(latest?.version, currentVersion || 1);
+      const conflictId = crypto.randomUUID();
+      const conflictError = { reason: 'concurrent_version_conflict', conflict_id: conflictId, server_version: latestVersion, incoming_version: incomingVersion };
+      const conflictStmt = env.DB.prepare(`INSERT INTO conflicts (conflict_id, organization_id, project_id, entity_type, entity_id, incoming_event_id, current_version, incoming_version, current_payload_json, incoming_payload_json, resolution_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`).bind(conflictId, context.organizationId, projectId, entityType, entityId, eventId, latestVersion, incomingVersion, JSON.stringify(latest || {}), payloadJson, receivedAt);
+      const rejectedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'CONFLICT', error_json = ? WHERE sync_event_id = ?`).bind(JSON.stringify(conflictError), eventId);
+      const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_CONFLICT', { conflict_id: conflictId, incoming_version: incomingVersion, current_version: latestVersion, sync_event_id: eventId });
+      await env.DB.batch([conflictStmt, rejectedEventStmt, auditStmt]);
+      return json({ status: 'CONFLICT', reason: 'concurrent_version_conflict', conflict_id: conflictId, event_id: eventId, server_version: latestVersion }, 409);
+    }
     const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
     const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId });
-    await env.DB.batch([eventStmt, upsertStmt, appliedEventStmt, auditStmt]);
+    await env.DB.batch([appliedEventStmt, auditStmt]);
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
     if (isUniqueConstraintError(err)) {
-      const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE idempotency_key = ? LIMIT 1`).bind(idempotencyKey).first();
+      const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
       if (replay) return replayResponse(replay);
     }
     return json({ status: 'ERROR', reason: String(err.message || err) }, 500);
@@ -139,7 +154,7 @@ function buildUpsertStatement(db, entityType, table, idField, payload) {
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', ');
   const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`;
-  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates}`;
+  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates} WHERE ${table}.version < excluded.version`;
   return db.prepare(stmt).bind(...columns.map(c => payload[c]));
 }
 
