@@ -115,7 +115,7 @@ describe('handleSyncIngest', () => {
     const payload = surveyPayload();
     payload.merkle_proof_hash = await generateSurveyProofV2(payload);
     payload.schema_version = 2;
-    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const db = mockDb({ surveySchema });
     const response = await handleSyncIngest(request(payload, 'event-survey-v2-tampered', 'SURVEY'), { DB: db }, context);
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'tampered_data', proof_version: 2 });
@@ -144,7 +144,7 @@ describe('handleSyncIngest', () => {
       form_data_json: payload.form_data_json,
       created_at: payload.created_at,
     });
-    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const db = mockDb({ surveySchema });
     const response = await handleSyncIngest(request(payload, 'event-survey-v1', 'SURVEY'), { DB: db }, context);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
