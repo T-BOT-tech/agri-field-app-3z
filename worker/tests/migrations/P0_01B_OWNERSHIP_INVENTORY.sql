@@ -98,8 +98,8 @@ WHERE s.organization_id IS NULL
    OR (s.plot_id IS NOT NULL AND s.project_id IS NOT NULL AND p.project_id IS NOT NULL AND s.project_id <> p.project_id)
 ORDER BY s.survey_id;
 
--- 4. Unassigned schema/template records. These require explicit business-owner
--- review; they cannot safely inherit ownership from operational records.
+-- 4. Schema/template records missing organization ownership. A non-null
+-- organization with NULL project is valid organization-wide scope and is omitted.
 SELECT 'survey_schemas' AS source_table, schema_id AS record_id, version,
        organization_id, project_id, created_by, created_at
 FROM survey_schemas
