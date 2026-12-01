@@ -127,10 +127,16 @@ export async function handleSyncIngest(request, env, context) {
     }
     const upsertStmt = buildUpsertStatement(env.DB, entityType, table, idField, payload);
     const eventStmt = env.DB.prepare(`INSERT INTO sync_events (sync_event_id, idempotency_key, organization_id, project_id, actor_id, device_id, entity_type, entity_id, operation, client_version, payload_json, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')`).bind(eventId, idempotencyKey, context.organizationId, projectId, context.userId, payload.device_id || null, entityType, entityId, operation, String(incomingVersion), payloadJson, receivedAt);
-    const writeResults = await env.DB.batch([eventStmt, upsertStmt]);
+    // Keep the entity write, APPLIED transition, and audit record in one
+    // D1 transaction. The status transition is conditional on the immediately
+    // preceding upsert changing one row; failed/racing writes remain RECEIVED
+    // until the conflict/rejection path records their final outcome.
+    const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ? AND changes() = 1`).bind(eventId);
+    const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId, device_id: payload.device_id }, true);
+    const writeResults = await env.DB.batch([eventStmt, upsertStmt, appliedEventStmt, auditStmt]);
     // D1 executes the conditional upsert atomically. A zero-change result means
     // another sync request advanced/created the row after our initial read.
-    const appliedChanges = Number(writeResults?.[1]?.meta?.changes ?? writeResults?.[1]?.changes ?? 1);
+    const appliedChanges = Number(writeResults?.[2]?.meta?.changes ?? writeResults?.[2]?.changes ?? 1);
     if (appliedChanges === 0) {
       const latest = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
       // A concurrent insert may have been won by another tenant after the
@@ -152,9 +158,6 @@ export async function handleSyncIngest(request, env, context) {
       await env.DB.batch([conflictStmt, rejectedEventStmt, auditStmt]);
       return json({ status: 'CONFLICT', reason: 'concurrent_version_conflict', conflict_id: conflictId, event_id: eventId, server_version: latestVersion }, 409);
     }
-    const appliedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = datetime('now') WHERE sync_event_id = ?`).bind(eventId);
-    const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, `SYNC_${operation}`, { version: incomingVersion, sync_event_id: eventId, device_id: payload.device_id });
-    await env.DB.batch([appliedEventStmt, auditStmt]);
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
     if (isUniqueConstraintError(err)) {
@@ -231,8 +234,13 @@ const ALLOWED_COLUMNS = {
   SCHEMA: ['schema_id','version','title','description','schema_json','is_active','created_at','updated_at','organization_id','project_id','created_by'],
 };
 
-function auditStatement(db, context, projectId, entityType, entityId, action, detail) {
-  return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
+function auditStatement(db, context, projectId, entityType, entityId, action, detail, onlyIfEventApplied = false) {
+  const sql = onlyIfEventApplied
+    ? `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED')`
+    : `INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  const values = [entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {})];
+  if (onlyIfEventApplied) values.push(detail.sync_event_id);
+  return db.prepare(sql).bind(...values);
 }
 
 export async function handleSchemasLatest(url, env, context) {
