@@ -60,7 +60,6 @@ export default function SurveyFormScreen() {
         gps_latitude: null,
         gps_longitude: null,
         gps_accuracy_meters: null,
-        version: 1,
       };
       const merkleHash = await generateSurveyProofV2(surveySnapshot);
 
