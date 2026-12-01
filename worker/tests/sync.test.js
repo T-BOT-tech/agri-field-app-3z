@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleSyncIngest, syncReferencesBelongToProject } from '../index.js';
+import { generateMerkleProof, generateSurveyProofV2 } from '@agri-field/shared';
 
 const context = {
   userId: 'user-1',
@@ -21,7 +22,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT' } = {}) {
+function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
   const calls = [];
   let farmerReads = 0;
   const db = {
@@ -35,6 +36,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
             async first() {
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (query.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
+              if (query.includes('FROM survey_schemas')) return surveySchema;
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
               if (query.includes('FROM plots')) return existing;
@@ -68,6 +70,63 @@ describe('handleSyncIngest', () => {
     const response = await handleSyncIngest(req, { DB: mockDb() }, context);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ reason: 'missing_idempotency_key' });
+  });
+
+  const surveyPayload = () => ({
+    survey_id: 'survey-1',
+    plot_id: null,
+    farmer_id: 'farmer-1',
+    agent_id: 'user-1',
+    schema_id: 'schema-1',
+    schema_version: 1,
+    estimated_yield_kg: 12,
+    actual_harvest_kg: null,
+    pest_infestation_level: 'LOW',
+    survey_duration_seconds: 90,
+    form_data_json: JSON.stringify({ crop: 'maize', answers: { moisture: 12 } }),
+    confidence_rating: 'HIGH',
+    photo_manifest_json: null,
+    gps_latitude: 9.01,
+    gps_longitude: 38.75,
+    gps_accuracy_meters: 8,
+    version: 1,
+    created_at: '2026-12-01T10:00:00.000Z',
+  });
+
+  it('accepts a valid v2 survey proof and applies the survey sync event', async () => {
+    const payload = surveyPayload();
+    payload.merkle_proof_hash = await generateSurveyProofV2(payload);
+    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const response = await handleSyncIngest(request(payload, 'event-survey-v2', 'SURVEY'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO surveys'))).toBe(true);
+  });
+
+  it('rejects v2 survey tampering in any proof-bound field before persistence', async () => {
+    const payload = surveyPayload();
+    payload.merkle_proof_hash = await generateSurveyProofV2(payload);
+    payload.schema_version = 2;
+    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const response = await handleSyncIngest(request(payload, 'event-survey-v2-tampered', 'SURVEY'), { DB: db }, context);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'tampered_data', proof_version: 2 });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('continues to accept a valid legacy v1 survey proof for offline compatibility', async () => {
+    const payload = surveyPayload();
+    payload.merkle_proof_hash = await generateMerkleProof({
+      plot_id: payload.plot_id,
+      farmer_id: payload.farmer_id,
+      estimated_yield_kg: payload.estimated_yield_kg,
+      form_data_json: payload.form_data_json,
+      created_at: payload.created_at,
+    });
+    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const response = await handleSyncIngest(request(payload, 'event-survey-v1', 'SURVEY'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
   });
 
   it('returns the original result without reapplying a duplicate event', async () => {
