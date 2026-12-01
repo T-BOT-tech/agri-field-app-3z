@@ -120,13 +120,22 @@ export default function FarmerList({ navigation }) {
               {pendingCount > 0 ? ` · ${pendingCount} awaiting sync` : ' · all synced'}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.scanButton}
-            onPress={() => navigation.navigate('QRScanner')}
-            accessibilityLabel="Scan QR code to find a farmer"
-          >
-            <Text style={styles.scanButtonText}>Scan QR</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.conflictButton}
+              onPress={() => navigation.navigate('SyncConflicts')}
+              accessibilityLabel="Review open sync conflicts"
+            >
+              <Text style={styles.conflictButtonText}>Sync issues</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.scanButton}
+              onPress={() => navigation.navigate('QRScanner')}
+              accessibilityLabel="Scan QR code to find a farmer"
+            >
+              <Text style={styles.scanButtonText}>Scan QR</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <TextInput
@@ -202,6 +211,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#eee',
   },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  conflictButton: { backgroundColor: '#fff2d8', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 20 },
+  conflictButtonText: { color: '#805000', fontWeight: '600', fontSize: 13 },
   title: { fontSize: 26, fontWeight: '700', color: '#1e3a2f' },
   subtitle: { fontSize: 13, color: '#666', marginTop: 2 },
   scanButton: {
