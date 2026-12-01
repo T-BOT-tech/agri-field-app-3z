@@ -4,7 +4,7 @@ import { generateSurveyProofV2, sha256Hex } from '@agri-field/shared';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null, surveyRow = null, surveySchema = null, surveyAgent = true, incomingEvent = null, surveyEvidenceRows = [] } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchFirstChanges = null, batchError = null, surveyRow = null, surveySchema = null, surveyAgent = true, incomingEvent = null, surveyEvidenceRows = [] } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -39,7 +39,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
       },
       async batch(statements) {
         if (batchError) throw batchError;
-        const changes = statements[0]?.sql?.startsWith('UPDATE') ? updateChanges : 1;
+        const changes = statements[0]?.sql?.startsWith('UPDATE') ? (batchFirstChanges ?? updateChanges) : 1;
         return statements.map((statement, index) => {
           if (index === 0 || changes === 1) rows.push({ sql: statement.sql, args: statement.args, batch: true });
           return { meta: { changes: index === 0 ? changes : (statement.sql.includes('WHERE changes() = 1') ? (changes ? 1 : 0) : 1) } };
@@ -422,6 +422,19 @@ describe('survey conflict application', () => {
     expect(update.sql).toContain("ev.evidence_type = 'PHOTO'");
     expect(update.sql).toContain('ev.uploaded_at IS NOT NULL');
     expect(update.args).toContain('ev-photo-fixture');
+  });
+
+  it('rejects a concurrent evidence status change at the atomic survey compare-and-set', async () => {
+    // Preflight sees a valid PENDING photo and verifies its R2 bytes. The
+    // evidence is then rejected before the D1 batch executes. The first
+    // UPDATE's EXISTS guard must lose, and changes() must suppress all
+    // dependent event/conflict/audit statements.
+    const { response, env } = await applySurveyPhotoFixture({
+      envOverrides: { batchFirstChanges: 0 },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'conflict_apply_race' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
   it('rejects schema-invalid answers even when the snapshot proof is valid', async () => {
