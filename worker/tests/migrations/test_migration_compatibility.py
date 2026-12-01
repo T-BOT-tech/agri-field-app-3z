@@ -179,6 +179,101 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertIn("idx_sync_events_tenant_idempotency", indexes)
         db.close()
 
+    def test_survey_photo_manifest_and_review_guards_are_atomic_in_sqlite(self):
+        # Exercise the exact SQLite/JSON1 predicates used by Worker conflict
+        # application and evidence review, rather than only inspecting SQL
+        # strings in mocked handler tests.
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE evidence (
+              evidence_id TEXT PRIMARY KEY, organization_id TEXT, project_id TEXT,
+              entity_type TEXT, entity_id TEXT, evidence_type TEXT, content_hash TEXT,
+              content_type TEXT, uploaded_at TEXT, status TEXT, updated_at TEXT
+            );
+            CREATE TABLE surveys (
+              survey_id TEXT PRIMARY KEY, organization_id TEXT, project_id TEXT,
+              version INTEGER, photo_manifest_json TEXT
+            );
+            CREATE TABLE conflicts (
+              conflict_id TEXT PRIMARY KEY, organization_id TEXT, project_id TEXT,
+              entity_type TEXT, entity_id TEXT, incoming_event_id TEXT,
+              resolution_status TEXT
+            );
+            CREATE TABLE sync_events (
+              sync_event_id TEXT PRIMARY KEY, organization_id TEXT, project_id TEXT,
+              entity_type TEXT, entity_id TEXT, status TEXT
+            );
+        """)
+        manifest = '{"version":1,"items":[{"evidence_id":"ev-1","content_hash":"' + ("a" * 64) + '"}]}'
+        db.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                   ("ev-1", "org-1", "project-1", "SURVEY", "survey-1", "PHOTO",
+                    "a" * 64, "image/jpeg", "uploaded", "PENDING", None))
+        db.execute("INSERT INTO surveys VALUES (?,?,?,?,?)",
+                   ("survey-1", "org-1", "project-1", 2, manifest))
+        db.execute("INSERT INTO conflicts VALUES (?,?,?,?,?,?,?)",
+                   ("conflict-1", "org-1", "project-1", "SURVEY", "survey-1",
+                    "event-1", "OPEN"))
+        db.execute("INSERT INTO sync_events VALUES (?,?,?,?,?,?)",
+                   ("event-1", "org-1", "project-1", "SURVEY", "survey-1", "CONFLICT"))
+
+        # Race ordering A: survey already references the evidence, so the
+        # evidence review UPDATE cannot reject it.
+        review_reject = """UPDATE evidence SET status = ?, updated_at = ?
+          WHERE evidence_id = ? AND organization_id = ? AND project_id = ?
+            AND status = 'PENDING'
+            AND (? <> 'REJECTED' OR NOT EXISTS (
+              SELECT 1 FROM surveys s,
+                json_each(CASE WHEN json_valid(s.photo_manifest_json)
+                  THEN s.photo_manifest_json ELSE '{"items":[]}' END, '$.items') manifest_item
+              WHERE s.organization_id = evidence.organization_id
+                AND s.project_id = evidence.project_id
+                AND json_extract(manifest_item.value, '$.evidence_id') = evidence.evidence_id
+            ))"""
+        db.execute(review_reject, ("REJECTED", "now", "ev-1", "org-1", "project-1", "REJECTED"))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT status FROM evidence WHERE evidence_id='ev-1'").fetchone()[0],
+                         "PENDING")
+
+        # Race ordering B: if rejection commits first, the survey CAS cannot
+        # apply because its evidence EXISTS guard requires PENDING/VERIFIED.
+        db.execute("UPDATE surveys SET photo_manifest_json = NULL WHERE survey_id='survey-1'")
+        db.execute(review_reject, ("REJECTED", "now", "ev-1", "org-1", "project-1", "REJECTED"))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        survey_apply = """UPDATE surveys SET version = ?, photo_manifest_json = ?
+          WHERE survey_id = ? AND organization_id = ? AND project_id = ? AND version = ?
+            AND EXISTS (SELECT 1 FROM conflicts c JOIN sync_events e
+              ON e.sync_event_id = c.incoming_event_id
+              WHERE c.conflict_id = ? AND c.organization_id = ?
+                AND c.project_id = ? AND c.entity_type = 'SURVEY'
+                AND c.entity_id = surveys.survey_id AND c.resolution_status = 'OPEN'
+                AND e.status = 'CONFLICT' AND e.entity_type = 'SURVEY'
+                AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id
+                AND e.project_id = c.project_id)
+            AND EXISTS (SELECT 1 FROM evidence ev WHERE ev.evidence_id = ?
+              AND ev.organization_id = ? AND ev.project_id = ?
+              AND ev.entity_type = 'SURVEY' AND ev.entity_id = surveys.survey_id
+              AND ev.evidence_type = 'PHOTO' AND ev.content_hash = ?
+              AND ev.content_type LIKE 'image/%' AND ev.uploaded_at IS NOT NULL
+              AND ev.status IN ('PENDING', 'VERIFIED'))"""
+        db.execute(survey_apply, (3, manifest, "survey-1", "org-1", "project-1", 2,
+                                  "conflict-1", "org-1", "project-1", "ev-1",
+                                  "org-1", "project-1", "a" * 64))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT version FROM surveys WHERE survey_id='survey-1'").fetchone()[0],
+                         2)
+        self.assertEqual(db.execute("SELECT resolution_status FROM conflicts WHERE conflict_id='conflict-1'").fetchone()[0],
+                         "OPEN")
+        self.assertEqual(db.execute("SELECT status FROM sync_events WHERE sync_event_id='event-1'").fetchone()[0],
+                         "CONFLICT")
+
+        # Malformed historical manifests are safe to inspect with JSON1 and
+        # do not cause review SQL to throw.
+        db.execute("UPDATE surveys SET photo_manifest_json='not-json' WHERE survey_id='survey-1'")
+        db.execute("UPDATE evidence SET status='PENDING' WHERE evidence_id='ev-1'")
+        db.execute(review_reject, ("REJECTED", "now", "ev-1", "org-1", "project-1", "REJECTED"))
+        self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
+        db.close()
+
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
         db = sqlite3.connect(":memory:")
         with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
