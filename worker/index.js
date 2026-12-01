@@ -189,7 +189,7 @@ function replayResponse(event, entityType, entityId, incomingPayload) {
 }
 
 function canonicalClientPayload(payload) {
-  const serverFields = new Set(['organization_id', 'project_id', 'created_by', 'updated_by', 'created_at', 'updated_at', 'sync_status', 'device_id']);
+  const serverFields = new Set(['organization_id', 'project_id', 'created_by', 'updated_by', 'created_at', 'updated_at', 'deleted_at', 'sync_status', 'device_id', 'eudr_deforestation_risk']);
   const normalize = value => {
     if (Array.isArray(value)) return value.map(normalize);
     if (!value || typeof value !== 'object') return value;
