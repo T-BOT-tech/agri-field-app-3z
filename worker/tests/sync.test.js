@@ -21,7 +21,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT' } = {})
+function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT' } = {}) {
   const calls = [];
   let farmerReads = 0;
   const db = {
