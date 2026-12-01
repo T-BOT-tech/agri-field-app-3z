@@ -293,7 +293,13 @@ async function applyFarmerConflictSnapshot(conflictId, body, request, env, conte
   const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND entity_type = 'FARMER' AND entity_id = ? AND changes() = 1`).bind(now, conflict.incoming_event_id, context.organizationId, projectId, conflict.entity_id);
   const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'FARMER' AND entity_id = ? AND organization_id = ? AND project_id = ? )`).bind(context.userId, now, conflictId, context.organizationId, projectId, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
   const audit = env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT 'FARMER', ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED') AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED' AND entity_type = 'FARMER' AND entity_id = ? AND organization_id = ? AND project_id = ?)`).bind(conflict.entity_id, context.userId, context.organizationId, projectId, request.headers.get('X-Device-ID') || null, JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id, previous_version: currentVersion, version: nextVersion }), conflictId, conflict.incoming_event_id, conflict.entity_id, context.organizationId, projectId);
-  const results = await env.DB.batch([updateFarmer, applyEvent, resolveConflict, audit]);
+  let results;
+  try {
+    results = await env.DB.batch([updateFarmer, applyEvent, resolveConflict, audit]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || error))) return json({ error: 'farmer_field_conflict' }, 409);
+    return json({ error: 'conflict_apply_failed' }, 500);
+  }
   if (!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes) {
     return json({ error: 'conflict_apply_race' }, 409);
   }
