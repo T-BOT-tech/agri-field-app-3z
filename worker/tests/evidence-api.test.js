@@ -426,7 +426,7 @@ describe('evidence review authorization', () => {
 
   it('applies an incoming plot snapshot using validated geometry, an active farmer, and server-derived area and risk', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
-    const geojson = { type: 'Polygon', coordinates: [[[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01], [0, 0]]] };
+    const geojson = { type: 'Polygon', coordinates: [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]] };
     const conflict = {
       conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
       entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
