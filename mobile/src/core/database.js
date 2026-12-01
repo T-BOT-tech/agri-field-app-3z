@@ -2,7 +2,7 @@
 // Central Dync schema + database instance. All feature modules import `db` from here
 // instead of touching SQLite/AsyncStorage directly.
 
-import { createDatabase, createTable, schema } from '@anfen/dync';
+import { createDatabase, createTable, schema } from '@anfenn/dync';
 
 export const farmerTable = createTable('farmers', {
   farmer_id: schema.text().primary(), national_id: schema.text().unique(), first_name: schema.text().notNull(), last_name: schema.text().notNull(), phone_number: schema.text(), gender: schema.text().oneOf(['M', 'F', 'O']), date_of_birth: schema.text(), village_name: schema.text().notNull(), cooperative_id: schema.text(), qr_code_hash: schema.text().unique().notNull(), biometric_voice_hash: schema.text(), credit_score: schema.number().default(0), sync_status: schema.text().oneOf(['PENDING', 'SYNCED', 'FAILED']).default('PENDING'), created_at: schema.text().notNull().default(new Date().toISOString()), updated_at: schema.text().notNull().default(new Date().toISOString()), deleted_at: schema.text().nullable(),
