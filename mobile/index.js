@@ -20,6 +20,7 @@ import SurveyFormScreen from './src/features/forms/SurveyFormScreen';
 import SurveyList from './src/features/forms/SurveyList';
 import EvidenceCaptureScreen from './src/features/evidence/EvidenceCaptureScreen';
 import SettingsScreen from './src/features/settings/SettingsScreen';
+import ConflictReviewScreen from './src/features/sync/ConflictReviewScreen';
 
 const syncManager = new OfflineSyncManager(db, {
   getAuthToken,
@@ -79,6 +80,7 @@ function App() {
         <Stack.Screen name="SurveyList" component={SurveyList} />
         <Stack.Screen name="EvidenceCapture" component={EvidenceCaptureScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="SyncConflicts" component={ConflictReviewScreen} options={{ title: "Sync conflicts" }} />
       </Stack.Navigator>
     </NavigationContainer>
   );
