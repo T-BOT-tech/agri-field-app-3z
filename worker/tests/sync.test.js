@@ -72,6 +72,14 @@ describe('handleSyncIngest', () => {
     expect(await response.json()).toMatchObject({ reason: 'missing_idempotency_key' });
   });
 
+  const surveySchema = {
+    schema_id: 'schema-1',
+    schema_json: JSON.stringify({ fields: [
+      { id: 'estimated_yield_kg', type: 'number', required: true, min: 0 },
+      { id: 'pest_infestation_level', type: 'select', required: true, options: ['None', 'Low', 'Medium', 'High'] },
+    ] }),
+  };
+
   const surveyPayload = () => ({
     survey_id: 'survey-1',
     plot_id: null,
@@ -81,9 +89,9 @@ describe('handleSyncIngest', () => {
     schema_version: 1,
     estimated_yield_kg: 12,
     actual_harvest_kg: null,
-    pest_infestation_level: 'LOW',
+    pest_infestation_level: 'Low',
     survey_duration_seconds: 90,
-    form_data_json: JSON.stringify({ crop: 'maize', answers: { moisture: 12 } }),
+    form_data_json: JSON.stringify({ estimated_yield_kg: 12, pest_infestation_level: 'Low' }),
     confidence_rating: 'HIGH',
     photo_manifest_json: null,
     gps_latitude: 9.01,
@@ -96,7 +104,7 @@ describe('handleSyncIngest', () => {
   it('accepts a valid v2 survey proof and applies the survey sync event', async () => {
     const payload = surveyPayload();
     payload.merkle_proof_hash = await generateSurveyProofV2(payload);
-    const db = mockDb({ surveySchema: { schema_id: 'schema-1' } });
+    const db = mockDb({ surveySchema });
     const response = await handleSyncIngest(request(payload, 'event-survey-v2', 'SURVEY'), { DB: db }, context);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
@@ -111,6 +119,19 @@ describe('handleSyncIngest', () => {
     const response = await handleSyncIngest(request(payload, 'event-survey-v2-tampered', 'SURVEY'), { DB: db }, context);
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'tampered_data', proof_version: 2 });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('rejects schema-invalid survey answers even when the proof is valid', async () => {
+    const payload = surveyPayload();
+    payload.form_data_json = JSON.stringify({ estimated_yield_kg: 12 });
+    payload.merkle_proof_hash = await generateSurveyProofV2(payload);
+    const db = mockDb({ surveySchema });
+    const response = await handleSyncIngest(request(payload, 'event-survey-schema-invalid', 'SURVEY'), { DB: db }, context);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      status: 'REJECTED', reason: 'required_survey_answer_missing', field: 'pest_infestation_level',
+    });
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
   });
 
