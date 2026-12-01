@@ -222,12 +222,14 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         )
         db.commit()
         db.close()
+        before = self.db_path.read_bytes()
         code, report = self.run_validator([
             self.row("farmers", "farmer-1"),
             self.row("farmers", "farmer-complete"),
             self.row("plots", "plot-1"),
             self.row("surveys", "survey-1"),
         ])
+        self.assertEqual(self.db_path.read_bytes(), before)
         self.assertEqual(code, 1)
         self.assertEqual(report["extraneous_mappings"], [
             {"source_table": "farmers", "source_record_id": "farmer-complete"},
