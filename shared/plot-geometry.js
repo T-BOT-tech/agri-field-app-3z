@@ -56,7 +56,7 @@ export function normalizePlotGeometry(geometryType, geojsonData, declaredAreaHec
 }
 
 export function derivePlotRisk(geometryType, areaHectares, existingRisk = 'UNKNOWN') {
-  const trustedRisk = ['PASS', 'WARNING', 'FAIL', 'UNKNOWN'].includes(existingRisk) ? existingRisk : 'UNKNOWN';
+  // Geometry can enforce the existing area warning, but it cannot establish forest-cover risk.\n  const trustedRisk = ['PASS', 'WARNING', 'FAIL', 'UNKNOWN'].includes(existingRisk) ? existingRisk : 'UNKNOWN';
   if (trustedRisk === 'FAIL') return 'FAIL';
   if (geometryType === 'Polygon' && Number(areaHectares) < EUDR_POLYGON_THRESHOLD_HA) return 'WARNING';
   return trustedRisk;
@@ -80,7 +80,7 @@ function validateRing(ring) {
   for (let i = 1; i < ring.length; i += 1) {
     if (samePoint(ring[i - 1], ring[i])) return { ok: false, reason: 'duplicate_polygon_vertex' };
   }
-  const normalized = ring.map(position => position.slice(0, 2));
+  for (let i = 1; i < ring.length; i += 1) {\n    if (Math.abs(ring[i][0] - ring[i - 1][0]) > 180) return { ok: false, reason: 'antimeridian_crossing_not_supported' };\n  }\n  const normalized = ring.map(position => position.slice());
   if (ringSelfIntersects(normalized)) return { ok: false, reason: 'self_intersecting_polygon' };
   if (sphericalRingArea(normalized) <= 0.01) return { ok: false, reason: 'invalid_plot_area' };
   return { ok: true, ring: normalized };
