@@ -4,7 +4,7 @@ import {
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
+import { applyIncomingFarmerConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
 
 function prettyPayload(value) {
   if (!value) return 'No payload snapshot was stored.';
@@ -80,6 +80,32 @@ export default function ConflictReviewScreen() {
   };
 
   const selectedRow = conflicts.find(row => row.conflict_id === selected);
+  const applyIncomingFarmer = () => {
+    if (!selectedRow || selectedRow.entity_type !== 'FARMER' || resolving || !details) return;
+    Alert.alert(
+      'Apply incoming farmer changes?',
+      'This will apply the stored incoming farmer profile fields only if the server record is still at the version shown. Server-managed identity, tenant, credit and lifecycle fields will remain unchanged.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Apply incoming', onPress: async () => {
+          setResolving(true);
+          setError('');
+          try {
+            await applyIncomingFarmerConflict(selectedRow.conflict_id);
+            setSelected(null);
+            setDetails(null);
+            await load();
+            Alert.alert('Farmer updated', 'The incoming farmer profile was applied and the conflict was marked APPLIED.');
+          } catch (err) {
+            setError(String(err?.message || err));
+          } finally {
+            setResolving(false);
+          }
+        } },
+      ],
+    );
+  };
+
   const keepServerVersion = () => {
     if (!selectedRow || resolving) return;
     Alert.alert(
@@ -148,12 +174,17 @@ export default function ConflictReviewScreen() {
                   <Text selectable style={styles.payload}>{prettyPayload(details.incoming_payload_json)}</Text>
                 </>
               ) : <ActivityIndicator color="#2e7d32" />}
+              {selectedRow.entity_type === 'FARMER' && (
+                <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={applyIncomingFarmer} style={styles.applyButton}>
+                  {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming farmer version</Text>}
+                </TouchableOpacity>
+              )}
               <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={keepServerVersion} style={styles.resolveButton}>
                 {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Keep server version</Text>}
               </TouchableOpacity>
               <View style={styles.notice}>
-                <Text style={styles.noticeTitle}>No automatic overwrite</Text>
-                <Text style={styles.noticeText}>This screen is read-only. The current API records review status but does not apply an incoming payload. Keep both snapshots until a version-checked reconciliation action is implemented.</Text>
+                <Text style={styles.noticeTitle}>Version-checked actions</Text>
+                <Text style={styles.noticeText}>{selectedRow.entity_type === 'FARMER' ? 'Applying incoming uses the server-stored snapshot and succeeds only if the current farmer version has not changed. Only approved profile fields are applied. Other entity types remain review-only.' : 'Incoming application is not yet supported for this entity type. Keep the server record or leave the conflict open until its entity-specific reconciliation rules are implemented.'}</Text>
               </View>
             </View>
           )}
@@ -184,7 +215,8 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#20382c', fontWeight: '700', fontSize: 18, marginBottom: 6 },
   payloadTitle: { color: '#20382c', fontWeight: '700', marginTop: 16, marginBottom: 7 },
   payload: { backgroundColor: '#f2f4f2', color: '#34443a', borderRadius: 8, padding: 10, fontSize: 11, lineHeight: 16 },
-  resolveButton: { marginTop: 16, padding: 14, borderRadius: 9, backgroundColor: '#8b2f24', alignItems: 'center' },
+  applyButton: { marginTop: 16, padding: 14, borderRadius: 9, backgroundColor: '#236a3b', alignItems: 'center' },
+  resolveButton: { marginTop: 10, padding: 14, borderRadius: 9, backgroundColor: '#8b2f24', alignItems: 'center' },
   resolveButtonText: { color: '#fff', fontWeight: '700' },
   notice: { marginTop: 16, padding: 12, backgroundColor: '#fff7e8', borderRadius: 8, borderWidth: 1, borderColor: '#f1dfba' },
   noticeTitle: { color: '#805000', fontWeight: '700', marginBottom: 4 },
