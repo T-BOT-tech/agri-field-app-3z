@@ -43,6 +43,7 @@ FROM plots p
 LEFT JOIN farmers f ON f.farmer_id = p.farmer_id
 WHERE p.organization_id IS NULL
    OR p.project_id IS NULL
+   OR p.farmer_id IS NULL
    OR (p.farmer_id IS NOT NULL AND (
         f.farmer_id IS NULL
         OR f.organization_id IS NULL
