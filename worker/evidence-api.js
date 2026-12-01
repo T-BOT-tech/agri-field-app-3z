@@ -75,6 +75,20 @@ async function handleEvidence(request, env, context, url) {
     const evidenceId = String(body.evidence_id || crypto.randomUUID());
     const storageKey = normalizeEvidenceKey(body.storage_key, context.organizationId, projectId, evidenceId);
     if (!storageKey) return json({ error: 'invalid_storage_key' }, 400);
+    const existingById = await env.DB.prepare(`SELECT * FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+      .bind(evidenceId, context.organizationId, projectId).first();
+    if (existingById) {
+      const sameProvenance = existingById.entity_type === entityType &&
+        existingById.entity_id === String(body.entity_id) &&
+        existingById.evidence_type === String(body.evidence_type).toUpperCase() &&
+        existingById.content_hash === contentHash &&
+        existingById.storage_key === storageKey;
+      if (!sameProvenance) return json({ error: 'evidence_id_conflict' }, 409);
+      return json(existingById, 200);
+    }
+    const existingByHash = await env.DB.prepare(`SELECT evidence_id, entity_type, entity_id FROM evidence WHERE organization_id = ? AND content_hash = ? LIMIT 1`)
+      .bind(context.organizationId, contentHash).first();
+    if (existingByHash) return json({ error: 'evidence_content_conflict' }, 409);
     const deviceId = request.headers.get('X-Device-ID') || null;
     const now = new Date().toISOString();
     const values = [evidenceId, context.organizationId, projectId, entityType, String(body.entity_id), String(body.evidence_type).toUpperCase(), storageKey, contentHash, body.captured_at || null, context.userId, deviceId, body.latitude ?? null, body.longitude ?? null, body.accuracy_meters ?? null, JSON.stringify(body.metadata || {}), 'PENDING', now, now];
@@ -82,7 +96,7 @@ async function handleEvidence(request, env, context, url) {
       const insert = env.DB.prepare(`INSERT INTO evidence (evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, captured_at, captured_by, device_id, latitude, longitude, accuracy_meters, metadata_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values);
       await env.DB.batch([insert, auditStatement(env.DB, context, projectId, evidenceId, 'CREATE', { entity_type: entityType, entity_id: body.entity_id, device_id: deviceId })]);
     } catch (err) {
-      if (/unique|constraint/i.test(String(err?.message || err))) return json({ error: 'conflict', detail: 'evidence_already_exists' }, 409);
+      if (/unique|constraint/i.test(String(err?.message || err))) return json({ error: 'evidence_conflict' }, 409);
       return json({ error: 'create_failed' }, 500);
     }
     return json(await getEvidence(env, context, projectId, evidenceId), 201);
