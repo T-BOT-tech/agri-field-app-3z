@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -29,6 +29,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
         };
       },
       async batch(statements) {
+        if (batchError) throw batchError;
         const changes = statements[0]?.sql?.startsWith('UPDATE') ? updateChanges : 1;
         return statements.map((statement, index) => {
           if (index === 0 || changes === 1) rows.push({ sql: statement.sql, args: statement.args, batch: true });
@@ -475,6 +476,37 @@ describe('evidence review authorization', () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'farmer_not_found' });
     expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects a stale plot conflict when the live server version has advanced', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
+    const geojson = { type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] };
+    const conflict = {
+      conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({ plot_id: 'plot-1', version: 3, farmer_id: 'farmer-1', geometry_type: 'Polygon', geojson_data: JSON.stringify(geojson) }),
+    };
+    const env = mockEnv({ conflict, plotRow: { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 4, geometry_type: 'Polygon', geojson_data: JSON.stringify(geojson), area_hectares: 1.2 } });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'version_conflict', current_version: 4 });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('returns a conflict when applying a plot snapshot violates a unique field constraint', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
+    const geojson = { type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] };
+    const conflict = {
+      conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({ plot_id: 'plot-1', version: 3, farmer_id: 'farmer-1', geometry_type: 'Polygon', geojson_data: JSON.stringify(geojson), plot_code: 'DUPLICATE' }),
+    };
+    const env = mockEnv({ conflict, batchError: new Error('UNIQUE constraint failed: plots.plot_code') });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'plot_field_conflict' });
   });
 
   it('rejects malformed plot geometry and area spoofing before any conflict mutation', async () => {
