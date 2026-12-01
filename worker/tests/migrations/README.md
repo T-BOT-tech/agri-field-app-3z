@@ -84,3 +84,25 @@ removes Cloudflare API credentials from the child environment, uses temporary
 persistence directories, and deletes them on exit. It does not connect to or
 modify remote D1. The Python SQLite tests remain the faster lower-level layer;
 neither test layer proves production D1 state.
+
+
+## Isolated D1 runtime integrity checks
+
+Run from the repository root:
+
+```sh
+pnpm run test:d1:runtime
+```
+
+This suite uses the repository-pinned Miniflare/workerd D1 binding and an
+isolated in-memory database. It exercises SQLite JSON1 manifest lookup through
+the D1 prepared-statement API and verifies that a failing `DB.batch()` rolls
+back preceding mutations when an audit insert fails. It does not contact
+Cloudflare or use remote D1 credentials.
+
+The evidence rejection predicate in this runtime test currently mirrors the
+handler SQL; it is not yet imported from a shared production statement builder.
+Likewise, the batch test validates D1 batch rollback semantics with representative
+ordered mutations, not the complete production survey-conflict batch. These
+limits are deliberate: the test provides D1-runtime evidence without claiming
+that the complete handler SQL has already been wired into this harness.
