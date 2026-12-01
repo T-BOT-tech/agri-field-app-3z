@@ -13,4 +13,4 @@ export { sha256Hex, generateMerkleProof, surveyMerklePayload, SURVEY_PROOF_V2_FI
 
 export { normalizePlotGeometry, derivePlotRisk } from './plot-geometry.js';
 
-export { validateSurveyAnswers } from './survey-validation.js';
+export { validateSurveyAnswers, validateSurveyAnswerProjection } from './survey-validation.js';
