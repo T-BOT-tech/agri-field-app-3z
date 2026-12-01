@@ -6,7 +6,7 @@ vi.mock('./session', () => ({
   getProjectId: async () => session.projectId,
 }));
 
-import { applyIncomingFarmerConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from './conflict-client';
+import { applyIncomingFarmerConflict, applyIncomingPlotConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from './conflict-client';
 
 describe('mobile conflict client', () => {
   beforeEach(() => {
@@ -40,6 +40,16 @@ describe('mobile conflict client', () => {
     global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c-4', resolution_status: 'APPLIED', version: 4 }), { status: 200 }));
     await expect(applyIncomingFarmerConflict('c-4', { EXPO_PUBLIC_API_URL: 'https://worker.example' })).resolves.toMatchObject({ resolution_status: 'APPLIED', version: 4 });
     expect(global.fetch).toHaveBeenCalledWith('https://worker.example/api/v1/conflicts/c-4?project_id=project-1', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ action: 'APPLY_INCOMING' }),
+      headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }),
+    }));
+  });
+
+  it('applies the stored incoming plot snapshot with authenticated project scope', async () => {
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({ conflict_id: 'c-plot', resolution_status: 'APPLIED', entity_type: 'PLOT', version: 5 }), { status: 200 }));
+    await expect(applyIncomingPlotConflict('c-plot', { EXPO_PUBLIC_API_URL: 'https://worker.example' })).resolves.toMatchObject({ resolution_status: 'APPLIED', entity_type: 'PLOT', version: 5 });
+    expect(global.fetch).toHaveBeenCalledWith('https://worker.example/api/v1/conflicts/c-plot?project_id=project-1', expect.objectContaining({
       method: 'PUT',
       body: JSON.stringify({ action: 'APPLY_INCOMING' }),
       headers: expect.objectContaining({ Authorization: 'Bearer test-token', 'X-Project-ID': 'project-1' }),
