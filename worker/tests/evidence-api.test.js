@@ -425,11 +425,11 @@ describe('survey conflict application', () => {
     expect(update.args).toContain('ev-photo-fixture');
   });
 
-  it('rejects a concurrent evidence status change at the atomic survey compare-and-set', async () => {
+  it('handles a zero-row survey CAS when evidence changes during preflight', async () => {
     // Preflight sees a valid PENDING photo and verifies its R2 bytes. The
-    // evidence is then rejected before the D1 batch executes. The first
-    // UPDATE's EXISTS guard must lose, and changes() must suppress all
-    // dependent event/conflict/audit statements.
+    // Model D1 returning zero changes for the guarded first UPDATE after an
+    // evidence status race. changes() must suppress dependent event/conflict/
+    // audit statements; no later state transition may be reported as applied.
     const { response, env } = await applySurveyPhotoFixture({
       envOverrides: { batchFirstChanges: 0 },
     });
