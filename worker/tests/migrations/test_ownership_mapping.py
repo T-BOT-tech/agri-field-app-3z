@@ -108,40 +108,37 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         )
         db.close()
 
-    def test_organization_wide_schema_and_template_assignments_are_complete(self):
+    def test_organization_wide_schema_and_template_are_not_inventory_candidates(self):
         db = sqlite3.connect(self.db_path)
         db.execute(
             """INSERT INTO survey_schemas
-               (schema_id, version, title, schema_json)
-               VALUES ('schema-org', 1, 'Organization schema', '{}')"""
+               (schema_id, version, title, schema_json, organization_id)
+               VALUES ('schema-org', 1, 'Organization schema', '{}', 'org-a')"""
         )
         db.execute(
             """INSERT INTO marketplace_templates
-               (template_id, name, version, manifest)
-               VALUES ('template-org', 'Organization template', 1, '{}')"""
+               (template_id, name, version, manifest, organization_id)
+               VALUES ('template-org', 'Organization template', 1, '{}', 'org-a')"""
         )
         db.commit()
         db.close()
 
-        schema_row = self.row("survey_schemas", "schema-org@1", "org-a", "")
-        template_row = self.row("marketplace_templates", "template-org", "org-a", "")
-        # The fixture's three operational records are also inventory candidates;
-        # explicitly HOLD them so this test isolates organization-wide scope.
+        # Only the three operational fixture records need explicit decisions.
         unresolved_rows = [
             self.row("farmers", "farmer-1", decision="HOLD"),
             self.row("plots", "plot-1", decision="HOLD"),
             self.row("surveys", "survey-1", decision="HOLD"),
         ]
-        code, report = self.run_validator([*unresolved_rows, schema_row, template_row])
+        code, report = self.run_validator(unresolved_rows)
 
         self.assertEqual(code, 0, report)
+        self.assertEqual(report["inventory_candidate_counts"]["survey_schemas"], 0)
+        self.assertEqual(report["inventory_candidate_counts"]["marketplace_templates"], 0)
         for table in ("survey_schemas", "marketplace_templates"):
             counts = report["ownership_counts"][table]
             self.assertTrue(counts["project_optional"])
             self.assertEqual(counts["after"]["complete"], 1)
             self.assertEqual(counts["after"]["missing_organization"], 0)
-            # This remains a raw NULL-project diagnostic, not an incompleteness
-            # signal for tables that explicitly permit organization-wide scope.
             self.assertEqual(counts["after"]["missing_project"], 1)
 
     def test_all_seven_inventory_tables_accept_explicit_decisions(self):
