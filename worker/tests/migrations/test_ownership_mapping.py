@@ -86,6 +86,15 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertTrue(report["valid"])
         self.assertEqual(report["assign"], 3)
         self.assertEqual(report["mutations_performed"], 0)
+        self.assertEqual(report["extraneous_mappings"], [])
+        self.assertEqual(report["decisions_by_table"]["farmers"], {
+            "assign": 1, "hold": 0, "exclude": 0,
+        })
+        for table in ("farmers", "plots", "surveys"):
+            self.assertEqual(report["ownership_counts"][table]["before"]["complete"], 0)
+            self.assertEqual(report["ownership_counts"][table]["after"]["complete"], 1)
+            self.assertEqual(report["ownership_counts"][table]["after"]["missing_organization"], 0)
+            self.assertEqual(report["ownership_counts"][table]["after"]["missing_project"], 0)
         db = sqlite3.connect(self.db_path)
         self.assertEqual(
             db.execute("SELECT organization_id, project_id FROM farmers WHERE farmer_id='farmer-1'").fetchone(),
@@ -169,6 +178,33 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertEqual(report["hold"], 3)
         self.assertEqual(report["unmapped_candidates"], [])
+        self.assertEqual(report["decisions_by_table"]["plots"]["hold"], 1)
+        self.assertEqual(report["ownership_counts"]["farmers"]["before"],
+                         report["ownership_counts"]["farmers"]["after"])
+
+    def test_rejects_mapping_for_record_outside_inventory(self):
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash,
+                organization_id, project_id)
+               VALUES ('farmer-complete', 'Liya', 'Tesfaye', 'Village', 'qr-3',
+                       'org-a', 'project-a')"""
+        )
+        db.commit()
+        db.close()
+        code, report = self.run_validator([
+            self.row("farmers", "farmer-1"),
+            self.row("farmers", "farmer-complete"),
+            self.row("plots", "plot-1"),
+            self.row("surveys", "survey-1"),
+        ])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["extraneous_mappings"], [
+            {"source_table": "farmers", "source_record_id": "farmer-complete"},
+        ])
+        self.assertTrue(any("not present in the ownership inventory" in error
+                            for error in report["errors"]))
 
     def test_rejects_timestamp_without_timezone(self):
         row = self.row("farmers", "farmer-1")
