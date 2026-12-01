@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -14,7 +14,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
+                if (sql.includes('FROM plots')) { rows.push({ sql, args }); return plotRow || { plot_id: args[0], farmer_id: 'farmer-1', version: 2, geometry_type: 'Polygon', geojson_data: '{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[0.01,0],[0.01,0.01],[0,0.01],[0,0]]]}', area_hectares: 1.2, eudr_deforestation_risk: 'PASS' }; }\n                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && activeFarmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) { rows.push({ sql, args }); return conflict || null; }
                 return null;
@@ -423,6 +423,74 @@ describe('evidence review authorization', () => {
     expect(writes[0].args).not.toContain(999);
   });
 
+  it('applies an incoming plot snapshot using validated geometry, an active farmer, and server-derived area and risk', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
+    const geojson = { type: 'Polygon', coordinates: [[[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01], [0, 0]]] };
+    const conflict = {
+      conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({
+        plot_id: 'plot-1', version: 3, farmer_id: 'farmer-1', geometry_type: 'Polygon',
+        geojson_data: JSON.stringify(geojson), area_hectares: 9999, eudr_deforestation_risk: 'FAIL',
+        plot_name: 'Incoming plot', primary_crop: 'Coffee', organization_id: 'attacker-org',
+      }),
+    };
+    const env = mockEnv({ conflict, plotRow: { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2, geometry_type: 'Polygon', geojson_data: JSON.stringify(geojson), area_hectares: 1.2, eudr_deforestation_risk: 'PASS' } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }),
+      env, context, url,
+    );
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({ conflict_id: 'conflict-plot', resolution_status: 'APPLIED', entity_type: 'PLOT', entity_id: 'plot-1', version: 3 });
+    expect(result.area_hectares).toBeGreaterThan(1);
+    expect(result.area_hectares).toBeLessThan(2);
+    const writes = env._rows.filter(row => row.batch);
+    expect(writes).toHaveLength(4);
+    expect(writes[0].sql).toContain("c.entity_type = 'PLOT'");
+    expect(writes[0].sql).toContain("e.entity_type = 'PLOT'");
+    expect(writes[0].sql).toContain("e.entity_id = c.entity_id");
+    expect(writes[1].sql).toContain("entity_type = 'PLOT'");
+    expect(writes[2].sql).toContain("entity_type = 'PLOT'");
+    expect(writes[3].sql).toContain("CONFLICT_INCOMING_APPLIED");
+    expect(writes[0].args).not.toContain(9999);
+    expect(writes[0].args).not.toContain('FAIL');
+    expect(writes[0].args).not.toContain('attacker-org');
+    expect(writes[0].args).toContain('WARNING');
+    expect(env._rows.some(row => row.sql.includes('FROM farmers') && row.sql.includes('deleted_at IS NULL'))).toBe(true);
+  });
+
+  it('rejects a plot conflict when its farmer reference is no longer active', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
+    const conflict = {
+      conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({ plot_id: 'plot-1', version: 3, farmer_id: 'farmer-deleted', geometry_type: 'Polygon', geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[0.01,0],[0.01,0.01],[0,0.01],[0,0]]] }) }),
+    };
+    const env = mockEnv({ conflict, activeFarmerExists: false });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'farmer_not_found' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects malformed plot geometry and area spoofing before any conflict mutation', async () => {
+    const url = new URL('https://worker.test/api/v1/conflicts/conflict-plot?project_id=project-1');
+    const conflict = {
+      conflict_id: 'conflict-plot', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'PLOT', entity_id: 'plot-1', incoming_event_id: 'event-plot',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify({ plot_id: 'plot-1', version: 3, farmer_id: 'farmer-1', geometry_type: 'Polygon', geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [[[0,0],[1,1],[1,0],[0,1],[0,0]]] }), area_hectares: 1000 }),
+    };
+    const env = mockEnv({ conflict });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: 'self_intersecting_polygon' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
   it('rejects farmer incoming apply when the live server version has advanced', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
     const conflict = { conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1', entity_type: 'FARMER', entity_id: 'farmer-1', incoming_event_id: 'event-1', current_version: 2, incoming_version: 3, resolution_status: 'OPEN', incoming_payload_json: JSON.stringify({ farmer_id: 'farmer-1', version: 3, first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village' }) };
@@ -435,10 +503,10 @@ describe('evidence review authorization', () => {
 
   it('does not apply incoming snapshots for unsupported entity types', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
-    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN', entity_type: 'PLOT' } });
+    const env = mockEnv({ conflict: { conflict_id: 'conflict-1', resolution_status: 'OPEN', entity_type: 'SURVEY' } });
     const response = await handleEvidenceConflictApi(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'APPLY_INCOMING' }) }), env, context, url);
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'entity_apply_not_supported', entity_type: 'PLOT' });
+    expect(await response.json()).toEqual({ error: 'entity_apply_not_supported', entity_type: 'SURVEY' });
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
