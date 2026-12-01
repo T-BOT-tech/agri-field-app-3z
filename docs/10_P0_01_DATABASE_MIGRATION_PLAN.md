@@ -132,20 +132,20 @@ checks are local tests only; they do not inspect production D1.
 
 ## P0-01B — bootstrap and verification progress
 
-The bootstrap command now defaults to local D1, uses the repository-pinned Wrangler through
-`pnpm exec`, requires an additional confirmation for remote targets, and refuses the
-configured `agri-field-db` remote target. It uses insert-only statements and fails if a
-platform organization/user/project/membership already exists, preventing accidental
-rewrites of existing platform records.
+The initial bootstrap script was found to use SQL `BEGIN TRANSACTION` and
+`COMMIT`, which D1 rejects. Wrangler's D1 execute command does not expose the
+Worker binding's atomic `DB.batch([...])` API. The script now fails closed before
+executing any SQL until a trusted Worker-binding batch runner is implemented and
+tested. Do not remove this guard or replace it with sequential D1 execute calls.
 
-Legacy farmer/plot/survey rows are deliberately left unassigned. The read-only
-`worker/tests/migrations/VERIFY_P0_01.sql` now reports the tenant-scoped sync index and
+Legacy farmer/plot/survey rows remain unassigned. The read-only
+`worker/tests/migrations/VERIFY_P0_01.sql` reports the tenant-scoped sync index and
 farmer/plot/survey ownership mismatches in addition to unassigned-row counts.
 
-**P0-01B is not complete.** A production or existing-data backfill still requires an
-operator-reviewed ownership mapping, a dry-run report, transactional backfill logic,
-and post-backfill count/orphan/relationship verification. No such backfill is run by
-the bootstrap command, and no production database has been inspected or modified.
+**P0-01B is not complete.** The bootstrap batch runner, operator-reviewed ownership
+mapping, dry-run report, transactional backfill logic, and post-backfill
+count/orphan/relationship verification remain outstanding. No production database
+has been inspected or modified.
 
 ## P0-02 — authentication and project authorization progress
 
@@ -199,3 +199,13 @@ records have been modified. The next gate is exact-head CI plus review of the
 validator against representative fixture cases. A separate transactional
 backfill design remains blocked until real ownership decisions and dry-run
 approval exist.
+
+
+## Cloudflare Worker deployment configuration
+
+The Worker package is `@agri-field/worker` and its Wrangler configuration is
+`worker/wrangler.toml`. Use the root command `pnpm run deploy:worker`; Cloudflare
+Workers Builds must not invoke bare `npx wrangler deploy` from the monorepo root.
+See `docs/WORKER_DEPLOYMENT.md` for the required build configuration and
+independent exact-commit deployment verification. Dashboard settings and a
+successful Cloudflare build have not yet been verified.
