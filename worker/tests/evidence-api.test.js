@@ -3,7 +3,7 @@ import { handleEvidenceConflictApi } from '../evidence-api.js';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1 } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -14,7 +14,7 @@ function mockEnv({ farmerExists = true, evidence = null, conflict = null, upload
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && sql.includes('deleted_at IS NULL') ? { farmer_id: args[0] } : null; }
+                if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? { farmer_id: args[0], deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null } : null; }
                 if (sql.includes('FROM evidence') && sql.includes('evidence_id')) return evidence || null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) return conflict || null;
                 return null;
@@ -92,7 +92,7 @@ describe('evidence metadata', () => {
 
   it('rejects new evidence attached to a soft-deleted farmer', async () => {
     const url = new URL('https://worker.test/api/v1/evidence?project_id=project-1');
-    const env = mockEnv({ farmerExists: false });
+    const env = mockEnv({ farmerDeleted: true });
     const response = await handleEvidenceConflictApi(
       new Request(url, {
         method: 'POST',
