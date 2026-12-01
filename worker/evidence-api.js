@@ -1,7 +1,7 @@
 import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
-const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED']);
+const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED', 'APPLIED']);
 const ENTITY_TABLES = {
   FARMER: { table: 'farmers', id: 'farmer_id' },
   PLOT: { table: 'plots', id: 'plot_id' },
@@ -227,8 +227,11 @@ async function handleConflicts(request, env, context, url) {
     const writeAccess = await requireProjectAccess(context, projectId, env, 'review');
     if (!writeAccess.ok) return withCors(writeAccess.response);
     const parsed = await parseJson(request); if (!parsed.ok) return parsed.response;
+    const action = String(parsed.value.action || '').toUpperCase();
+    if (action === 'APPLY_INCOMING') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId);
     const status = String(parsed.value.resolution_status || '').toUpperCase();
-    // Only rejection is currently an executable resolution. ACCEPTED/MERGED must not close a conflict until an entity-specific, version-checked apply operation exists.
+    // Only rejection is supported as a review-only action. Applying incoming data
+    // is a separate, entity-specific operation with a version precondition.
     if (status !== 'REJECTED') return json({ error: 'resolution_action_not_supported' }, 400);
     const current = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
     if (!current) return json({ error: 'not_found' }, 404);
@@ -250,6 +253,50 @@ async function handleConflicts(request, env, context, url) {
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+
+async function applyFarmerConflictSnapshot(conflictId, body, request, env, context, projectId) {
+  const conflict = await env.DB.prepare(`SELECT * FROM conflicts WHERE conflict_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(conflictId, context.organizationId, projectId).first();
+  if (!conflict) return json({ error: 'not_found' }, 404);
+  if (conflict.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: conflict.resolution_status }, 409);
+  if (conflict.entity_type !== 'FARMER') return json({ error: 'entity_apply_not_supported', entity_type: conflict.entity_type }, 400);
+  if (!Number.isInteger(Number(conflict.current_version)) || !Number.isInteger(Number(conflict.incoming_version))) return json({ error: 'conflict_version_invalid' }, 409);
+
+  const incoming = JSON.parse(conflict.incoming_payload_json);
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || incoming.farmer_id !== conflict.entity_id ||
+      Number(incoming.version) !== Number(conflict.incoming_version)) return json({ error: 'incoming_snapshot_invalid' }, 422);
+  const current = await env.DB.prepare(`SELECT * FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(conflict.entity_id, context.organizationId, projectId).first();
+  if (!current || current.deleted_at) return json({ error: 'farmer_not_found' }, 404);
+  const expectedVersion = Number(conflict.current_version);
+  const currentVersion = Number(current.version || 1);
+  if (currentVersion !== expectedVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+
+  // Deliberately narrow allowlist: identity hashes, credit score, tenancy,
+  // lifecycle, sync metadata, attribution, timestamps and version stay server-owned.
+  const allowed = ['national_id','first_name','last_name','phone_number','gender','date_of_birth','village_name','cooperative_id'];
+  const changes = allowed.filter(field => Object.prototype.hasOwnProperty.call(incoming, field));
+  const merged = { ...current, ...Object.fromEntries(changes.map(field => [field, incoming[field]])) };
+  if (!String(merged.first_name || '').trim() || !String(merged.last_name || '').trim() || !String(merged.village_name || '').trim()) {
+    return json({ error: 'incoming_snapshot_invalid', field: 'required_farmer_fields' }, 422);
+  }
+  if (changes.some(field => incoming[field] !== null && typeof incoming[field] !== 'string')) return json({ error: 'incoming_snapshot_invalid', field: 'farmer_field_type' }, 422);
+  if (!changes.length) return json({ error: 'incoming_snapshot_has_no_applicable_fields' }, 422);
+
+  const now = new Date().toISOString();
+  const nextVersion = currentVersion + 1;
+  const assignments = [...changes.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
+  const values = [...changes.map(field => incoming[field]), context.userId, now, 'SYNCED', nextVersion,
+    conflict.entity_id, context.organizationId, projectId, expectedVersion];
+  const updateFarmer = env.DB.prepare(`UPDATE farmers SET ${assignments.join(', ')} WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(...values);
+  const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND changes() = 1`).bind(now, conflict.incoming_event_id, context.organizationId, projectId);
+  const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED')`).bind(context.userId, now, conflictId, context.organizationId, projectId, conflict.incoming_event_id);
+  const audit = env.DB.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT 'FARMER', ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED') AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED')`).bind(conflict.entity_id, context.userId, context.organizationId, projectId, request.headers.get('X-Device-ID') || null, JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id, previous_version: currentVersion, version: nextVersion }), conflictId, conflict.incoming_event_id);
+  const results = await env.DB.batch([updateFarmer, applyEvent, resolveConflict, audit]);
+  if (!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes) {
+    return json({ error: 'conflict_apply_race' }, 409);
+  }
+  return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: 'FARMER', entity_id: conflict.entity_id, version: nextVersion });
 }
 
 async function handleAudit(request, env, context, url) {
