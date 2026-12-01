@@ -111,6 +111,33 @@ try {
   assert.equal(auditAfter.count, 1);
   console.log("PASS: Miniflare D1 executes the production four-statement survey conflict batch");
 
+  // Inject failure at the final audit write in the exact production batch.
+  await db.prepare("INSERT INTO surveys (survey_id, organization_id, project_id, version, farmer_id) VALUES ('survey-rollback-1', 'org-1', 'project-1', 7, 'farmer-before')").run();
+  await db.prepare("INSERT INTO sync_events (sync_event_id, status, organization_id, project_id, entity_type, entity_id) VALUES ('event-rollback-1', 'CONFLICT', 'org-1', 'project-1', 'SURVEY', 'survey-rollback-1')").run();
+  await db.prepare("INSERT INTO conflicts (conflict_id, resolution_status, organization_id, project_id, entity_type, entity_id, incoming_event_id) VALUES ('conflict-rollback-1', 'OPEN', 'org-1', 'project-1', 'SURVEY', 'survey-rollback-1', 'event-rollback-1')").run();
+  const rollbackBatch = buildSurveyConflictBatch(db, {
+    fields: ["farmer_id"], incoming: { farmer_id: "farmer-must-not-commit" },
+    context: batchContext, projectId: "project-1", now: "2026-12-02T02:00:00.000Z",
+    nextVersion: 8, conflict: { entity_id: "survey-rollback-1", incoming_event_id: "event-rollback-1" },
+    conflictId: "conflict-rollback-1", expectedVersion: 7, evidenceGuards: [],
+    request: { headers: { get: () => "device-1" } },
+  });
+  await db.prepare(`CREATE TRIGGER fail_production_audit BEFORE INSERT ON audit_log
+    WHEN NEW.entity_id = 'survey-rollback-1'
+    BEGIN SELECT RAISE(ABORT, 'injected production audit failure'); END`).run();
+  await assert.rejects(db.batch(rollbackBatch), /injected production audit failure/);
+  const [rollbackSurvey, rollbackEvent, rollbackConflict, rollbackAudit] = await Promise.all([
+    db.prepare("SELECT farmer_id, version, sync_status FROM surveys WHERE survey_id = 'survey-rollback-1'").first(),
+    db.prepare("SELECT status FROM sync_events WHERE sync_event_id = 'event-rollback-1'").first(),
+    db.prepare("SELECT resolution_status FROM conflicts WHERE conflict_id = 'conflict-rollback-1'").first(),
+    db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_id = 'survey-rollback-1'").first(),
+  ]);
+  assert.deepEqual(rollbackSurvey, { farmer_id: "farmer-before", version: 7, sync_status: null });
+  assert.equal(rollbackEvent.status, "CONFLICT");
+  assert.equal(rollbackConflict.resolution_status, "OPEN");
+  assert.equal(rollbackAudit.count, 0);
+  console.log("PASS: Miniflare D1 rolls back the exact production survey conflict batch on audit failure");
+
 } finally {
   await mf.dispose();
 }
