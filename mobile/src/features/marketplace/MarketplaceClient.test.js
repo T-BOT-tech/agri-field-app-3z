@@ -37,6 +37,23 @@ describe('MarketplaceClient authenticated requests', () => {
     expect(options.headers.Authorization).toBe('Bearer jwt-token');
   });
 
+  it('deserializes the published schema definition while preserving its exact identity and version', async () => {
+    global.fetch.mockResolvedValueOnce(new Response(JSON.stringify({
+      schema_id: 'coffee_survey',
+      version: 4,
+      title: 'Coffee survey',
+      description: 'Field assessment',
+      schema_json: JSON.stringify({ fields: [{ id: 'yield', type: 'number', required: true }] }),
+    }), { status: 200 }));
+    const client = new MarketplaceClient({}, { baseUrl: 'https://worker.example.test' });
+    await expect(client.fetchLatestSchema('coffee_survey')).resolves.toMatchObject({
+      schema_id: 'coffee_survey',
+      version: 4,
+      title: 'Coffee survey',
+      fields: [{ id: 'yield', type: 'number', required: true }],
+    });
+  });
+
   it('fails closed when there is no authenticated session', async () => {
     sessionMocks.getAuthToken.mockResolvedValue(null);
     const client = new MarketplaceClient({}, { baseUrl: 'https://worker.example.test' });
