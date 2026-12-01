@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE TABLE IF NOT EXISTS sync_events (
   sync_event_id TEXT PRIMARY KEY,
-  idempotency_key TEXT NOT NULL UNIQUE,
+  idempotency_key TEXT NOT NULL,
   organization_id TEXT NOT NULL,
   project_id TEXT,
   actor_id TEXT,
@@ -259,5 +259,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_idempotency ON sync_queue(idemp
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_log(organization_id, project_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sync_events_entity ON sync_events(organization_id, project_id, entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_sync_events_status ON sync_events(status, received_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_events_tenant_idempotency ON sync_events(organization_id, COALESCE(project_id, ''), idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_conflicts_open ON conflicts(organization_id, project_id, resolution_status);
 CREATE INDEX IF NOT EXISTS idx_evidence_entity ON evidence(organization_id, project_id, entity_type, entity_id);
