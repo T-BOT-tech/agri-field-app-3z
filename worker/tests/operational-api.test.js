@@ -18,7 +18,7 @@ function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: nul
                 if (sql.includes('FROM farmers') && sql.includes('farmer_id')) return farmer;
                 if (sql.includes('FROM surveys') && sql.includes('COUNT(*)')) return { count: plotDependents.surveys };
                 if (sql.includes('FROM evidence') && sql.includes('COUNT(*)')) return { count: plotDependents.evidence };
-                if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2 };
+                if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2, geometry_type: 'Point', geojson_data: '{"type":"Point","coordinates":[38.7,9.0]}', area_hectares: 0.2, eudr_deforestation_risk: 'UNKNOWN' };
                 return null;
               },
               async all() { return { results: [] }; },
