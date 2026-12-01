@@ -177,6 +177,23 @@ describe('evidence upload', () => {
     expect(env._rows.some(row => row.sql.startsWith('INSERT INTO audit_log'))).toBe(false);
   });
 
+  it('rejects a second upload after the first binary upload has committed', async () => {
+    const evidence = { evidence_id: 'ev-uploaded', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-uploaded/photo.jpg', content_hash: HASH, status: 'PENDING', uploaded_at: '2026-12-01T00:00:00.000Z' };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-uploaded/upload?project_id=project-1');
+    let putCalled = false;
+    const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'PUT', body: 'x', headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '1' } }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'evidence_already_uploaded' });
+    expect(putCalled).toBe(false);
+    expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET content_type'))).toBe(false);
+  });
+
   it('locks uploads after review status changes', async () => {
     const evidence = { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-1/photo.jpg', content_hash: HASH, status: 'VERIFIED' };
     const url = new URL('https://worker.test/api/v1/evidence/ev-1/upload?project_id=project-1');
