@@ -33,11 +33,21 @@ SELECT 'tenant-scoped idempotency', CASE WHEN (SELECT COUNT(*) FROM sync_events 
 INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
 VALUES ('farmer-wrangler-1','Version Winner','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
 ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
-WHERE farmers.version < excluded.version;
+WHERE farmers.version < excluded.version
+  AND farmers.organization_id = excluded.organization_id
+  AND farmers.project_id IS excluded.project_id;
 INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
 VALUES ('farmer-wrangler-1','Stale Overwrite','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
 ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
-WHERE farmers.version < excluded.version;
+WHERE farmers.version < excluded.version
+  AND farmers.organization_id = excluded.organization_id
+  AND farmers.project_id IS excluded.project_id;
+INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
+VALUES ('farmer-wrangler-1','Cross Tenant Overwrite','Bekele','Kebele 01','qr-wrangler-1','org-other','project-other',3)
+ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
+WHERE farmers.version < excluded.version
+  AND farmers.organization_id = excluded.organization_id
+  AND farmers.project_id IS excluded.project_id;
 INSERT INTO _migration_test_assertions
-SELECT 'conditional version upsert', CASE WHEN (SELECT first_name='Version Winner' AND version=2 FROM farmers WHERE farmer_id='farmer-wrangler-1') THEN 1 ELSE 0 END;
+SELECT 'conditional version upsert preserves tenant owner', CASE WHEN (SELECT first_name='Version Winner' AND version=2 AND organization_id='org-v' AND project_id='project-v' FROM farmers WHERE farmer_id='farmer-wrangler-1') THEN 1 ELSE 0 END;
 
