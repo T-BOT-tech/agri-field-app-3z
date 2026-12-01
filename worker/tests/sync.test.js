@@ -135,6 +135,19 @@ describe('handleSyncIngest', () => {
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
   });
 
+  it('rejects survey projection fields that disagree with schema answers', async () => {
+    const payload = surveyPayload();
+    payload.estimated_yield_kg = 99;
+    payload.merkle_proof_hash = await generateSurveyProofV2(payload);
+    const db = mockDb({ surveySchema });
+    const response = await handleSyncIngest(request(payload, 'event-survey-projection-mismatch', 'SURVEY'), { DB: db }, context);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      status: 'REJECTED', reason: 'survey_answer_projection_mismatch', field: 'estimated_yield_kg',
+    });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
   it('continues to accept a valid legacy v1 survey proof for offline compatibility', async () => {
     const payload = surveyPayload();
     payload.merkle_proof_hash = await generateMerkleProof({
