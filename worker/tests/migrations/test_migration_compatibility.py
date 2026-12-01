@@ -333,6 +333,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
 
         # Successful ordered batch: each transition is gated by the previous.
         seed()
+        db.commit()
         db.execute("BEGIN")
         db.execute(update_survey)
         self.assertEqual(db.execute("SELECT changes()").fetchone()[0], 1)
@@ -351,6 +352,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         # Simulate an audit insert failure. D1 batch semantics require all
         # earlier statements in the batch to roll back as well.
         seed()
+        db.commit()
         db.execute("""CREATE TRIGGER reject_audit BEFORE INSERT ON audit_log
           BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
         with self.assertRaisesRegex(sqlite3.IntegrityError, "audit unavailable"):
