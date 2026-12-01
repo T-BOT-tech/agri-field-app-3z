@@ -479,6 +479,31 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         )
         db.close()
 
+    def test_read_only_ownership_inventory_reports_zero_for_all_empty_tables(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        inventory = (FIXTURES / "P0_01B_OWNERSHIP_INVENTORY.sql").read_text(encoding="utf-8")
+        pending = ""
+        result_sets = []
+        for line in inventory.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                pending = ""
+                if statement:
+                    cursor = db.execute(statement)
+                    if cursor.description:
+                        result_sets.append(cursor.fetchall())
+        self.assertEqual(pending.strip(), "")
+        self.assertEqual(len(result_sets), 7)
+        summary = {row[0]: row[1:] for row in result_sets[6]}
+        self.assertEqual(set(summary), {
+            "farmers", "plots", "surveys", "survey_schemas",
+            "marketplace_templates", "sync_queue", "audit_log",
+        })
+        self.assertTrue(all(counts == (0, 0) for counts in summary.values()))
+        db.close()
+
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
         db = sqlite3.connect(":memory:")
         with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
