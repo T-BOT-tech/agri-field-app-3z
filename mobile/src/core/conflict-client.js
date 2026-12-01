@@ -39,8 +39,15 @@ export async function fetchConflictDetails(conflictId, env = process.env) {
 
 
 // Reject only the incoming event; the operational entity remains unchanged.
-// Apply only the server-stored incoming snapshot for a FARMER conflict.
+// Apply only server-stored snapshots through entity-specific backend validation.
 export async function applyIncomingFarmerConflict(conflictId, env = process.env) {
+  if (!conflictId) throw new Error('conflict_id_required');
+  const projectId = await getProjectId();
+  if (!projectId) throw new Error('project_required');
+  return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env, { method: 'PUT', body: { action: 'APPLY_INCOMING' } });
+}
+
+export async function applyIncomingPlotConflict(conflictId, env = process.env) {
   if (!conflictId) throw new Error('conflict_id_required');
   const projectId = await getProjectId();
   if (!projectId) throw new Error('project_required');
