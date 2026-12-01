@@ -141,8 +141,10 @@ the current scope. No source rows are updated, and the report always states zero
 mutations.
 
 For `survey_schemas` and `marketplace_templates`, a non-null organization with a
-null project is valid organization-wide scope. Their counts therefore mark such
-rows as complete while retaining `missing_project` as a raw diagnostic count.
+null project is valid organization-wide scope. Such rows are not ownership-review
+candidates; only rows missing an organization require an explicit mapping decision.
+Their counts mark organization-wide rows as complete while retaining
+`missing_project` as a raw diagnostic count.
 For other tables, complete scope requires both organization and project IDs.
 The report identifies this distinction with `project_optional` per table.
 
