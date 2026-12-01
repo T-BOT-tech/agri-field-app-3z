@@ -91,6 +91,21 @@ export async function handleSyncIngest(request, env, context) {
     if (replay) return replayResponse(replay);
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
+    if (entityType === 'FARMER' && existing?.deleted_at) return json({ status: 'REJECTED', reason: 'resource_deleted' }, 404);
+
+    // Client sync payloads contain local row metadata. Rebuild server-owned
+    // tenancy, actor, lifecycle and synchronization fields from trusted context.
+    const serverNow = new Date().toISOString();
+    payload.organization_id = context.organizationId;
+    payload.project_id = projectId;
+    payload.created_by = existing?.created_by || context.userId;
+    payload.updated_by = context.userId;
+    payload.created_at = existing?.created_at || serverNow;
+    payload.updated_at = serverNow;
+    payload.sync_status = 'SYNCED';
+    payload.device_id = request.headers.get('X-Device-ID') || context.deviceId || null;
+    if (entityType === 'FARMER') payload.deleted_at = existing?.deleted_at || null;
+
     const referenceCandidate = { ...(existing || {}), ...payload };
     if (!(await syncReferencesBelongToProject(env, context, projectId, entityType, referenceCandidate))) {
       return json({ status: 'REJECTED', reason: 'reference_not_found' }, 404);
