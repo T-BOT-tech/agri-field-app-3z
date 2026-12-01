@@ -28,3 +28,16 @@ INSERT OR IGNORE INTO sync_events (sync_event_id,idempotency_key,organization_id
 VALUES ('event-duplicate','shared-key','org-a','project-a','FARMER','farmer-c','CREATE','{}');
 INSERT INTO _migration_test_assertions
 SELECT 'tenant-scoped idempotency', CASE WHEN (SELECT COUNT(*) FROM sync_events WHERE idempotency_key='shared-key')=2 THEN 1 ELSE 0 END;
+
+-- Verify that equal/older versions cannot overwrite a row after it advances.
+INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
+VALUES ('farmer-wrangler-1','Version Winner','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
+ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
+WHERE farmers.version < excluded.version;
+INSERT INTO farmers (farmer_id,first_name,last_name,village_name,qr_code_hash,organization_id,project_id,version)
+VALUES ('farmer-wrangler-1','Stale Overwrite','Bekele','Kebele 01','qr-wrangler-1','org-v','project-v',2)
+ON CONFLICT (farmer_id) DO UPDATE SET first_name=excluded.first_name,version=excluded.version
+WHERE farmers.version < excluded.version;
+INSERT INTO _migration_test_assertions
+SELECT 'conditional version upsert', CASE WHEN (SELECT first_name='Version Winner' AND version=2 FROM farmers WHERE farmer_id='farmer-wrangler-1') THEN 1 ELSE 0 END;
+
