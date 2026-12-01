@@ -233,6 +233,8 @@ describe('survey agent relationship boundaries', () => {
     };
   }
 
+  const agentContext = { ...context, userId: 'agent-1' };
+
   const survey = {
     farmer_id: 'farmer-1',
     agent_id: 'agent-1',
@@ -242,7 +244,7 @@ describe('survey agent relationship boundaries', () => {
 
   it('accepts a survey attributed to an active field agent in the same project', async () => {
     const env = referenceEnv({ user_id: 'agent-1', role: 'FIELD_AGENT', status: 'ACTIVE' });
-    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
+    await expect(syncReferencesBelongToProject(env, agentContext, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
     expect(env.calls.some(call => call.query.includes("role IN ('MANAGER', 'FIELD_AGENT')") && call.args.join('|') === 'project-1|agent-1')).toBe(true);
   });
 
@@ -251,9 +253,16 @@ describe('survey agent relationship boundaries', () => {
     await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
   });
 
+
+  it('rejects attribution to another active member even when that member has an operational role', async () => {
+    const env = referenceEnv({ user_id: 'agent-1', role: 'FIELD_AGENT', status: 'ACTIVE' });
+    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+    expect(env.calls.some(call => call.query.includes('FROM project_members'))).toBe(false);
+  });
+
   it('rejects a survey attributed to a user who is not an active project member', async () => {
     const env = referenceEnv(null);
-    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+    await expect(syncReferencesBelongToProject(env, agentContext, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
   });
 
   it('rejects surveys attributed to read-only or reviewer project members', async () => {
@@ -270,7 +279,7 @@ describe('survey agent relationship boundaries', () => {
 
   it('rejects surveys without an agent identity', async () => {
     const env = referenceEnv(null);
-    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', { ...survey, agent_id: null })).resolves.toBe(false);
+    await expect(syncReferencesBelongToProject(env, agentContext, 'project-1', 'SURVEY', { ...survey, agent_id: null })).resolves.toBe(false);
   });
 });
 
