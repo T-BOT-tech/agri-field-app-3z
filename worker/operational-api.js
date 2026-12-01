@@ -49,6 +49,11 @@ async function listOrGet(env, context, url, config, projectId, id) {
   return json({ data: results || [], limit, offset });
 }
 
+const SERVER_MANAGED_FIELDS = new Set([
+  'organization_id', 'project_id', 'created_by', 'updated_by', 'created_at',
+  'updated_at', 'deleted_at', 'sync_status', 'device_id', 'version',
+]);
+
 async function create(request, env, context, config, projectId) {
   const body = await parseJson(request);
   if (!body.ok) return body.response;
@@ -59,7 +64,22 @@ async function create(request, env, context, config, projectId) {
   }
   const id = String(body.value[config.id] || crypto.randomUUID());
   const now = new Date().toISOString();
-  const values = { ...body.value, [config.id]: id, organization_id: context.organizationId, project_id: projectId, created_by: context.userId, updated_by: context.userId, created_at: body.value.created_at || now, updated_at: now, version: 1 };
+  const values = Object.fromEntries(config.fields
+    .filter((field) => !SERVER_MANAGED_FIELDS.has(field) && Object.prototype.hasOwnProperty.call(body.value, field))
+    .map((field) => [field, body.value[field]]));
+  Object.assign(values, {
+    [config.id]: id,
+    organization_id: context.organizationId,
+    project_id: projectId,
+    created_by: context.userId,
+    updated_by: context.userId,
+    created_at: now,
+    updated_at: now,
+    version: 1,
+    sync_status: 'PENDING',
+    device_id: request.headers.get('X-Device-ID') || context.deviceId || null,
+  });
+  if (config.table === 'farmers') values.deleted_at = null;
   const columns = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(values, field));
   const placeholders = columns.map(() => '?').join(', ');
   try {
@@ -84,8 +104,10 @@ async function update(request, env, context, config, projectId, id) {
   const expectedVersion = body.value.version === undefined ? Number(current.version || 1) : Number(body.value.version);
   const currentVersion = Number(current.version || 1);
   if (!Number.isInteger(expectedVersion) || expectedVersion !== currentVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
-  const protectedFields = new Set(['organization_id','project_id','created_by','created_at',config.id]);
-  const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field) && field !== 'version');
+  const protectedFields = new Set([...SERVER_MANAGED_FIELDS, config.id]);
+  const attemptedProtectedField = config.fields.find((field) => protectedFields.has(field) && Object.prototype.hasOwnProperty.call(body.value, field));
+  if (attemptedProtectedField) return json({ error: 'field_managed_by_server', field: attemptedProtectedField }, 400);
+  const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field));
   if (!changes.length) return json(current);
   const nextVersion = currentVersion + 1;
   const assignments = [...changes.map((field) => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'version = ?'];
