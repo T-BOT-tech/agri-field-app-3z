@@ -12,23 +12,21 @@ const mf = new Miniflare({
 
 try {
   const db = await mf.getD1Database("DB");
-  await db.exec(`
-    CREATE TABLE evidence (
-      evidence_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-      project_id TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT
-    );
-    CREATE TABLE surveys (
-      survey_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-      project_id TEXT NOT NULL, photo_manifest_json TEXT
-    );
-    CREATE TABLE sync_events (
-      sync_event_id TEXT PRIMARY KEY, status TEXT NOT NULL
-    );
-    CREATE TABLE conflicts (
-      conflict_id TEXT PRIMARY KEY, resolution_status TEXT NOT NULL
-    );
-    CREATE TABLE audit_log (id INTEGER PRIMARY KEY, action TEXT NOT NULL);
-  `);
+  await db.prepare(`CREATE TABLE evidence (
+    evidence_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
+    project_id TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT
+  )`).run();
+  await db.prepare(`CREATE TABLE surveys (
+    survey_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
+    project_id TEXT NOT NULL, photo_manifest_json TEXT
+  )`).run();
+  await db.prepare(`CREATE TABLE sync_events (
+    sync_event_id TEXT PRIMARY KEY, status TEXT NOT NULL
+  )`).run();
+  await db.prepare(`CREATE TABLE conflicts (
+    conflict_id TEXT PRIMARY KEY, resolution_status TEXT NOT NULL
+  )`).run();
+  await db.prepare("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, action TEXT NOT NULL)").run();
 
   const rejectionSql = `
     UPDATE evidence SET status = ?, updated_at = ?
@@ -53,10 +51,8 @@ try {
 
   await db.prepare("INSERT INTO sync_events VALUES ('event-1', 'CONFLICT')").run();
   await db.prepare("INSERT INTO conflicts VALUES ('conflict-1', 'OPEN')").run();
-  await db.exec(`
-    CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log
-    BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END;
-  `);
+  await db.prepare(`CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log
+    BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END`).run();
   await assert.rejects(db.batch([
     db.prepare("UPDATE evidence SET updated_at = 'changed' WHERE evidence_id = 'ev-1'"),
     db.prepare("UPDATE sync_events SET status = 'APPLIED' WHERE sync_event_id = 'event-1'"),
