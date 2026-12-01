@@ -88,3 +88,17 @@ Before implementing survey apply, complete these steps in order:
 8. Only then expose the survey action in mobile Conflict Review.
 
 Until these prerequisites pass Worker CI and the local D1 regression suite, SURVEY `APPLY_INCOMING` must continue returning `entity_apply_not_supported`.
+
+
+## Versioned survey integrity proof
+
+Survey sync now supports a versioned integrity proof without invalidating already-captured offline surveys:
+
+- **Proof v1:** the existing unprefixed 64-character SHA-256 proof remains accepted using the exact legacy concatenation algorithm. It is retained only for backward compatibility with surveys already captured by older mobile clients.
+- **Proof v2:** new mobile surveys use a self-identifying `v2:<sha256>` proof over a canonical JSON envelope containing survey ID, farmer/plot references, agent ID, exact schema ID/version, yield and harvest values, pest level, duration, form answers, confidence, photo manifest, and GPS coordinates/accuracy.
+- Nested JSON object keys in `form_data_json` and `photo_manifest_json` are canonicalized; array order is preserved. Missing optional fields are represented as explicit nulls.
+- The proof deliberately excludes server-owned tenancy, actor, device, sync lifecycle, timestamps, and server version. The server remains authoritative for these values; in particular, client `created_at` is replaced with the server receive timestamp after proof verification.
+- V2 tampering returns HTTP 422 `tampered_data` with `proof_version: 2`; unknown proof encodings fail closed with `unsupported_proof_version`.
+- The mobile survey form now emits v2 proofs. No schema migration is needed because the proof version is encoded in the proof string itself.
+
+This closes the partial-field proof gap for new captures. It does not by itself complete schema-answer validation or evidence-object reconciliation; survey conflict application remains disabled until those separate controls are implemented.
