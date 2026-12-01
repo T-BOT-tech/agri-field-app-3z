@@ -7,13 +7,15 @@ import { idFieldForEntity, tableForEntity } from '@agri-field/shared';
 const MAX_RETRIES = 6;
 const BASE_DELAY_MS = 2000;
 const MAX_DELAY_MS = 5 * 60 * 1000;
+const RECEIVED_RETRY_AFTER_MS = 60 * 1000;
 
 function legacyIdempotencyKey(queueId) { return `legacy-sync-${queueId}`; }
 
 export class OfflineSyncManager {
-  constructor(db, { pollIntervalMs = 15000, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict, processEvidenceQueue: evidenceQueueProcessor = null } = {}) {
+  constructor(db, { pollIntervalMs = 15000, receivedRetryAfterMs = RECEIVED_RETRY_AFTER_MS, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict, processEvidenceQueue: evidenceQueueProcessor = null } = {}) {
     this.db = db;
     this.pollIntervalMs = pollIntervalMs;
+    this.receivedRetryAfterMs = receivedRetryAfterMs;
     this.getAuthToken = getAuthToken;
     this.getProjectId = getProjectId;
     this.getDeviceId = getDeviceId;
@@ -39,6 +41,7 @@ export class OfflineSyncManager {
     if (this._isSyncing) return;
     this._isSyncing = true;
     try {
+      await this.recoverInterruptedQueue();
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
       for (const item of pending.sort((a, b) => a.priority - b.priority)) await this._processItem(item);
       if (this.evidenceQueueProcessor) await this.evidenceQueueProcessor(this.db, process.env);
@@ -47,6 +50,29 @@ export class OfflineSyncManager {
     } finally {
       this._isSyncing = false;
     }
+  }
+
+  async recoverInterruptedQueue(now = Date.now()) {
+    const processing = await this.db.query('sync_queue').find({ status: 'PROCESSING' });
+    const received = await this.db.query('sync_queue').find({ status: 'RECEIVED' });
+    for (const item of processing) {
+      await this.db.query('sync_queue').update(
+        { queue_id: item.queue_id },
+        { status: 'PENDING', last_error: 'recovered_after_interruption', updated_at: new Date(now).toISOString() },
+      );
+    }
+    for (const item of received) {
+      const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+      if (!Number.isFinite(updatedAt) || now - updatedAt < this.receivedRetryAfterMs) continue;
+      await this.db.query('sync_queue').update(
+        { queue_id: item.queue_id },
+        { status: 'PENDING', last_error: item.last_error || 'received_replay_due', updated_at: new Date(now).toISOString() },
+      );
+    }
+    return { processingRecovered: processing.length, receivedRequeued: received.filter(item => {
+      const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+      return !Number.isFinite(updatedAt) || now - updatedAt >= this.receivedRetryAfterMs;
+    }).length };
   }
 
   async _getContext() {
