@@ -369,6 +369,62 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0], 0)
         db.close()
 
+    def test_read_only_ownership_inventory_reports_unassigned_rows_and_relationships(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash)
+               VALUES (?, ?, ?, ?, ?)""",
+            ("farmer-inventory-1", "Test", "Farmer", "Village", "qr-inventory-1"),
+        )
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, farmer_id, area_hectares, geometry_type, geojson_data)
+               VALUES (?, ?, ?, ?, ?)""",
+            ("plot-inventory-1", "farmer-inventory-1", 1.0, "Polygon", '{"type":"Polygon"}'),
+        )
+        db.execute(
+            """INSERT INTO surveys
+               (survey_id, plot_id, farmer_id, agent_id, schema_id, schema_version,
+                survey_duration_seconds, form_data_json, merkle_proof_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("survey-inventory-1", "plot-inventory-1", "farmer-inventory-1",
+             "agent-1", "schema-1", 1, 60, "{}", "proof-1"),
+        )
+        db.commit()
+
+        inventory = (FIXTURES / "P0_01B_OWNERSHIP_INVENTORY.sql").read_text(encoding="utf-8")
+        pending = ""
+        result_sets = []
+        for line in inventory.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                pending = ""
+                if statement:
+                    cursor = db.execute(statement)
+                    if cursor.description:
+                        result_sets.append(cursor.fetchall())
+        self.assertEqual(pending.strip(), "")
+        self.assertEqual(len(result_sets), 7)
+        self.assertEqual(result_sets[0][0][0], "farmer-inventory-1")
+        self.assertEqual(result_sets[1][0][0], "plot-inventory-1")
+        self.assertEqual(result_sets[1][0][-1], "RELATIONSHIP_REQUIRES_REVIEW")
+        self.assertEqual(result_sets[2][0][0], "survey-inventory-1")
+        self.assertEqual(result_sets[2][0][-1], "RELATIONSHIP_REQUIRES_REVIEW")
+        summary = {row[0]: row[1:] for row in result_sets[6]}
+        self.assertEqual(summary["farmers"], (1, 1))
+        self.assertEqual(summary["plots"], (1, 1))
+        self.assertEqual(summary["surveys"], (1, 1))
+        # The inventory is read-only: no tenant values were populated.
+        self.assertEqual(
+            db.execute("SELECT organization_id, project_id FROM farmers WHERE farmer_id = ?",
+                       ("farmer-inventory-1",)).fetchone(),
+            (None, None),
+        )
+        db.close()
+
     def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
         db = sqlite3.connect(":memory:")
         with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
