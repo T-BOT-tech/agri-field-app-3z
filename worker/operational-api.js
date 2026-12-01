@@ -104,7 +104,7 @@ async function update(request, env, context, config, projectId, id) {
   const expectedVersion = body.value.version === undefined ? Number(current.version || 1) : Number(body.value.version);
   const currentVersion = Number(current.version || 1);
   if (!Number.isInteger(expectedVersion) || expectedVersion !== currentVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
-  const protectedFields = new Set([...SERVER_MANAGED_FIELDS, config.id]);
+  const protectedFields = new Set([...SERVER_MANAGED_FIELDS].filter((field) => field !== 'version').concat(config.id));
   const attemptedProtectedField = config.fields.find((field) => protectedFields.has(field) && Object.prototype.hasOwnProperty.call(body.value, field));
   if (attemptedProtectedField) return json({ error: 'field_managed_by_server', field: attemptedProtectedField }, 400);
   const changes = config.fields.filter((field) => Object.prototype.hasOwnProperty.call(body.value, field) && !protectedFields.has(field));
