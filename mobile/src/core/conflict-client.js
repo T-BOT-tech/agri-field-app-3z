@@ -10,8 +10,8 @@ function apiBase(env = process.env) {
   return String(value).replace(/\/$/, '');
 }
 
-async function request(path, env = process.env) {
-  const [token, projectId] = await Promise.all([getAuthToken(), getProjectId()]);
+async function request(path, projectId, env = process.env) {
+  const token = await getAuthToken();
   if (!token) throw new Error('authentication_required');
   if (!projectId) throw new Error('project_required');
   const response = await fetch(`${apiBase(env)}${path}`, {
@@ -27,7 +27,7 @@ async function request(path, env = process.env) {
 export async function fetchOpenConflicts(env = process.env) {
   const projectId = await getProjectId();
   if (!projectId) throw new Error('project_required');
-  const result = await request(`/api/v1/conflicts?project_id=${encodeURIComponent(projectId)}&status=OPEN`, env);
+  const result = await request(`/api/v1/conflicts?project_id=${encodeURIComponent(projectId)}&status=OPEN`, projectId, env);
   return Array.isArray(result?.data) ? result.data : [];
 }
 
@@ -35,5 +35,5 @@ export async function fetchConflictDetails(conflictId, env = process.env) {
   if (!conflictId) throw new Error('conflict_id_required');
   const projectId = await getProjectId();
   if (!projectId) throw new Error('project_required');
-  return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, env);
+  return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env);
 }
