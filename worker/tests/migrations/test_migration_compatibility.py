@@ -280,8 +280,8 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             CREATE TABLE surveys (survey_id TEXT PRIMARY KEY, organization_id TEXT,
               project_id TEXT, version INTEGER);
             CREATE TABLE conflicts (conflict_id TEXT PRIMARY KEY, organization_id TEXT,
-              project_id TEXT, entity_type TEXT, entity_id TEXT, resolution_status TEXT,
-              resolved_by TEXT, resolved_at TEXT);
+              project_id TEXT, entity_type TEXT, entity_id TEXT, incoming_event_id TEXT NOT NULL,
+              resolution_status TEXT, resolved_by TEXT, resolved_at TEXT);
             CREATE TABLE sync_events (sync_event_id TEXT PRIMARY KEY, organization_id TEXT,
               project_id TEXT, entity_type TEXT, entity_id TEXT, status TEXT,
               applied_at TEXT, error_json TEXT);
@@ -296,7 +296,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             db.execute("DELETE FROM conflicts")
             db.execute("DELETE FROM sync_events")
             db.execute("INSERT INTO surveys VALUES ('survey-1','org-1','project-1',2)")
-            db.execute("INSERT INTO conflicts VALUES ('conflict-1','org-1','project-1','SURVEY','survey-1','OPEN',NULL,NULL)")
+            db.execute("INSERT INTO conflicts VALUES ('conflict-1','org-1','project-1','SURVEY','survey-1','event-1','OPEN',NULL,NULL)")
             db.execute("INSERT INTO sync_events VALUES ('event-1','org-1','project-1','SURVEY','survey-1','CONFLICT',NULL,NULL)")
 
         update_survey = """UPDATE surveys SET version = 3
