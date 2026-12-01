@@ -3,7 +3,7 @@ import { handleOperationalApi } from '../operational-api.js';
 
 const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
 
-function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true } = {}) {
+function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true, memberRole = 'MANAGER' } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -14,7 +14,7 @@ function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: nul
             return {
               async first() {
                 if (sql.includes('FROM projects')) return project ? { id: args[0], organization_id: 'org-1', status: 'ACTIVE' } : null;
-                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: 'MANAGER' };
+                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
                 if (sql.includes('FROM farmers') && sql.includes('farmer_id')) return farmer;
                 if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2 };
                 return null;
@@ -70,6 +70,15 @@ describe('operational API boundaries', () => {
     const response = await handleOperationalApi(request('PUT', target.pathname + target.search, { farmer_id: 'farmer-other', version: 2 }), env, context, target);
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'farmer_not_found' });
+  });
+
+  it('blocks field agents from deleting project records', async () => {
+    const env = mockEnv({ memberRole: 'FIELD_AGENT' });
+    const fieldAgent = { ...context, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, fieldAgent, target);
+    expect(response.status).toBe(403);
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at') || call.sql.startsWith('DELETE FROM plots'))).toBe(false);
   });
 
   it('forces tenant and actor fields on farmer creation', async () => {
