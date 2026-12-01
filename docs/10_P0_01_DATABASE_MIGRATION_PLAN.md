@@ -76,3 +76,21 @@ No client-supplied organization/project ID is trusted by itself.
 ### P0-03 — authenticated idempotent sync
 
 Replace the current trust-based ingest path with authenticated, tenant-scoped, idempotent event processing and explicit conflict preservation.
+
+
+## Migration compatibility test gate (2026-12-01)
+
+A read-only audit identified two distinct schema paths:
+
+- `worker/schema.sql` is the canonical schema for a fresh D1 database.
+- `worker/migrations/0001_platform_foundation.sql` and `0002_evidence_storage_hardening.sql` are an upgrade chain for the historical pre-platform schema.
+
+They must not be combined. The legacy migration chain cannot initialize an empty database because `0001` alters legacy operational tables such as `farmers`; applying the chain after the current canonical schema also fails because tenant and evidence metadata columns already exist.
+
+The SQLite compatibility harness is in `worker/tests/migrations/`. Run it with:
+
+```sh
+pnpm run test:migrations
+```
+
+It checks legacy upgrade/data preservation, the canonical fresh-schema path, and the two unsupported combinations. The harness does not contact Cloudflare, inspect remote migration history, or validate Wrangler's remote migration runner. Production migrations and deployment remain blocked pending independent verification of the actual D1 state and Wrangler-level disposable-database coverage.

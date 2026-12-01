@@ -1,0 +1,137 @@
+"""SQLite compatibility tests for the D1 schema and migration paths.
+
+These tests execute the checked-in SQL with SQLite, the engine underlying D1.
+They do not contact Cloudflare or prove Wrangler's remote migration bookkeeping.
+"""
+from pathlib import Path
+import sqlite3
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+WORKER = REPO_ROOT / "worker"
+MIGRATIONS = WORKER / "migrations"
+FIXTURES = WORKER / "tests" / "migrations"
+
+
+def run_sql(connection: sqlite3.Connection, path: Path) -> None:
+    connection.executescript(path.read_text(encoding="utf-8"))
+
+
+def columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')}
+
+
+class D1MigrationCompatibilityTests(unittest.TestCase):
+    def test_legacy_database_upgrades_through_both_migrations_and_preserves_rows(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, FIXTURES / "legacy_schema.sql")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash)
+               VALUES (?, ?, ?, ?, ?)""",
+            ("farmer-legacy-1", "Aster", "Bekele", "Kebele 01", "qr-hash-1"),
+        )
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, farmer_id, area_hectares, geometry_type, geojson_data)
+               VALUES (?, ?, ?, ?, ?)""",
+            ("plot-legacy-1", "farmer-legacy-1", 1.25, "Polygon", '{"type":"Polygon"}'),
+        )
+        db.execute(
+            """INSERT INTO surveys
+               (survey_id, plot_id, farmer_id, agent_id, schema_id, schema_version,
+                survey_duration_seconds, form_data_json, merkle_proof_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("survey-legacy-1", "plot-legacy-1", "farmer-legacy-1", "agent-1",
+             "crop-survey", 1, 120, "{}", "proof-1"),
+        )
+        db.commit()
+
+        run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
+        run_sql(db, MIGRATIONS / "0002_evidence_storage_hardening.sql")
+
+        self.assertEqual(
+            db.execute("SELECT first_name, last_name FROM farmers WHERE farmer_id = ?",
+                       ("farmer-legacy-1",)).fetchone(),
+            ("Aster", "Bekele"),
+        )
+        self.assertEqual(
+            db.execute("SELECT area_hectares FROM plots WHERE plot_id = ?",
+                       ("plot-legacy-1",)).fetchone(),
+            (1.25,),
+        )
+        self.assertEqual(
+            db.execute("SELECT merkle_proof_hash FROM surveys WHERE survey_id = ?",
+                       ("survey-legacy-1",)).fetchone(),
+            ("proof-1",),
+        )
+
+        # The migration plan intentionally does not guess tenant ownership.
+        self.assertIsNone(
+            db.execute("SELECT organization_id FROM farmers WHERE farmer_id = ?",
+                       ("farmer-legacy-1",)).fetchone()[0]
+        )
+        self.assertEqual(
+            db.execute("SELECT version FROM farmers WHERE farmer_id = ?",
+                       ("farmer-legacy-1",)).fetchone()[0],
+            1,
+        )
+
+        for table in ("organizations", "users", "projects", "project_members",
+                      "sync_events", "conflicts", "evidence"):
+            self.assertIn(table, {
+                row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            })
+
+        evidence_columns = columns(db, "evidence")
+        self.assertTrue({"content_type", "content_length", "storage_etag", "uploaded_at"}
+                        .issubset(evidence_columns))
+        self.assertEqual(
+            db.execute("PRAGMA foreign_keys").fetchone()[0],
+            1,
+        )
+        db.close()
+
+    def test_canonical_schema_is_a_valid_fresh_database_path(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+
+        self.assertIn("organization_id", columns(db, "farmers"))
+        self.assertIn("version", columns(db, "surveys"))
+        self.assertTrue(
+            {"content_type", "content_length", "storage_etag", "uploaded_at"}
+            .issubset(columns(db, "evidence"))
+        )
+        self.assertIn(
+            "idx_sync_events_entity",
+            {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            )},
+        )
+        db.close()
+
+    def test_empty_database_cannot_be_upgraded_by_legacy_migration_chain(self):
+        db = sqlite3.connect(":memory:")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: farmers"):
+            run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
+        db.close()
+
+    def test_canonical_schema_must_not_be_followed_by_legacy_migration_0001(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "duplicate column name"):
+            run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
+        db.close()
+
+    def test_canonical_schema_must_not_be_followed_by_evidence_migration_0002(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, WORKER / "schema.sql")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "duplicate column name"):
+            run_sql(db, MIGRATIONS / "0002_evidence_storage_hardening.sql")
+        db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

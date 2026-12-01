@@ -1,0 +1,44 @@
+# D1 migration compatibility tests
+
+Run from the repository root:
+
+```sh
+pnpm run test:migrations
+```
+
+The test suite executes the checked-in SQLite SQL using Python's standard-library
+`sqlite3` module. D1 uses SQLite, so this validates SQL syntax and the schema
+compatibility paths without connecting to Cloudflare or requiring credentials.
+
+## Starting states covered
+
+| Starting state | Expected result |
+|---|---|
+| Historical pre-platform schema | `0001_platform_foundation.sql` then `0002_evidence_storage_hardening.sql` succeeds |
+| Empty database | Applying `0001` fails because the legacy operational tables do not exist |
+| Current canonical `worker/schema.sql` | Fresh schema initializes successfully; applying `0001` or `0002` afterward fails on duplicate columns |
+
+The legacy fixture is based on `worker/schema.sql` at commit
+`38dce9d36d8084865026a2a4d7833e08f3db3e89`, before the platform foundation.
+The upgrade test inserts representative farmer, plot, and survey records and
+checks that the migration preserves them. It also checks that legacy tenant
+ownership remains NULL, as required by
+`docs/10_P0_01_DATABASE_MIGRATION_PLAN.md`.
+
+## Important limitations
+
+These tests do **not**:
+- connect to a Cloudflare account or inspect the production D1 database;
+- exercise Wrangler's migration-history table or remote migration runner;
+- prove that a partially interrupted remote migration is recoverable;
+- authorize applying migrations to production.
+
+The current repository has two distinct schema paths: `worker/schema.sql` is
+the canonical fresh-database schema, while `worker/migrations/*.sql` upgrades
+the historical pre-platform schema. Do not combine them. The migration chain
+is not a valid bootstrap for an empty database, and the canonical schema must
+not be followed by migrations `0001` or `0002`.
+
+Production migration and deployment remain blocked until the real D1 starting
+state and migration history are independently verified and a Wrangler-level
+disposable-database test is added.
