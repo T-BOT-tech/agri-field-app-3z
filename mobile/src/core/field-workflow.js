@@ -112,7 +112,13 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
     const now = new Date().toISOString();
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
-      await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
+      const metadata = await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
+      if (metadata.evidence_id !== item.evidence_id) throw new Error('evidence_id_mismatch');
+      if (metadata.uploaded_at) {
+        await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
+        uploaded += 1;
+        continue;
+      }
       const bytes = await readBytes(item.local_uri);
       if (bytes.byteLength !== item.content_length) throw new Error('local_content_length_mismatch');
       await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
