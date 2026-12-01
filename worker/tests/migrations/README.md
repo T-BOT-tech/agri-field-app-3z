@@ -14,7 +14,7 @@ compatibility paths without connecting to Cloudflare or requiring credentials.
 
 | Starting state | Expected result |
 |---|---|
-| Historical pre-platform schema | `0001_platform_foundation.sql` then `0002_evidence_storage_hardening.sql` succeeds |
+| Historical pre-platform schema | `0001_platform_foundation.sql`, `0002_evidence_storage_hardening.sql`, then `0003_sync_event_tenant_idempotency.sql` succeeds |
 | Empty database | Applying `0001` fails because the legacy operational tables do not exist |
 | Current canonical `worker/schema.sql` | Fresh schema initializes successfully; applying `0001` or `0002` afterward fails on duplicate columns |
 
