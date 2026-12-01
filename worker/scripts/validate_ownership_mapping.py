@@ -218,6 +218,7 @@ def main() -> int:
                 WHERE s.organization_id IS NULL OR s.project_id IS NULL
                    OR f.farmer_id IS NULL OR f.organization_id IS NULL OR f.project_id IS NULL
                    OR (s.plot_id IS NOT NULL AND p.plot_id IS NULL)
+                   OR (s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND p.farmer_id IS NULL)
                    OR (s.plot_id IS NOT NULL AND p.plot_id IS NOT NULL AND (p.organization_id IS NULL OR p.project_id IS NULL))
                    OR (s.plot_id IS NOT NULL AND p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id)
                    OR (s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id)
