@@ -87,8 +87,8 @@ export async function handleSyncIngest(request, env, context) {
     } catch { return json({ status: 'REJECTED', reason: 'invalid_geojson' }, 422); }
   }
   try {
-    const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
-    if (replay) return replayResponse(replay);
+    const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json, entity_type, entity_id FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
+    if (replay) return replayResponse(replay, entityType, entityId, payload);
     const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
     if (entityType === 'FARMER' && existing?.deleted_at) return json({ status: 'REJECTED', reason: 'resource_deleted' }, 404);
@@ -161,14 +161,23 @@ export async function handleSyncIngest(request, env, context) {
     return json({ status: 'SUCCESS', event_id: eventId, version: incomingVersion });
   } catch (err) {
     if (isUniqueConstraintError(err)) {
-      const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
-      if (replay) return replayResponse(replay);
+      const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json, entity_type, entity_id FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
+      if (replay) return replayResponse(replay, entityType, entityId, payload);
     }
     return json({ status: 'ERROR', reason: String(err.message || err) }, 500);
   }
 }
 
-function replayResponse(event) {
+function replayResponse(event, entityType, entityId, incomingPayload) {
+  if (event.entity_type && event.entity_type !== entityType) return json({ status: 'REJECTED', reason: 'idempotency_key_reused' }, 409);
+  if (event.entity_id && event.entity_id !== entityId) return json({ status: 'REJECTED', reason: 'idempotency_key_reused' }, 409);
+  if (incomingPayload && event.payload_json) {
+    let storedPayload;
+    try { storedPayload = JSON.parse(event.payload_json); } catch { return json({ status: 'ERROR', reason: 'idempotency_record_invalid' }, 500); }
+    if (canonicalClientPayload(storedPayload) !== canonicalClientPayload(incomingPayload)) {
+      return json({ status: 'REJECTED', reason: 'idempotency_key_reused' }, 409);
+    }
+  }
   let detail = {};
   try { detail = event.error_json ? JSON.parse(event.error_json) : {}; } catch { detail = {}; }
   let version = Number(event.client_version || 1);
@@ -177,6 +186,16 @@ function replayResponse(event) {
   if (event.status === 'APPLIED') return json({ status: 'SUCCESS', event_id: event.sync_event_id, version });
   if (event.status === 'REJECTED') return json({ status: 'REJECTED', event_id: event.sync_event_id, ...detail }, 422);
   return json({ status: 'RECEIVED', event_id: event.sync_event_id, version }, 202);
+}
+
+function canonicalClientPayload(payload) {
+  const serverFields = new Set(['organization_id', 'project_id', 'created_by', 'updated_by', 'created_at', 'updated_at', 'sync_status', 'device_id']);
+  const normalize = value => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.keys(value).filter(key => !serverFields.has(key)).sort().map(key => [key, normalize(value[key])]));
+  };
+  return JSON.stringify(normalize(payload));
 }
 
 function normalizeVersion(value, fallback) { const parsed = Number(value); return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback; }
