@@ -139,7 +139,7 @@ async function remove(request, env, context, config, projectId, id) {
   if (config.table === 'farmers') {
     result = await env.DB.prepare(`UPDATE farmers SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND deleted_at IS NULL`).bind(now, now, context.userId, id, context.organizationId, projectId, currentVersion).run();
   } else {
-    result = await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(id, context.organizationId, projectId, currentVersion).run();
+    result = await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM surveys WHERE surveys.plot_id = plots.plot_id AND surveys.organization_id = plots.organization_id AND surveys.project_id = plots.project_id) AND NOT EXISTS (SELECT 1 FROM evidence WHERE evidence.entity_type = 'PLOT' AND evidence.entity_id = plots.plot_id AND evidence.organization_id = plots.organization_id AND evidence.project_id = plots.project_id)`).bind(id, context.organizationId, projectId, currentVersion).run();
   }
   if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null });
