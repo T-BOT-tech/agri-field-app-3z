@@ -1,0 +1,130 @@
+"""Regression tests for the read-only operator ownership mapping validator."""
+import csv
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+SCHEMA = ROOT / "worker" / "schema.sql"
+VALIDATOR = ROOT / "worker" / "scripts" / "validate_ownership_mapping.py"
+FIELDS = [
+    "source_table", "source_record_id", "target_organization_id",
+    "target_project_id", "decision", "reviewer_id", "reviewed_at",
+    "approval_ref", "reason",
+]
+
+
+class OwnershipMappingValidatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db_path = Path(self.temp.name) / "snapshot.sqlite"
+        db = sqlite3.connect(self.db_path)
+        db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a')")
+        db.execute("INSERT INTO organizations (id, name, slug) VALUES ('org-b', 'Org B', 'org-b')")
+        db.execute("INSERT INTO projects (id, organization_id, name) VALUES ('project-a', 'org-a', 'Project A')")
+        db.execute("INSERT INTO projects (id, organization_id, name) VALUES ('project-b', 'org-b', 'Project B')")
+        db.execute(
+            """INSERT INTO farmers
+               (farmer_id, first_name, last_name, village_name, qr_code_hash)
+               VALUES ('farmer-1', 'Aster', 'Bekele', 'Village', 'qr-1')"""
+        )
+        db.execute(
+            """INSERT INTO plots
+               (plot_id, farmer_id, area_hectares, geometry_type, geojson_data)
+               VALUES ('plot-1', 'farmer-1', 1.0, 'Polygon', '{"type":"Polygon"}')"""
+        )
+        db.execute(
+            """INSERT INTO surveys
+               (survey_id, farmer_id, plot_id, agent_id, schema_id, schema_version,
+                survey_duration_seconds, form_data_json, merkle_proof_hash)
+               VALUES ('survey-1', 'farmer-1', 'plot-1', 'agent-1', 'schema-1', 1,
+                       60, '{}', 'proof-1')"""
+        )
+        db.commit()
+        db.close()
+
+    def run_validator(self, rows):
+        mapping_path = Path(self.temp.name) / "mapping.csv"
+        with mapping_path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        result = subprocess.run(
+            [sys.executable, str(VALIDATOR), "--database", str(self.db_path),
+             "--mapping", str(mapping_path)],
+            capture_output=True, text=True, check=False,
+        )
+        return result.returncode, json.loads(result.stdout)
+
+    def row(self, table, record_id, org="org-a", project="project-a", decision="ASSIGN"):
+        return {
+            "source_table": table,
+            "source_record_id": record_id,
+            "target_organization_id": org if decision == "ASSIGN" else "",
+            "target_project_id": project if decision == "ASSIGN" else "",
+            "decision": decision,
+            "reviewer_id": "reviewer-1",
+            "reviewed_at": "2026-12-02T09:30:00+03:00",
+            "approval_ref": "APPROVAL-123",
+            "reason": "Verified against signed project register",
+        }
+
+    def test_valid_related_mapping_is_dry_run_only(self):
+        rows = [
+            self.row("farmers", "farmer-1"),
+            self.row("plots", "plot-1"),
+            self.row("surveys", "survey-1"),
+        ]
+        code, report = self.run_validator(rows)
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["assign"], 3)
+        self.assertEqual(report["mutations_performed"], 0)
+        db = sqlite3.connect(self.db_path)
+        self.assertEqual(
+            db.execute("SELECT organization_id, project_id FROM farmers WHERE farmer_id='farmer-1'").fetchone(),
+            (None, None),
+        )
+        db.close()
+
+    def test_rejects_project_from_another_organization(self):
+        code, report = self.run_validator([self.row("farmers", "farmer-1", "org-a", "project-b")])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("belongs to another organization" in error for error in report["errors"]))
+
+    def test_rejects_duplicate_source_mapping(self):
+        row = self.row("farmers", "farmer-1")
+        code, report = self.run_validator([row, row])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("duplicate mapping" in error for error in report["errors"]))
+
+    def test_rejects_unknown_source_record(self):
+        code, report = self.run_validator([self.row("farmers", "missing-farmer")])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("source record does not exist" in error for error in report["errors"]))
+
+    def test_rejects_relationship_scope_mismatch(self):
+        rows = [
+            self.row("farmers", "farmer-1", "org-a", "project-a"),
+            self.row("plots", "plot-1", "org-b", "project-b"),
+        ]
+        code, report = self.run_validator(rows)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("linked farmer scope" in error for error in report["errors"]))
+
+    def test_rejects_timestamp_without_timezone(self):
+        row = self.row("farmers", "farmer-1")
+        row["reviewed_at"] = "2026-12-02T09:30:00"
+        code, report = self.run_validator([row])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("explicit timezone" in error for error in report["errors"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
