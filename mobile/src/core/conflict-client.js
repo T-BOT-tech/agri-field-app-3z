@@ -10,13 +10,14 @@ function apiBase(env = process.env) {
   return String(value).replace(/\/$/, '');
 }
 
-async function request(path, projectId, env = process.env) {
+async function request(path, projectId, env = process.env, options = {}) {
   const token = await getAuthToken();
   if (!token) throw new Error('authentication_required');
   if (!projectId) throw new Error('project_required');
   const response = await fetch(`${apiBase(env)}${path}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Project-ID': projectId },
+    method: options.method || 'GET',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Project-ID': projectId, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
   });
   let body;
   try { body = await response.json(); } catch { body = null; }
@@ -36,4 +37,13 @@ export async function fetchConflictDetails(conflictId, env = process.env) {
   const projectId = await getProjectId();
   if (!projectId) throw new Error('project_required');
   return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env);
+}
+
+
+// Reject only the incoming event; the operational entity remains unchanged.
+export async function keepServerConflictVersion(conflictId, env = process.env) {
+  if (!conflictId) throw new Error('conflict_id_required');
+  const projectId = await getProjectId();
+  if (!projectId) throw new Error('project_required');
+  return request(`/api/v1/conflicts/${encodeURIComponent(conflictId)}?project_id=${encodeURIComponent(projectId)}`, projectId, env, { method: 'PUT', body: { resolution_status: 'REJECTED' } });
 }
