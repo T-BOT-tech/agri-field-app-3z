@@ -37,7 +37,8 @@ describe('platform bootstrap safety', () => {
       delete env.D1_REMOTE;
       const result = spawnSync(process.execPath, [scriptPath], { cwd: workerDir, env, encoding: 'utf8' });
       expect(result.status).toBe(0);
-      const args = JSON.parse(result.stdout.trim().split('\n').at(-1));
+      const commandLine = result.stdout.split('\n').find(line => line.startsWith('["exec","wrangler"'));
+      const args = JSON.parse(commandLine);
       expect(args.slice(0, 2)).toEqual(['exec', 'wrangler']);
       expect(args).not.toContain('--remote');
       const sql = args[args.indexOf('--command') + 1];
