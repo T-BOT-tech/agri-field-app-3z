@@ -88,6 +88,13 @@ if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)) {
   throw new Error('BOOTSTRAP_ORG_SLUG must be 3-64 chars: lowercase letters, numbers, and hyphens');
 }
 
+// Wrangler's D1 execute command does not expose D1Database.batch(). D1 rejects
+// explicit BEGIN/COMMIT, while multi-statement exec is not an atomic batch.
+// Fail closed until bootstrap is moved behind a trusted Worker binding that
+// can execute the complete insert set with env.DB.batch([...]).
+console.error('Bootstrap is disabled: an atomic D1 batch runner is required. Do not remove this guard or replace it with BEGIN/COMMIT or sequential D1 execute calls.');
+process.exit(1);
+
 const projectType = process.env.BOOTSTRAP_PROJECT_TYPE || 'AGRICULTURE';
 const sql = `
 BEGIN TRANSACTION;
