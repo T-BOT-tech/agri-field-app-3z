@@ -1,5 +1,6 @@
 import { derivePlotRisk, normalizePlotGeometry, parseSurveyEvidenceManifest, sha256Hex, surveyProofV2Payload, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 import { requireProjectAccess } from './auth.js';
+import { EVIDENCE_REJECTION_MANIFEST_GUARD_SQL } from './lib/evidence-review-sql.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
 const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED', 'APPLIED']);
@@ -111,13 +112,7 @@ async function handleEvidence(request, env, context, url) {
     if (current.status !== 'PENDING' && status !== current.status) return json({ error: 'evidence_status_locked', status: current.status }, 409);
     if (!current.uploaded_at && status !== 'PENDING') return json({ error: 'evidence_not_uploaded' }, 409);
     const now = new Date().toISOString();
-    const mutation = env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING'
-      AND (? <> 'REJECTED' OR NOT EXISTS (
-        SELECT 1 FROM surveys s,
-          json_each(CASE WHEN json_valid(s.photo_manifest_json) THEN s.photo_manifest_json ELSE '{"items":[]}' END, '$.items') manifest_item
-        WHERE s.organization_id = evidence.organization_id AND s.project_id = evidence.project_id
-          AND json_extract(manifest_item.value, '$.evidence_id') = evidence.evidence_id
-      ))`).bind(status, now, id, context.organizationId, projectId, status);
+    const mutation = env.DB.prepare(`UPDATE evidence SET status = ?, updated_at = ? WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND status = 'PENDING' ${EVIDENCE_REJECTION_MANIFEST_GUARD_SQL}`).bind(status, now, id, context.organizationId, projectId, status);
     const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'STATUS_UPDATE', { from: current.status, to: status, device_id: request.headers.get('X-Device-ID') || null }, true)]);
     if (!results[0]?.meta?.changes) return json({ error: 'evidence_status_conflict' }, 409);
     return json({ evidence_id: id, status });
