@@ -48,10 +48,10 @@ describe('survey integrity proof contracts', () => {
     expect(proof).toMatch(/^v2:[a-f0-9]{64}$/);
   });
 
-  it('canonicalizes nested object key order without changing array order', () => {
+  it('canonicalizes JSON object key order without changing array order', () => {
     const left = { ...survey, form_data_json: JSON.stringify({ b: 2, a: { y: 1, x: 0 }, list: [2, 1] }) };
     const right = { ...survey, form_data_json: JSON.stringify({ a: { x: 0, y: 1 }, b: 2, list: [2, 1] }) };
-    expect(surveyProofV2Payload(left)).not.toBe(surveyProofV2Payload(right));
+    expect(surveyProofV2Payload(left)).toBe(surveyProofV2Payload(right));
     expect(surveyProofV2Payload({ ...survey, extra_client_property: 'ignored' })).toBe(surveyProofV2Payload(survey));
   });
 
