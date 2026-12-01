@@ -37,5 +37,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Validate D1 migration compatibility
         run: pnpm run test:migrations
+      - name: Validate Wrangler local D1 migration flow
+        run: pnpm run test:d1:migrations
       - name: Run worker tests
         run: pnpm --filter @agri-field/worker test

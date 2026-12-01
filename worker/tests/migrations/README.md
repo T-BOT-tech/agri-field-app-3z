@@ -42,3 +42,26 @@ not be followed by migrations `0001` or `0002`.
 Production migration and deployment remain blocked until the real D1 starting
 state and migration history are independently verified and a Wrangler-level
 disposable-database test is added.
+
+
+## Wrangler local-D1 integration harness
+
+Run from the repository root:
+
+```sh
+pnpm run test:d1:migrations
+```
+
+This invokes the repository-pinned Wrangler CLI against isolated temporary local
+D1 stores. It seeds the historical schema fixture, applies the checked-in
+migration chain through Wrangler's own migration runner, and uses SQL CHECK
+constraints to fail if legacy records, nullable tenant ownership, foundation
+tables, or evidence metadata are incorrect. A separate local D1 is initialized
+from canonical `worker/schema.sql` and checked independently. An empty local
+D1 is expected to reject the legacy migration chain.
+
+Every Wrangler command is explicitly local. The runner rejects remote mode,
+removes Cloudflare API credentials from the child environment, uses temporary
+persistence directories, and deletes them on exit. It does not connect to or
+modify remote D1. The Python SQLite tests remain the faster lower-level layer;
+neither test layer proves production D1 state.

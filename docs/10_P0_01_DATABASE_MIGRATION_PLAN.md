@@ -94,3 +94,19 @@ pnpm run test:migrations
 ```
 
 It checks legacy upgrade/data preservation, the canonical fresh-schema path, and the two unsupported combinations. The harness does not contact Cloudflare, inspect remote migration history, or validate Wrangler's remote migration runner. Production migrations and deployment remain blocked pending independent verification of the actual D1 state and Wrangler-level disposable-database coverage.
+
+
+## Wrangler local-D1 validation gate
+
+The second test layer runs with `pnpm run test:d1:migrations`. It uses the
+repository-pinned Wrangler CLI and isolated temporary local D1 stores. The
+historical schema is upgraded through Wrangler's migration runner; the
+canonical `worker/schema.sql` is tested as a separate fresh-install path.
+SQL CHECK constraints validate representative legacy data and expected schema
+elements. An empty local database is expected to reject the legacy migration
+chain.
+
+Every command explicitly uses `--local`; the runner rejects remote mode and
+removes Cloudflare API credentials from its subprocess environment. This is
+disposable local validation only. It does not inspect or migrate production D1
+and does not authorize deployment.
