@@ -136,8 +136,20 @@ with existing scope, and farmer/plot/survey relationship scope after proposed
 assignments. It also reconciles every row surfaced by the seven inventory sections:
 each candidate must have exactly one explicit ASSIGN, HOLD, or EXCLUDE decision.
 Unmapped candidates are listed in the JSON report and make the dry-run invalid.
-The report includes per-table candidate counts, unmapped record keys, proposed
-decisions, and always reports zero mutations.
+Mappings for real records outside the inventory are also rejected, so the CSV
+cannot silently widen the migration scope. The report includes per-table candidate
+counts, unmapped and extraneous record keys, ASSIGN/HOLD/EXCLUDE counts by table,
+and hypothetical before/after ownership counts. These counts are simulations only:
+ASSIGN changes the reported hypothetical scope, while HOLD and EXCLUDE preserve
+the current scope. No source rows are updated, and the report always states zero
+mutations.
+
+For survey_schemas and marketplace_templates, a non-null organization with a
+null project is valid organization-wide scope. Their counts therefore mark such
+rows as complete while retaining missing_project as a raw diagnostic count.
+For other tables, complete scope requires both organization and project IDs.
+The report identifies this distinction with project_optional per table.
+
 It does not connect to Cloudflare and is not a backfill tool.
 
 For `survey_schemas`, use `schema_id@version` as `source_record_id`; for
