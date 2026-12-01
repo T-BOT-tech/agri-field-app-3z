@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { handleEvidenceConflictApi } from '../evidence-api.js';
-import { generateSurveyProofV2 } from '@agri-field/shared';
+import { generateSurveyProofV2, sha256Hex } from '@agri-field/shared';
 
 const HASH = 'a'.repeat(64);
 
-function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null, surveyRow = null, surveySchema = null, surveyAgent = true, incomingEvent = null } = {}) {
+function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null, plotRow = null, activeFarmerExists = true, evidence = null, conflict = null, upload = null, memberRole = 'MANAGER', updateChanges = 1, batchError = null, surveyRow = null, surveySchema = null, surveyAgent = true, incomingEvent = null, surveyEvidenceRows = [] } = {}) {
   const rows = [];
   const env = {
     DB: {
@@ -23,7 +23,7 @@ function mockEnv({ farmerExists = true, farmerDeleted = false, farmerRow = null,
                 if (sql.includes('FROM sync_events')) return incomingEvent;
                 if (sql.includes('FROM plots')) { rows.push({ sql, args }); return plotRow || { plot_id: args[0], farmer_id: 'farmer-1', version: 2, geometry_type: 'Polygon', geojson_data: '{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]]}', area_hectares: 1.2, eudr_deforestation_risk: 'PASS' }; }
                 if (sql.includes('FROM farmers')) { rows.push({ sql, args }); return farmerExists && activeFarmerExists && !(farmerDeleted && sql.includes('deleted_at IS NULL')) ? (farmerRow || { farmer_id: args[0], version: 2, first_name: 'Current', last_name: 'Farmer', village_name: 'Village', deleted_at: farmerDeleted ? '2026-01-01T00:00:00.000Z' : null }) : null; }
-                if (sql.includes('FROM evidence') && sql.includes('WHERE evidence_id = ?')) return evidence?.evidence_id === args[0] ? evidence : null;
+                if (sql.includes('FROM evidence') && sql.includes("entity_type = 'SURVEY'")) return surveyEvidenceRows.find(row => row.evidence_id === args[0] && row.organization_id === args[1] && row.project_id === args[2] && row.entity_id === args[3]) || null;\n                if (sql.includes('FROM evidence') && sql.includes('WHERE evidence_id = ?')) return evidence?.evidence_id === args[0] ? evidence : null;
                 if (sql.includes('FROM evidence') && sql.includes('content_hash')) return evidence?.content_hash === args[1] ? evidence : null;
                 if (sql.includes('FROM conflicts') && sql.includes('conflict_id')) { rows.push({ sql, args }); return conflict || null; }
                 return null;
@@ -166,7 +166,7 @@ describe('survey conflict application', () => {
     expect(surveyUpdate).toContain('version = ?');
     expect(surveyUpdate).toContain("resolution_status = 'OPEN'");
     expect(surveyUpdate).toContain("e.status = 'CONFLICT'");
-    expect(surveyUpdate).not.toContain('photo_manifest_json =');
+    expect(surveyUpdate).toContain('photo_manifest_json = ?');
     expect(statements[1].sql).toContain("SET status = 'APPLIED'");
     expect(statements[2].sql).toContain("resolution_status = 'APPLIED'");
     expect(statements[3].sql).toContain("'CONFLICT_INCOMING_APPLIED'");
@@ -196,11 +196,80 @@ describe('survey conflict application', () => {
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
-  it('keeps evidence manifests immutable until an authoritative reference contract exists', async () => {
+  it('rejects legacy unversioned evidence manifests without mutation', async () => {
     const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: JSON.stringify(['ev-unverified']) } });
     const { response, env } = await applySurveyConflict({ fixture });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_manifest_invalid' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('applies a photo manifest only after exact D1 ownership and R2 bytes are verified', async () => {
+    const bytes = new TextEncoder().encode('verified-photo-bytes');
+    const hash = await sha256Hex('verified-photo-bytes');
+    const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-1', content_hash: hash }] });
+    const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: manifest } });
+    const evidence = {
+      evidence_id: 'ev-photo-1', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
+      storage_key: 'evidence/org-1/project-1/ev-photo-1/photo.jpg',
+      content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z',
+      content_length: bytes.byteLength,
+    };
+    const { response, env } = await applySurveyConflict({
+      fixture,
+      envOverrides: {
+        surveyEvidenceRows: [evidence],
+        upload: {
+          async put() {},
+          async get() {
+            return {
+              size: bytes.byteLength,
+              customMetadata: { evidenceId: evidence.evidence_id, organizationId: 'org-1', projectId: 'project-1', contentHash: hash },
+              async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); },
+            };
+          },
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(env._rows.filter(row => row.batch)).toHaveLength(4);
+    expect(env._rows.some(row => row.sql?.includes("entity_type = 'SURVEY'") && row.sql.includes('FROM evidence'))).toBe(true);
+  });
+
+  it('rejects a photo reference owned by another survey', async () => {
+    const hash = await sha256Hex('photo');
+    const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-2', content_hash: hash }] });
+    const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: manifest } });
+    const { response, env } = await applySurveyConflict({
+      fixture,
+      envOverrides: { surveyEvidenceRows: [{
+        evidence_id: 'ev-photo-2', organization_id: 'org-1', project_id: 'project-1',
+        entity_type: 'SURVEY', entity_id: 'survey-other', evidence_type: 'PHOTO',
+        storage_key: 'evidence/org-1/project-1/ev-photo-2/photo.jpg',
+        content_hash: hash, status: 'PENDING', uploaded_at: '2026-12-01T10:00:00.000Z', content_length: 5,
+      }] },
+    });
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'survey_evidence_manifest_not_supported' });
+    expect(await response.json()).toEqual({ error: 'survey_evidence_reference_not_found' });
+    expect(env._rows.some(row => row.batch)).toBe(false);
+  });
+
+  it('rejects evidence without a completed binary upload', async () => {
+    const hash = await sha256Hex('photo');
+    const manifest = JSON.stringify({ version: 1, items: [{ evidence_id: 'ev-photo-3', content_hash: hash }] });
+    const fixture = surveyApplyFixture({ incoming: { photo_manifest_json: manifest } });
+    const { response, env } = await applySurveyConflict({
+      fixture,
+      envOverrides: { surveyEvidenceRows: [{
+        evidence_id: 'ev-photo-3', organization_id: 'org-1', project_id: 'project-1',
+        entity_type: 'SURVEY', entity_id: 'survey-1', evidence_type: 'PHOTO',
+        storage_key: 'evidence/org-1/project-1/ev-photo-3/photo.jpg',
+        content_hash: hash, status: 'PENDING', uploaded_at: null, content_length: 5,
+      }] },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'survey_evidence_provenance_invalid' });
     expect(env._rows.some(row => row.batch)).toBe(false);
   });
 
