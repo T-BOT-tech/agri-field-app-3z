@@ -21,8 +21,9 @@ function request(payload, key = 'event-1') {
   });
 }
 
-function mockDb({ replay = null, existing = null } = {}) {
+function mockDb({ replay = null, existing = null, latestAfterRace = null } = {}) {
   const calls = [];
+  let farmerReads = 0;
   const db = {
     calls,
     prepare(query) {
@@ -35,7 +36,10 @@ function mockDb({ replay = null, existing = null } = {}) {
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (query.includes('FROM project_members')) return { role: 'FIELD_AGENT', status: 'ACTIVE' };
               if (query.includes('FROM sync_events')) return replay;
-              if (query.includes('FROM farmers')) return existing;
+              if (query.includes('FROM farmers')) {
+                farmerReads += 1;
+                return farmerReads > 1 && latestAfterRace ? latestAfterRace : existing;
+              }
               return null;
             },
             async run() { return { success: true }; },
@@ -107,6 +111,35 @@ describe('handleSyncIngest', () => {
     expect(await response.json()).toMatchObject({ status: 'CONFLICT', reason: 'concurrent_version_conflict', server_version: 5 });
     expect(batches).toBe(2);
     expect(db.calls.some(call => typeof call === 'string' && call.includes('WHERE farmers.version < excluded.version'))).toBe(true);
+  });
+
+  it('rejects a concurrent insert won by another tenant without copying its row into conflicts', async () => {
+    const db = mockDb({
+      latestAfterRace: {
+        farmer_id: 'farmer-race',
+        organization_id: 'org-2',
+        project_id: 'project-2',
+        version: 7,
+        first_name: 'Private',
+        last_name: 'Tenant',
+      },
+    });
+    let batches = 0;
+    db.batch = async statements => {
+      batches += 1;
+      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }];
+      return statements.map(() => ({ success: true }));
+    };
+    const response = await handleSyncIngest(
+      request({ farmer_id: 'farmer-race', first_name: 'Incoming', last_name: 'Farmer', village_name: 'Village', qr_code_hash: 'hash-race', version: 8 }, 'event-cross-tenant-race'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'tenant_boundary_violation' });
+    expect(batches).toBe(2);
+    expect(db.calls.some(call => typeof call === 'string' && call.includes('INSERT INTO conflicts'))).toBe(false);
+    expect(db.calls.some(call => typeof call === 'string' && call.includes("UPDATE sync_events SET status = 'REJECTED'"))).toBe(true);
   });
 
   it('rejects an entity owned by another organization', async () => {
