@@ -87,6 +87,8 @@ WHERE s.organization_id IS NULL
    OR (s.plot_id IS NOT NULL AND p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id)
    OR (s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id)
    OR (s.project_id IS NOT NULL AND f.project_id IS NOT NULL AND s.project_id <> f.project_id)
+   OR (s.plot_id IS NOT NULL AND s.organization_id IS NOT NULL AND p.organization_id IS NOT NULL AND s.organization_id <> p.organization_id)
+   OR (s.plot_id IS NOT NULL AND s.project_id IS NOT NULL AND p.project_id IS NOT NULL AND s.project_id <> p.project_id)
 ORDER BY s.survey_id;
 
 -- 4. Unassigned schema/template records. These require explicit business-owner
@@ -138,13 +140,13 @@ ORDER BY log_id;
 
 -- 7. Summary counts by table and missing-scope dimension.
 SELECT 'farmers' AS table_name,
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END) AS missing_organization,
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END) AS missing_project
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0) AS missing_organization,
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0) AS missing_project
 FROM farmers
 UNION ALL
 SELECT 'plots',
-       SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END),
-       SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END)
+       COALESCE(SUM(CASE WHEN organization_id IS NULL THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN project_id IS NULL THEN 1 ELSE 0 END), 0)
 FROM plots
 UNION ALL
 SELECT 'surveys',
