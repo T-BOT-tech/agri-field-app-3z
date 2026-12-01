@@ -98,7 +98,7 @@ export async function handleSyncIngest(request, env, context) {
     const serverNow = new Date().toISOString();
     payload.organization_id = context.organizationId;
     payload.project_id = projectId;
-    payload.created_by = existing?.created_by || context.userId;
+    payload.created_by = existing ? existing.created_by : context.userId;
     payload.updated_by = context.userId;
     payload.created_at = existing?.created_at || serverNow;
     payload.updated_at = serverNow;
