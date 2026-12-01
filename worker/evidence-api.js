@@ -233,9 +233,19 @@ async function handleConflicts(request, env, context, url) {
     if (!current) return json({ error: 'not_found' }, 404);
     if (current.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: current.resolution_status }, 409);
     const now = new Date().toISOString();
-    const mutation = env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN'`).bind(status, context.userId, now, id, context.organizationId, projectId);
-    const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'CONFLICT_RESOLVED', { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null }, true)]);
-    if (!results[0]?.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
+    const mutation = env.DB.prepare(`UPDATE conflicts SET resolution_status = ?, resolved_by = ?, resolved_at = ? WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND resolution_status = 'OPEN' AND (? != 'REJECTED' OR EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = conflicts.incoming_event_id AND organization_id = conflicts.organization_id AND project_id = conflicts.project_id AND status = 'CONFLICT'))`).bind(status, context.userId, now, id, context.organizationId, projectId, status);
+    const detail = { resolution_status: status, entity_type: current.entity_type, entity_id: current.entity_id, device_id: request.headers.get('X-Device-ID') || null };
+    if (status === 'REJECTED') {
+      // Rejecting an incoming snapshot is a terminal sync decision, not merely
+      // a review label. Keep the operational entity unchanged and transition
+      // its original conflict event in the same D1 batch.
+      const rejectEvent = env.DB.prepare(`UPDATE sync_events SET status = 'REJECTED', error_json = ? WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT' AND EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'REJECTED')`).bind(JSON.stringify({ reason: 'conflict_rejected', conflict_id: id }), current.incoming_event_id, context.organizationId, projectId, id);
+      const results = await env.DB.batch([mutation, rejectEvent, auditStatement(env.DB, context, projectId, id, 'CONFLICT_RESOLVED', detail, true)]);
+      if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
+    } else {
+      const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'CONFLICT_RESOLVED', detail, true)]);
+      if (!results[0]?.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
+    }
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
   return json({ error: 'method_not_allowed' }, 405);
