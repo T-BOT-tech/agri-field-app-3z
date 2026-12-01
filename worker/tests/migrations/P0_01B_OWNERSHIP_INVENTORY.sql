@@ -103,12 +103,12 @@ ORDER BY s.survey_id;
 SELECT 'survey_schemas' AS source_table, schema_id AS record_id, version,
        organization_id, project_id, created_by, created_at
 FROM survey_schemas
-WHERE organization_id IS NULL OR project_id IS NULL
+WHERE organization_id IS NULL
 UNION ALL
 SELECT 'marketplace_templates', template_id, version,
        organization_id, project_id, created_by, created_at
 FROM marketplace_templates
-WHERE organization_id IS NULL OR project_id IS NULL
+WHERE organization_id IS NULL
 ORDER BY source_table, record_id, version;
 
 -- 5. Legacy mobile queue rows. Payloads are intentionally not emitted because
