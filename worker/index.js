@@ -29,7 +29,7 @@ export default {
     if (evidenceConflict) return evidenceConflict;
     if (url.pathname === '/api/sync/ingest' && request.method === 'POST') return handleSyncIngest(request, env, context);
     if (url.pathname === '/api/schemas/latest' && request.method === 'GET') return handleSchemasLatest(url, env, context);
-    if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context);
+    if (url.pathname === '/api/v1/templates' && request.method === 'GET') return handleTemplates(env, context, url);
     if (url.pathname.startsWith('/models/') && url.pathname.endsWith('.onnx')) return handleModelDownload(url, env);
     return new Response('Not found', { status: 404, headers: corsHeaders });
   },
@@ -169,22 +169,24 @@ function auditStatement(db, context, projectId, entityType, entityId, action, de
   return db.prepare(`INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(entityType, entityId, action, context.userId, context.organizationId, projectId, detail?.device_id || null, JSON.stringify(detail || {}));
 }
 
-async function handleSchemasLatest(url, env, context) {
+export async function handleSchemasLatest(url, env, context) {
   const schemaId = url.searchParams.get('schema_id');
   const projectId = url.searchParams.get('project_id');
   if (!schemaId) return json({ error: 'schema_id_required' }, 400);
   if (projectId) { const access = await requireProjectAccess(context, projectId, env, 'read'); if (!access.ok) return withCors(access.response); }
-  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (? IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId, projectId).first();
+  const row = await env.DB.prepare(`SELECT * FROM survey_schemas WHERE schema_id = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) ORDER BY version DESC LIMIT 1`).bind(schemaId, context.organizationId, projectId).first();
   if (!row) return json({ error: 'not_found' }, 404);
   return json(row);
 }
 
-export async function handleTemplates(env, context) {
+export async function handleTemplates(env, context, url = new URL('https://worker.test/api/v1/templates')) {
+  const projectId = url.searchParams.get('project_id');
+  if (projectId) { const access = await requireProjectAccess(context, projectId, env, 'read'); if (!access.ok) return withCors(access.response); }
   try {
-    const { results } = await env.DB.prepare(`SELECT schema_id AS template_id, title AS name, schema_json AS manifest, version, created_at, updated_at FROM survey_schemas WHERE is_active = 1 AND organization_id = ? ORDER BY version DESC, created_at DESC`).bind(context.organizationId).all();
+    const { results } = await env.DB.prepare(`SELECT schema_id AS template_id, title AS name, schema_json AS manifest, version, created_at, updated_at FROM survey_schemas WHERE is_active = 1 AND organization_id = ? AND (project_id IS NULL OR project_id = ?) ORDER BY version DESC, created_at DESC`).bind(context.organizationId, projectId).all();
     return json(results || []);
   } catch {
-    const fallback = await env.DB.prepare(`SELECT * FROM marketplace_templates WHERE organization_id = ?`).bind(context.organizationId).all();
+    const fallback = await env.DB.prepare(`SELECT * FROM marketplace_templates WHERE organization_id = ? AND (project_id IS NULL OR project_id = ?)`).bind(context.organizationId, projectId).all();
     return json(fallback.results || []);
   }
 }
