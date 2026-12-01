@@ -22,10 +22,18 @@ function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: nul
                 return null;
               },
               async all() { return { results: [] }; },
+              sql,
+              args,
               async run() { return { meta: { changes: 1 } }; },
             };
           },
         };
+      },
+      async batch(statements) {
+        return statements.map((statement, index) => {
+          calls.push({ sql: statement.sql, args: statement.args, batch: true });
+          return { meta: { changes: index === 0 ? 1 : 1 } };
+        });
       },
     },
     _calls: calls,
