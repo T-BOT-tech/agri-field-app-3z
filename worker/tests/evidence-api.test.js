@@ -202,8 +202,6 @@ describe('evidence review authorization', () => {
     expect(await response.json()).toEqual({ evidence_id: 'ev-review', status: 'VERIFIED' });
     expect(env._rows.some(row => row.sql.startsWith('UPDATE evidence SET status'))).toBe(true);
   });
-});
-
 
   it('denies field agents conflict resolution', async () => {
     const url = new URL('https://worker.test/api/v1/conflicts/conflict-1?project_id=project-1');
@@ -217,3 +215,4 @@ describe('evidence review authorization', () => {
     expect(response.status).toBe(403);
     expect(env._rows.some(row => row.sql.startsWith('UPDATE conflicts SET'))).toBe(false);
   });
+});

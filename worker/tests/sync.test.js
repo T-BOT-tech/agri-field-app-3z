@@ -36,6 +36,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (query.includes('FROM project_members')) return { role: 'FIELD_AGENT', status: 'ACTIVE' };
               if (query.includes('FROM sync_events')) return replay;
+              if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
               if (query.includes('FROM farmers')) {
                 farmerReads += 1;
                 return farmerReads > 1 && latestAfterRace ? latestAfterRace : existing;
@@ -163,5 +164,16 @@ describe('sync relationship tenant boundaries', () => {
     expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'reference_not_found' });
     expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('SELECT farmer_id FROM farmers') && call.args.join('|') === 'farmer-other|org-1|project-1')).toBe(true);
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('accepts a plot that references a farmer in the same project', async () => {
+    const db = mockDb({ farmerReference: { farmer_id: 'farmer-1' } });
+    const response = await handleSyncIngest(
+      request({ plot_id: 'plot-new', farmer_id: 'farmer-1', geojson_data: '{"type":"Polygon"}', area_hectares: 1, version: 1 }, 'event-valid-farmer', 'PLOT'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
   });
 });
