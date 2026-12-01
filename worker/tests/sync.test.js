@@ -250,13 +250,13 @@ describe('survey agent relationship boundaries', () => {
 
   it('accepts an active project manager as the survey agent', async () => {
     const env = referenceEnv({ user_id: 'agent-1', role: 'MANAGER', status: 'ACTIVE' });
-    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
+    await expect(syncReferencesBelongToProject(env, agentContext, 'project-1', 'SURVEY', survey)).resolves.toBe(true);
   });
 
 
   it('rejects attribution to another active member even when that member has an operational role', async () => {
     const env = referenceEnv({ user_id: 'agent-1', role: 'FIELD_AGENT', status: 'ACTIVE' });
-    await expect(syncReferencesBelongToProject(env, context, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
+    await expect(syncReferencesBelongToProject(env, agentContext, 'project-1', 'SURVEY', survey)).resolves.toBe(false);
     expect(env.calls.some(call => call.query.includes('FROM project_members'))).toBe(false);
   });
 
