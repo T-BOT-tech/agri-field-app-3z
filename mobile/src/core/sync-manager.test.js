@@ -25,7 +25,7 @@ describe('OfflineSyncManager', () => {
       idempotency_key: 'sync-key-42',
     };
     const db = makeDb(item);
-    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-1', version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     const manager = new OfflineSyncManager(db, {
       getAuthToken: async () => 'jwt-token',
@@ -60,7 +60,7 @@ describe('OfflineSyncManager', () => {
       status: 'PENDING',
     };
     const db = makeDb(item);
-    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-1', version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     const manager = new OfflineSyncManager(db, {
       getAuthToken: async () => 'jwt-token',
@@ -107,8 +107,38 @@ describe('OfflineSyncManager', () => {
       conflictId: 'conflict-123',
     }));
     expect(db.updates).toContainEqual(expect.objectContaining({
-      values: expect.objectContaining({ status: 'FAILED', last_error: 'conflict:conflict-123' }),
+      values: expect.objectContaining({ status: 'CONFLICT', last_error: 'conflict:conflict-123' }),
     }));
+  });
+
+  it('keeps HTTP 202 RECEIVED separate from confirmed synchronization', async () => {
+    const item = { queue_id: 11, entity_type: 'FARMER', entity_id: 'farmer-11', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-11' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'RECEIVED', event_id: 'event-11' }), { status: 202 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'RECEIVED', last_error: 'event:event-11' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('persists server REJECTED responses without marking the local entity synced', async () => {
+    const item = { queue_id: 12, entity_type: 'FARMER', entity_id: 'farmer-12', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-12' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'REJECTED', reason: 'reference_not_found' }), { status: 422 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'REJECTED', last_error: 'reference_not_found' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('does not treat an unrecognized successful HTTP response as applied', async () => {
+    const item = { queue_id: 13, entity_type: 'FARMER', entity_id: 'farmer-13', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-13' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'PENDING', retry_count: 1, last_error: 'sync_response_unconfirmed' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
   });
 
   it('stops on missing auth context instead of sending an unauthenticated request', async () => {
