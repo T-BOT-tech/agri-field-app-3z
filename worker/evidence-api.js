@@ -1,4 +1,4 @@
-import { derivePlotRisk, normalizePlotGeometry, sha256Hex, surveyProofV2Payload, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
+import { derivePlotRisk, normalizePlotGeometry, parseSurveyEvidenceManifest, sha256Hex, surveyProofV2Payload, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 import { requireProjectAccess } from './auth.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
@@ -307,14 +307,17 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
   const expectedVersion = Number(conflict.current_version);
   if (currentVersion !== expectedVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
 
-  // Evidence objects are independent immutable records. Until a signed,
-  // schema-defined evidence manifest exists, reconciliation is permitted only
-  // when both snapshots have no mutable manifest. Existing evidence rows are
-  // never updated or deleted by this operation.
-  if (current.photo_manifest_json !== null && current.photo_manifest_json !== undefined ||
-      incoming.photo_manifest_json !== null && incoming.photo_manifest_json !== undefined) {
-    return json({ error: 'survey_evidence_manifest_not_supported' }, 409);
-  }
+  // Verify both manifests against tenant-scoped evidence rows and immutable
+  // R2 bytes before changing the survey's manifest pointer. Evidence rows and
+  // objects are never rewritten or deleted during survey reconciliation.
+  const currentEvidence = await verifySurveyEvidenceManifest(
+    env, context, projectId, conflict.entity_id, current.photo_manifest_json,
+  );
+  if (!currentEvidence.ok) return json({ error: currentEvidence.reason }, currentEvidence.status || 409);
+  const incomingEvidence = await verifySurveyEvidenceManifest(
+    env, context, projectId, conflict.entity_id, incoming.photo_manifest_json,
+  );
+  if (!incomingEvidence.ok) return json({ error: incomingEvidence.reason }, incomingEvidence.status || 409);
 
   if (typeof incoming.farmer_id !== 'string' || !incoming.farmer_id.trim() ||
       typeof incoming.agent_id !== 'string' || !incoming.agent_id.trim() ||
@@ -377,7 +380,7 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
     'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version',
     'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level',
     'survey_duration_seconds', 'form_data_json', 'confidence_rating',
-    'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters',
+    'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'photo_manifest_json',
   ];
   const assignments = [...fields.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'sync_status = ?', 'version = ?'];
   const values = [...fields.map(field => incoming[field] ?? null), context.userId, now, 'SYNCED', nextVersion,
@@ -402,6 +405,54 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
   const changed = result => Number(result?.meta?.changes ?? result?.changes ?? 0) > 0;
   if (!changed(results[0]) || !changed(results[1]) || !changed(results[2])) return json({ error: 'conflict_apply_race' }, 409);
   return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: 'SURVEY', entity_id: conflict.entity_id, version: nextVersion });
+}
+
+async function verifySurveyEvidenceManifest(env, context, projectId, surveyId, rawManifest) {
+  const parsed = parseSurveyEvidenceManifest(rawManifest);
+  if (!parsed.ok) return { ok: false, reason: parsed.reason, status: 422 };
+  if (parsed.items.length === 0) return { ok: true };
+
+  const bucket = evidenceBucket(env);
+  if (!bucket || typeof bucket.get !== 'function') {
+    return { ok: false, reason: 'survey_evidence_storage_unavailable', status: 503 };
+  }
+
+  for (const item of parsed.items) {
+    const evidence = await env.DB.prepare(`SELECT evidence_id, organization_id, project_id, entity_type, entity_id, evidence_type, storage_key, content_hash, status, uploaded_at, content_length FROM evidence WHERE evidence_id = ? AND organization_id = ? AND project_id = ? AND entity_type = 'SURVEY' AND entity_id = ? LIMIT 1`)
+      .bind(item.evidence_id, context.organizationId, projectId, surveyId).first();
+    if (!evidence) return { ok: false, reason: 'survey_evidence_reference_not_found' };
+    if (evidence.evidence_type !== 'PHOTO' || evidence.status === 'REJECTED' ||
+        !evidence.uploaded_at || !Number.isInteger(Number(evidence.content_length)) ||
+        Number(evidence.content_length) <= 0 ||
+        String(evidence.content_hash || '').toLowerCase() !== item.content_hash ||
+        evidence.storage_key !== `evidence/${context.organizationId}/${projectId}/${item.evidence_id}/${String(evidence.storage_key || '').split('/').pop()}`) {
+      return { ok: false, reason: 'survey_evidence_provenance_invalid' };
+    }
+
+    let object;
+    try { object = await bucket.get(evidence.storage_key); } catch {
+      return { ok: false, reason: 'survey_evidence_storage_unavailable', status: 503 };
+    }
+    if (!object) return { ok: false, reason: 'survey_evidence_object_missing' };
+    const metadata = object.customMetadata || {};
+    if (metadata.evidenceId !== evidence.evidence_id ||
+        metadata.organizationId !== context.organizationId ||
+        metadata.projectId !== projectId ||
+        String(metadata.contentHash || '').toLowerCase() !== item.content_hash ||
+        Number(object.size) !== Number(evidence.content_length)) {
+      return { ok: false, reason: 'survey_evidence_object_provenance_invalid' };
+    }
+
+    let bytes;
+    try { bytes = await object.arrayBuffer(); } catch {
+      return { ok: false, reason: 'survey_evidence_object_unreadable' };
+    }
+    if (bytes.byteLength !== Number(evidence.content_length) ||
+        await sha256Hex(new Uint8Array(bytes)) !== item.content_hash) {
+      return { ok: false, reason: 'survey_evidence_object_content_mismatch' };
+    }
+  }
+  return { ok: true };
 }
 
 async function applyFarmerConflictSnapshot(conflictId, body, request, env, context, projectId) {
