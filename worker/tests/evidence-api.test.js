@@ -20,10 +20,19 @@ function mockEnv({ farmerExists = true, evidence = null, conflict = null, upload
                 return null;
               },
               async all() { rows.push({ sql, args }); return { results: [] }; },
+              sql,
+              args,
               async run() { rows.push({ sql, args }); return { meta: { changes: sql.startsWith('UPDATE evidence') || sql.startsWith('UPDATE conflicts') ? updateChanges : 1 } }; },
             };
           },
         };
+      },
+      async batch(statements) {
+        const changes = statements[0]?.sql?.startsWith('UPDATE') ? updateChanges : 1;
+        return statements.map((statement, index) => {
+          if (index === 0 || changes === 1) rows.push({ sql: statement.sql, args: statement.args, batch: true });
+          return { meta: { changes: index === 0 ? changes : (statement.sql.includes('WHERE changes() = 1') ? (changes ? 1 : 0) : 1) } };
+        });
       },
     },
     EVIDENCE: upload || {
