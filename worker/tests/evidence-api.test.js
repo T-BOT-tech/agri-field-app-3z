@@ -410,7 +410,12 @@ describe('evidence review authorization', () => {
     expect(writes[0].sql).toContain("version = ?");
     expect(writes[0].sql).toContain("c.resolution_status = 'OPEN'");
     expect(writes[0].sql).toContain("e.status = 'CONFLICT'");
+    expect(writes[0].sql).toContain("e.entity_type = 'FARMER'");
+    expect(writes[0].sql).toContain("e.entity_id = c.entity_id");
     expect(writes[1].sql).toContain("status = 'APPLIED'");
+    expect(writes[1].sql).toContain("entity_id = ?");
+    expect(writes[2].sql).toContain("entity_type = 'FARMER'");
+    expect(writes[3].sql).toContain("entity_id = ?");
     expect(writes[2].sql).toContain("resolution_status = 'APPLIED'");
     expect(writes[3].sql).toContain("CONFLICT_INCOMING_APPLIED");
     expect(writes[0].args).not.toContain('attacker-org');
