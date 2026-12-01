@@ -113,6 +113,16 @@ export async function handleSyncIngest(request, env, context) {
     const appliedChanges = Number(writeResults?.[1]?.meta?.changes ?? writeResults?.[1]?.changes ?? 1);
     if (appliedChanges === 0) {
       const latest = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
+      // A concurrent insert may have been won by another tenant after the
+      // initial ownership read. Never turn that row into this tenant's conflict
+      // payload or allow a version race to cross the tenant boundary.
+      if (latest && (latest.organization_id !== context.organizationId || latest.project_id !== projectId)) {
+        const rejection = { reason: 'tenant_boundary_violation' };
+        const rejectedEventStmt = env.DB.prepare(`UPDATE sync_events SET status = 'REJECTED', error_json = ? WHERE sync_event_id = ?`).bind(JSON.stringify(rejection), eventId);
+        const auditStmt = auditStatement(env.DB, context, projectId, entityType, entityId, 'SYNC_REJECTED', { reason: 'tenant_boundary_violation', sync_event_id: eventId });
+        await env.DB.batch([rejectedEventStmt, auditStmt]);
+        return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
+      }
       const latestVersion = normalizeVersion(latest?.version, currentVersion || 1);
       const conflictId = crypto.randomUUID();
       const conflictError = { reason: 'concurrent_version_conflict', conflict_id: conflictId, server_version: latestVersion, incoming_version: incomingVersion };
@@ -154,7 +164,7 @@ function buildUpsertStatement(db, entityType, table, idField, payload) {
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', ');
   const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`;
-  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates} WHERE ${table}.version < excluded.version`;
+  const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates} WHERE ${table}.version < excluded.version AND ${table}.organization_id = excluded.organization_id AND ${table}.project_id IS excluded.project_id`;
   return db.prepare(stmt).bind(...columns.map(c => payload[c]));
 }
 
