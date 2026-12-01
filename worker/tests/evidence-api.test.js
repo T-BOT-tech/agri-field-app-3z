@@ -232,7 +232,7 @@ describe('evidence review authorization', () => {
 
   it('rejects a concurrent evidence status transition when the pending-state compare-and-set loses', async () => {
     const url = new URL('https://worker.test/api/v1/evidence/ev-review?project_id=project-1');
-    const env = mockEnv({ evidence: { evidence_id: 'ev-review', status: 'PENDING' }, updateChanges: 0 });
+    const env = mockEnv({ evidence: { evidence_id: 'ev-review', status: 'PENDING', uploaded_at: '2026-12-01T00:00:00.000Z' }, updateChanges: 0 });
     const response = await handleEvidenceConflictApi(
       new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'VERIFIED' }) }),
       env,
