@@ -177,7 +177,7 @@ async function applySurveyPhotoFixture({ evidenceOverrides = {}, objectOverrides
         async get() {
           if (objectMissing) return null;
           return {
-            size: bytes.byteLength,
+            size: objectOverrides.size ?? bytes.byteLength,
             customMetadata: {
               evidenceId: evidence.evidence_id, organizationId: 'org-1',
               projectId: 'project-1', contentHash: hash,
