@@ -156,6 +156,16 @@ describe('OfflineSyncManager', () => {
     expect(item.status).toBe('SYNCED');
   });
 
+  it('does not reclaim a recently PROCESSING row that may belong to an active sync cycle', async () => {
+    const item = { queue_id: 24, entity_type: 'FARMER', entity_id: 'farmer-24', payload_json: '{}', priority: 1, retry_count: 0, status: 'PROCESSING', idempotency_key: 'stable-key-24', updated_at: new Date().toISOString() };
+    const db = makeDb(item);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', processingRecoveryAfterMs: 120_000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(item.status).toBe('PROCESSING');
+  });
+
   it('replays stale RECEIVED events with the original idempotency key', async () => {
     const item = { queue_id: 22, entity_type: 'PLOT', entity_id: 'plot-22', payload_json: '{}', priority: 1, retry_count: 0, status: 'RECEIVED', idempotency_key: 'stable-key-22', last_error: 'event:event-22', updated_at: '2026-11-30T00:00:00.000Z' };
     const db = makeDb(item);
