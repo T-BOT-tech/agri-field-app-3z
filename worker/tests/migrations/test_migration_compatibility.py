@@ -49,6 +49,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
 
         run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
         run_sql(db, MIGRATIONS / "0002_evidence_storage_hardening.sql")
+        run_sql(db, MIGRATIONS / "0003_sync_event_tenant_idempotency.sql")
 
         self.assertEqual(
             db.execute("SELECT first_name, last_name FROM farmers WHERE farmer_id = ?",
@@ -92,6 +93,31 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             db.execute("PRAGMA foreign_keys").fetchone()[0],
             1,
         )
+        db.close()
+
+    def test_sync_idempotency_is_unique_within_tenant_and_project_only(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, FIXTURES / "legacy_schema.sql")
+        run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
+        run_sql(db, MIGRATIONS / "0002_evidence_storage_hardening.sql")
+        run_sql(db, MIGRATIONS / "0003_sync_event_tenant_idempotency.sql")
+
+        base = ("sync_event_id, idempotency_key, organization_id, project_id, "
+                "entity_type, entity_id, operation, payload_json")
+        db.execute(
+            f"INSERT INTO sync_events ({base}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("event-a", "shared-key", "org-a", "project-a", "FARMER", "farmer-a", "CREATE", "{}"),
+        )
+        db.execute(
+            f"INSERT INTO sync_events ({base}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("event-b", "shared-key", "org-b", "project-b", "FARMER", "farmer-b", "CREATE", "{}"),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                f"INSERT INTO sync_events ({base}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("event-c", "shared-key", "org-a", "project-a", "FARMER", "farmer-c", "CREATE", "{}"),
+            )
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sync_events").fetchone()[0], 2)
         db.close()
 
     def test_canonical_schema_is_a_valid_fresh_database_path(self):
