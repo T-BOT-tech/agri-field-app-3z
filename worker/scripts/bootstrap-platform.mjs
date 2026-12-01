@@ -6,8 +6,10 @@
  * Safety rules:
  * - Requires every identity/name value via environment variables.
  * - Never guesses or backfills legacy farmers/plots/surveys.
- * - Uses wrangler D1 execute so the operator chooses the target database.
- * - Refuses to run when required values are missing.
+ * - Defaults to local D1; remote execution requires an explicit confirmation.
+ * - Inserts only; it never rewrites existing organization/user/project rows.
+ * - Refuses to bootstrap over an existing platform foundation.
+ * - Leaves legacy operational rows unassigned for a separately reviewed backfill.
  *
  * Required environment variables:
  *   BOOTSTRAP_ORG_ID
@@ -23,10 +25,13 @@
  *   BOOTSTRAP_USER_ROLE=OWNER|ADMIN (default: OWNER)
  *   BOOTSTRAP_PROJECT_TYPE=general (default: general)
  *   D1_TARGET=agri-field-db (default: agri-field-db)
- *   D1_REMOTE=true (default: true; set false for local development)
+ *   D1_REMOTE=true (default: false)
+ *   BOOTSTRAP_REMOTE_CONFIRM=I_HAVE_VERIFIED_THE_TARGET (required for remote)
  */
 
 import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const required = [
   'BOOTSTRAP_ORG_ID',
@@ -53,7 +58,15 @@ if (!['OWNER', 'ADMIN'].includes(role)) {
 }
 
 const target = process.env.D1_TARGET || 'agri-field-db';
-const remote = (process.env.D1_REMOTE || 'true').toLowerCase() !== 'false';
+const remote = (process.env.D1_REMOTE || 'false').toLowerCase() === 'true';
+if (remote && process.env.BOOTSTRAP_REMOTE_CONFIRM !== 'I_HAVE_VERIFIED_THE_TARGET') {
+  console.error('Remote bootstrap requires BOOTSTRAP_REMOTE_CONFIRM=I_HAVE_VERIFIED_THE_TARGET');
+  process.exit(1);
+}
+if (remote && target === 'agri-field-db') {
+  console.error('Refusing remote bootstrap against the configured agri-field-db target. Use a separately provisioned staging D1 database.');
+  process.exit(1);
+}
 
 function sqlString(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
@@ -75,55 +88,43 @@ if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)) {
   throw new Error('BOOTSTRAP_ORG_SLUG must be 3-64 chars: lowercase letters, numbers, and hyphens');
 }
 
-const projectType = process.env.BOOTSTRAP_PROJECT_TYPE || 'general';
+const projectType = process.env.BOOTSTRAP_PROJECT_TYPE || 'AGRICULTURE';
 const sql = `
 BEGIN TRANSACTION;
 
+-- Fail closed if a platform bootstrap has already been performed. Legacy
+-- farmers/plots/surveys are intentionally allowed to remain unassigned.
 INSERT INTO organizations (id, name, slug, status)
-VALUES (${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_ORG_NAME.trim())}, ${sqlString(slug)}, 'ACTIVE')
-ON CONFLICT(id) DO UPDATE SET
-  name = excluded.name,
-  slug = excluded.slug,
-  status = 'ACTIVE',
-  updated_at = CURRENT_TIMESTAMP;
+SELECT NULL, NULL, NULL, NULL
+WHERE EXISTS (SELECT 1 FROM organizations)
+   OR EXISTS (SELECT 1 FROM users)
+   OR EXISTS (SELECT 1 FROM projects)
+   OR EXISTS (SELECT 1 FROM project_members);
+
+INSERT INTO organizations (id, name, slug, status)
+VALUES (${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_ORG_NAME.trim())}, ${sqlString(slug)}, 'ACTIVE');
 
 INSERT INTO users (id, organization_id, name, email, role, status)
-VALUES (${sqlString(userId)}, ${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_USER_NAME.trim())}, ${sqlString(process.env.BOOTSTRAP_USER_EMAIL.trim().toLowerCase())}, ${sqlString(role)}, 'ACTIVE')
-ON CONFLICT(id) DO UPDATE SET
-  organization_id = excluded.organization_id,
-  name = excluded.name,
-  email = excluded.email,
-  role = excluded.role,
-  status = 'ACTIVE',
-  updated_at = CURRENT_TIMESTAMP;
+VALUES (${sqlString(userId)}, ${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_USER_NAME.trim())}, ${sqlString(process.env.BOOTSTRAP_USER_EMAIL.trim().toLowerCase())}, ${sqlString(role)}, 'ACTIVE');
 
 INSERT INTO projects (id, organization_id, name, project_type, status)
-VALUES (${sqlString(projectId)}, ${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_PROJECT_NAME.trim())}, ${sqlString(projectType)}, 'ACTIVE')
-ON CONFLICT(id) DO UPDATE SET
-  organization_id = excluded.organization_id,
-  name = excluded.name,
-  project_type = excluded.project_type,
-  status = 'ACTIVE',
-  updated_at = CURRENT_TIMESTAMP;
+VALUES (${sqlString(projectId)}, ${sqlString(orgId)}, ${sqlString(process.env.BOOTSTRAP_PROJECT_NAME.trim())}, ${sqlString(projectType)}, 'ACTIVE');
 
 INSERT INTO project_members (project_id, user_id, role, status)
-VALUES (${sqlString(projectId)}, ${sqlString(userId)}, 'MANAGER', 'ACTIVE')
-ON CONFLICT(project_id, user_id) DO UPDATE SET
-  role = 'MANAGER',
-  status = 'ACTIVE';
+VALUES (${sqlString(projectId)}, ${sqlString(userId)}, 'MANAGER', 'ACTIVE');
 
 COMMIT;
 `;
 
-const args = ['d1', 'execute', target, '--command', sql];
+const args = ['exec', 'wrangler', 'd1', 'execute', target, '--command', sql];
 if (remote) args.push('--remote');
 
 console.log(`Bootstrapping platform foundation in D1 database: ${target} (${remote ? 'remote' : 'local'})`);
 console.log(`Organization: ${orgId}; User: ${userId}; Project: ${projectId}`);
 
 try {
-  execFileSync('npx', ['wrangler', ...args], { stdio: 'inherit' });
-  console.log('Bootstrap completed. Run VERIFY_P0_01.sql before enabling tenant enforcement.');
+  execFileSync('pnpm', args, { cwd: dirname(fileURLToPath(import.meta.url)) + '/..', stdio: 'inherit' });
+  console.log('Bootstrap completed. Legacy operational rows were not modified or assigned. Run VERIFY_P0_01.sql and complete a reviewed ownership backfill before enabling tenant enforcement.');
 } catch (error) {
   console.error('Bootstrap failed. No automatic legacy-data migration was attempted.');
   process.exit(error.status || 1);
