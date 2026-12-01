@@ -410,7 +410,7 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         self.assertEqual(len(result_sets), 7)
         self.assertEqual(result_sets[0][0][0], "farmer-inventory-1")
         self.assertEqual(result_sets[1][0][0], "plot-inventory-1")
-        self.assertEqual(result_sets[1][0][-1], "RELATIONSHIP_REQUIRES_REVIEW")
+        self.assertEqual(result_sets[1][0][-1], "FARMER_SCOPE_INCOMPLETE")
         self.assertEqual(result_sets[2][0][0], "survey-inventory-1")
         self.assertEqual(result_sets[2][0][-1], "RELATIONSHIP_REQUIRES_REVIEW")
         summary = {row[0]: row[1:] for row in result_sets[6]}
