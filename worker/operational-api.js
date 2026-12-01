@@ -88,7 +88,7 @@ async function create(request, env, context, config, projectId) {
     if (/unique|constraint/i.test(String(err.message || err))) return json({ error: 'conflict', detail: 'resource_already_exists' }, 409);
     return json({ error: 'create_failed' }, 500);
   }
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'CREATE');
+  await audit(env, context, projectId, config.table.toUpperCase(), id, 'CREATE', { device_id: values.device_id });
   return json(values, 201);
 }
 
@@ -115,7 +115,7 @@ async function update(request, env, context, config, projectId, id) {
   const result = await env.DB.prepare(`UPDATE ${config.table} SET ${assignments.join(', ')} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(...values).run();
   if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
   const row = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`).bind(id, context.organizationId, projectId).first();
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'UPDATE', { version: nextVersion });
+  await audit(env, context, projectId, config.table.toUpperCase(), id, 'UPDATE', { version: nextVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null });
   return json(row);
 }
 
@@ -142,7 +142,7 @@ async function remove(request, env, context, config, projectId, id) {
     result = await env.DB.prepare(`DELETE FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND version = ?`).bind(id, context.organizationId, projectId, currentVersion).run();
   }
   if (!result.meta?.changes) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
-  await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion });
+  await audit(env, context, projectId, config.table.toUpperCase(), id, 'DELETE', { version: currentVersion, device_id: request.headers.get('X-Device-ID') || context.deviceId || null });
   return json({ deleted: true, id });
 }
 
