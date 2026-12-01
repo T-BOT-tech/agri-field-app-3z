@@ -44,7 +44,8 @@ describe('plot geometry validation', () => {
   });
 
   it('derives the existing deterministic warning and otherwise preserves server risk', () => {
-    expect(derivePlotRisk('Polygon', 1.2, 'FAIL')).toBe('WARNING');
+    expect(derivePlotRisk('Polygon', 1.2, 'FAIL')).toBe('FAIL');
+    expect(derivePlotRisk('Polygon', 1.2, 'PASS')).toBe('WARNING');
     expect(derivePlotRisk('Polygon', 5, 'PASS')).toBe('PASS');
     expect(derivePlotRisk('Point', 2, 'UNKNOWN')).toBe('UNKNOWN');
     expect(derivePlotRisk('Polygon', 5, 'UNTRUSTED')).toBe('UNKNOWN');
