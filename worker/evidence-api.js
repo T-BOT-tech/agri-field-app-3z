@@ -377,6 +377,7 @@ async function applySurveyConflictSnapshot(conflictId, request, env, context, pr
     .bind(projectId, incoming.agent_id).first();
   if (!agent) return json({ error: 'survey_agent_not_active' }, 409);
 
+  const evidenceGuards = incomingEvidence.items;
   const now = new Date().toISOString();
   const nextVersion = currentVersion + 1;
   const fields = [
