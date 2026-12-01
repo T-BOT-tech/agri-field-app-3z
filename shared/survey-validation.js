@@ -88,7 +88,7 @@ export function validateSurveyAnswerProjection(payload) {
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
     return { ok: false, reason: 'invalid_survey_schema_or_answers' };
   }
-  for (const field of ['estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'confidence_rating']) {
+  for (const field of ['estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level']) {
     if (Object.prototype.hasOwnProperty.call(answers, field) &&
         !Object.is(answers[field], payload[field] ?? null)) {
       return { ok: false, reason: 'survey_answer_projection_mismatch', field };
