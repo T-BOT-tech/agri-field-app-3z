@@ -163,7 +163,7 @@ function replayResponse(event) {
 
 function normalizeVersion(value, fallback) { const parsed = Number(value); return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback; }
 
-async function syncReferencesBelongToProject(env, context, projectId, entityType, entity) {
+export async function syncReferencesBelongToProject(env, context, projectId, entityType, entity) {
   if (entityType === 'PLOT' || entityType === 'SURVEY') {
     if (entity.farmer_id) {
       const farmer = await env.DB.prepare(`SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1`)
@@ -184,6 +184,14 @@ async function syncReferencesBelongToProject(env, context, projectId, entityType
     const schema = await env.DB.prepare(`SELECT schema_id FROM survey_schemas WHERE schema_id = ? AND version = ? AND organization_id = ? AND (project_id IS NULL OR project_id = ?) LIMIT 1`)
       .bind(entity.schema_id, Number(entity.schema_version), context.organizationId, projectId).first();
     if (!schema) return false;
+
+    // agent_id records the field operator responsible for the survey. It must
+    // resolve to an active operational member of this same project; a client
+    // cannot attribute a survey to a removed, unrelated, or read-only member.
+    if (!entity.agent_id) return false;
+    const agent = await env.DB.prepare(`SELECT user_id FROM project_members WHERE project_id = ? AND user_id = ? AND status = 'ACTIVE' AND role IN ('MANAGER', 'FIELD_AGENT') LIMIT 1`)
+      .bind(projectId, entity.agent_id).first();
+    if (!agent) return false;
   }
 
   return true;
