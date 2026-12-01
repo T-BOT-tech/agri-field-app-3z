@@ -1,7 +1,7 @@
 // worker/index.js — Cloudflare Worker backend
 // Bindings: DB, MODELS, JWT_SECRET. Optional: JWT_ISSUER, JWT_AUDIENCE.
 
-import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, tableForEntity } from '@agri-field/shared';
+import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
@@ -77,8 +77,17 @@ export async function handleSyncIngest(request, env, context) {
   payload.project_id = projectId;
   payload.updated_by = context.userId;
   if (entityType === 'SURVEY') {
-    const expectedHash = await sha256Hex(surveyMerklePayload(payload));
-    if (expectedHash !== payload.merkle_proof_hash) return json({ status: 'REJECTED', reason: 'tampered_data' }, 422);
+    const suppliedProof = typeof payload.merkle_proof_hash === 'string' ? payload.merkle_proof_hash : '';
+    if (suppliedProof.startsWith('v2:')) {
+      const expectedProof = `v2:${await sha256Hex(surveyProofV2Payload(payload))}`;
+      if (expectedProof !== suppliedProof) return json({ status: 'REJECTED', reason: 'tampered_data', proof_version: 2 }, 422);
+    } else if (/^[a-f0-9]{64}$/i.test(suppliedProof)) {
+      // Backward compatibility: accept legacy v1 proofs for already-captured offline surveys.
+      const expectedProof = await sha256Hex(surveyMerklePayload(payload));
+      if (expectedProof !== suppliedProof) return json({ status: 'REJECTED', reason: 'tampered_data', proof_version: 1 }, 422);
+    } else {
+      return json({ status: 'REJECTED', reason: 'unsupported_proof_version' }, 422);
+    }
   }
   if (entityType === 'PLOT') {
     const geometry = normalizePlotGeometry(payload.geometry_type, payload.geojson_data, payload.area_hectares);
