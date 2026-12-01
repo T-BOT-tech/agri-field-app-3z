@@ -272,7 +272,7 @@ class OwnershipMappingValidatorTests(unittest.TestCase):
         self.assertTrue(any("linked plot has no farmer reference" in error
                             for error in report["errors"]))
 
-    def test_dry_run_rejects_inventory_candidate_without_explicit_decision(self):
+    def test_inventory_flags_survey_linked_to_plot_without_farmer_reference(self):\n        db = sqlite3.connect(self.db_path)\n        db.execute("UPDATE plots SET farmer_id=NULL, organization_id='org-a', project_id='project-a' WHERE plot_id='plot-1'")\n        db.execute("UPDATE farmers SET organization_id='org-a', project_id='project-a' WHERE farmer_id='farmer-1'")\n        db.execute("UPDATE surveys SET organization_id='org-a', project_id='project-a' WHERE survey_id='survey-1'")\n        db.commit()\n        db.close()\n        rows = [\n            self.row("plots", "plot-1", decision="HOLD"),\n            self.row("surveys", "survey-1", decision="HOLD"),\n        ]\n        code, report = self.run_validator(rows)\n        self.assertEqual(code, 0, report)\n        self.assertEqual(report["inventory_candidate_counts"]["plots"], 1)\n        self.assertEqual(report["inventory_candidate_counts"]["surveys"], 1)\n        self.assertEqual(report["unmapped_candidates"], [])\n\n    def test_dry_run_rejects_inventory_candidate_without_explicit_decision(self):
         code, report = self.run_validator([])
         self.assertEqual(code, 1)
         self.assertEqual(report["unmapped_candidates"], [
