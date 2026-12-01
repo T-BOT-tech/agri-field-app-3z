@@ -100,9 +100,10 @@ the D1 prepared-statement API and verifies that a failing `DB.batch()` rolls
 back preceding mutations when an audit insert fails. It does not contact
 Cloudflare or use remote D1 credentials.
 
-The evidence rejection predicate in this runtime test currently mirrors the
-handler SQL; it is not yet imported from a shared production statement builder.
-Likewise, the batch test validates D1 batch rollback semantics with representative
-ordered mutations, not the complete production survey-conflict batch. These
-limits are deliberate: the test provides D1-runtime evidence without claiming
-that the complete handler SQL has already been wired into this harness.
+The evidence rejection predicate is exported from
+`worker/lib/evidence-review-sql.js` and imported by both the production
+evidence handler and this runtime test, so the JSON1 guard under test is the
+same SQL used by the handler. The batch test still validates D1 batch rollback
+semantics with representative ordered mutations, not the complete production
+survey-conflict batch. The full survey-conflict statement sequence is therefore
+not yet claimed as D1-runtime tested.
