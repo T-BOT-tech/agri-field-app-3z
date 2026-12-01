@@ -191,7 +191,7 @@ describe('operational API boundaries', () => {
     const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
       plot_id: 'plot-new', geometry_type: 'Point',
       geojson_data: { type: 'Point', coordinates: [38.7, 9.0] },
-      area_hectares: 0.2, eudr_deforestation_risk: 'FAIL',
+      area_hectares: 0.2,
     }), env, context, target);
     expect(response.status).toBe(201);
     const body = await response.json();
