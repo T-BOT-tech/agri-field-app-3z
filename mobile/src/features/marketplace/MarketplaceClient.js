@@ -2,6 +2,8 @@
 // Talks to the Cloudflare Worker's /api/v1/templates and /api/schemas/latest
 // endpoints, and caches installed templates/models locally via Dync.
 
+import { getAuthToken, getProjectId } from '../../core/session';
+
 export class MarketplaceClient {
   constructor(db, { baseUrl = process.env.MARKETPLACE_URL || 'https://your-worker.workers.dev' } = {}) {
     this.db = db;
