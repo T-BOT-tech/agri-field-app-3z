@@ -96,3 +96,39 @@ describe('project role permissions', () => {
     expect(write.response.status).toBe(403);
   });
 });
+
+
+describe('audit-log authorization', () => {
+  const project = { id: 'project-a', organization_id: 'org-a', status: 'ACTIVE' };
+
+  it.each(['MANAGER'])('allows %s to read audit records', async role => {
+    const result = await requireProjectAccess(
+      { userId: 'user-a', organizationId: 'org-a', role: 'FIELD_AGENT' },
+      'project-a',
+      envFor({ project, member: { role, status: 'ACTIVE' } }),
+      'audit',
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it.each(['FIELD_AGENT', 'REVIEWER', 'VIEWER'])('denies %s access to audit records', async role => {
+    const result = await requireProjectAccess(
+      { userId: 'user-a', organizationId: 'org-a', role: 'MANAGER' },
+      'project-a',
+      envFor({ project, member: { role, status: 'ACTIVE' } }),
+      'audit',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.response.status).toBe(403);
+  });
+
+  it.each(['OWNER', 'ADMIN'])('allows organization %s to audit its own project', async role => {
+    const result = await requireProjectAccess(
+      { userId: 'user-a', organizationId: 'org-a', role },
+      'project-a',
+      envFor({ project, member: null }),
+      'audit',
+    );
+    expect(result.ok).toBe(true);
+  });
+});

@@ -215,7 +215,9 @@ async function handleAudit(request, env, context, url) {
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
-  const access = await requireProjectAccess(context, projectId, env, 'read');
+  // Audit records expose actor activity and operational metadata; keep them
+  // available to project managers and organization OWNER/ADMIN roles only.
+  const access = await requireProjectAccess(context, projectId, env, 'audit');
   if (!access.ok) return withCors(access.response);
   const entityType = url.searchParams.get('entity_type');
   const entityId = url.searchParams.get('entity_id');

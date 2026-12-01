@@ -216,3 +216,32 @@ describe('evidence review authorization', () => {
     expect(env._rows.some(row => row.sql.startsWith('UPDATE conflicts SET'))).toBe(false);
   });
 });
+
+
+describe('audit endpoint authorization', () => {
+  it.each(['FIELD_AGENT', 'REVIEWER', 'VIEWER'])('denies %s before querying audit records', async memberRole => {
+    const url = new URL('https://worker.test/api/v1/audit?project_id=project-1');
+    const env = mockEnv({ memberRole });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'GET' }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(403);
+    expect(env._rows.some(row => row.sql.includes('FROM audit_log'))).toBe(false);
+  });
+
+  it('allows a project manager to read audit records', async () => {
+    const url = new URL('https://worker.test/api/v1/audit?project_id=project-1');
+    const env = mockEnv({ memberRole: 'MANAGER' });
+    const response = await handleEvidenceConflictApi(
+      new Request(url, { method: 'GET' }),
+      env,
+      context,
+      url,
+    );
+    expect(response.status).toBe(200);
+    expect(env._rows.some(row => row.sql.includes('FROM audit_log'))).toBe(true);
+  });
+});

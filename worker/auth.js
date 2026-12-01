@@ -54,6 +54,7 @@ export async function requireProjectAccess(context, projectId, env, permission =
     write: ['MANAGER', 'FIELD_AGENT'],
     review: ['MANAGER', 'REVIEWER'],
     manage: ['MANAGER'],
+    audit: ['MANAGER'],
   }[permission] || [];
   if (!allowed.includes(member.role)) return { ok: false, response: authError('forbidden', 403) };
   return { ok: true, project };
