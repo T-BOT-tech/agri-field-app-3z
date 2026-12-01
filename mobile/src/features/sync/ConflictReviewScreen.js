@@ -1,0 +1,157 @@
+import React, { useCallback, useState } from 'react';
+import {
+  ActivityIndicator, FlatList, RefreshControl, SafeAreaView, ScrollView,
+  StyleSheet, Text, TouchableOpacity, View,
+} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { fetchConflictDetails, fetchOpenConflicts } from '../../core/conflict-client';
+
+function prettyPayload(value) {
+  if (!value) return 'No payload snapshot was stored.';
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function ConflictRow({ item, selected, onPress }) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`View conflict for ${item.entity_type} ${item.entity_id}`}
+      onPress={onPress}
+      style={[styles.conflictCard, selected && styles.selectedCard]}
+    >
+      <View style={styles.rowTop}>
+        <Text style={styles.entity}>{item.entity_type} · {item.entity_id}</Text>
+        <Text style={styles.openBadge}>OPEN</Text>
+      </View>
+      <Text style={styles.versionText}>
+        Server v{item.current_version ?? '—'} · Incoming v{item.incoming_version ?? '—'}
+      </Text>
+      <Text style={styles.dateText}>{item.created_at || 'Date unavailable'}</Text>
+    </TouchableOpacity>
+  );
+}
+
+export default function ConflictReviewScreen() {
+  const [conflicts, setConflicts] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [details, setDetails] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      const rows = await fetchOpenConflicts();
+      setConflicts(rows);
+      if (selected && !rows.some(row => row.conflict_id === selected)) {
+        setSelected(null);
+        setDetails(null);
+      }
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [selected]);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    (async () => { if (active) await load(); })();
+    return () => { active = false; };
+  }, [load]));
+
+  const openDetails = async (conflictId) => {
+    setSelected(conflictId);
+    setDetails(null);
+    setError('');
+    try {
+      setDetails(await fetchConflictDetails(conflictId));
+    } catch (err) {
+      setError(String(err?.message || err));
+    }
+  };
+
+  const selectedRow = conflicts.find(row => row.conflict_id === selected);
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Sync conflicts</Text>
+        <Text style={styles.subtitle}>Review preserved server and incoming snapshots before deciding how to reconcile them.</Text>
+      </View>
+      {loading ? (
+        <View style={styles.center}><ActivityIndicator size="large" color="#2e7d32" /></View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.content}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
+        >
+          {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+          {conflicts.length === 0 ? (
+            <View style={styles.empty}><Text style={styles.emptyTitle}>No open conflicts</Text><Text style={styles.muted}>New conflicts will appear here when the device syncs.</Text></View>
+          ) : (
+            <FlatList
+              data={conflicts}
+              keyExtractor={item => item.conflict_id}
+              renderItem={({ item }) => <ConflictRow item={item} selected={selected === item.conflict_id} onPress={() => openDetails(item.conflict_id)} />}
+              scrollEnabled={false}
+            />
+          )}
+          {selectedRow && (
+            <View style={styles.detailCard}>
+              <Text style={styles.sectionTitle}>Conflict details</Text>
+              <Text style={styles.muted}>Conflict ID: {selectedRow.conflict_id}</Text>
+              <Text style={styles.versionText}>Server version {selectedRow.current_version ?? '—'} · Incoming version {selectedRow.incoming_version ?? '—'}</Text>
+              {details ? (
+                <>
+                  <Text style={styles.payloadTitle}>Current server record</Text>
+                  <Text selectable style={styles.payload}>{prettyPayload(details.current_payload_json)}</Text>
+                  <Text style={styles.payloadTitle}>Incoming device record</Text>
+                  <Text selectable style={styles.payload}>{prettyPayload(details.incoming_payload_json)}</Text>
+                </>
+              ) : <ActivityIndicator color="#2e7d32" />}
+              <View style={styles.notice}>
+                <Text style={styles.noticeTitle}>No automatic overwrite</Text>
+                <Text style={styles.noticeText}>This screen is read-only. The current API records review status but does not apply an incoming payload. Keep both snapshots until a version-checked reconciliation action is implemented.</Text>
+              </View>
+            </View>
+          )}
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#f5f6f5' },
+  header: { backgroundColor: '#fff', padding: 20, borderBottomWidth: 1, borderBottomColor: '#e5e8e5' },
+  title: { fontSize: 25, fontWeight: '700', color: '#1e3a2f' },
+  subtitle: { marginTop: 5, color: '#66736a', fontSize: 13, lineHeight: 19 },
+  content: { padding: 16, paddingBottom: 36 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  conflictCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e8e5', borderRadius: 12, padding: 14, marginBottom: 10 },
+  selectedCard: { borderColor: '#2e7d32', borderWidth: 2 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  entity: { color: '#20382c', fontSize: 14, fontWeight: '700', flex: 1 },
+  openBadge: { color: '#9a5b00', backgroundColor: '#fff2d8', overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, fontSize: 11, fontWeight: '700' },
+  versionText: { color: '#46554b', marginTop: 8, fontSize: 13, fontWeight: '600' },
+  dateText: { color: '#89928b', marginTop: 4, fontSize: 12 },
+  empty: { backgroundColor: '#fff', borderRadius: 12, padding: 24, alignItems: 'center' },
+  emptyTitle: { color: '#20382c', fontWeight: '700', fontSize: 17 },
+  muted: { color: '#748078', fontSize: 12, marginTop: 5 },
+  detailCard: { marginTop: 8, backgroundColor: '#fff', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: '#e5e8e5' },
+  sectionTitle: { color: '#20382c', fontWeight: '700', fontSize: 18, marginBottom: 6 },
+  payloadTitle: { color: '#20382c', fontWeight: '700', marginTop: 16, marginBottom: 7 },
+  payload: { backgroundColor: '#f2f4f2', color: '#34443a', borderRadius: 8, padding: 10, fontSize: 11, lineHeight: 16 },
+  notice: { marginTop: 16, padding: 12, backgroundColor: '#fff7e8', borderRadius: 8, borderWidth: 1, borderColor: '#f1dfba' },
+  noticeTitle: { color: '#805000', fontWeight: '700', marginBottom: 4 },
+  noticeText: { color: '#705a35', fontSize: 12, lineHeight: 18 },
+  error: { color: '#b42318', backgroundColor: '#fff0ef', padding: 10, borderRadius: 8, marginBottom: 12 },
+});
