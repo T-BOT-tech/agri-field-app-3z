@@ -142,7 +142,7 @@ describe('handleSyncIngest', () => {
     let batches = 0;
     db.batch = async statements => {
       batches += 1;
-      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }];
+      if (batches === 1) return [{ success: true }, { success: true, meta: { changes: 0 } }, { success: true, meta: { changes: 0 } }, { success: true, meta: { changes: 0 } }];
       return statements.map(() => ({ success: true }));
     };
     const response = await handleSyncIngest(
