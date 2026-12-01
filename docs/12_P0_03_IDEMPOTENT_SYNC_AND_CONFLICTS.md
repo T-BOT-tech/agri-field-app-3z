@@ -83,6 +83,14 @@ Survey incoming application is now implemented with a deliberately narrow eligib
 
 This does not turn the unkeyed SHA-256 digest into device attestation. It provides a consistent tamper-detection checksum when the digest is retained independently; a malicious client that can rewrite both payload and digest can recompute it. Device-signed capture attestation remains separate future work.
 
+## Mobile survey photo manifest lifecycle
+
+- The mobile evidence queue remains the durable source for locally captured binary files. A survey photo is attached to the survey manifest only after the authenticated Worker confirms the evidence row's binary upload, or a retry reconciles an already-uploaded evidence row.
+- The queue uses the stable evidence ID and SHA-256 content hash to add a version-1 manifest reference. Existing references are preserved and duplicate IDs are not added.
+- After manifest change, mobile recomputes the survey's v2 integrity proof and marks the survey PENDING so the updated manifest and proof are synchronized as one survey snapshot.
+- If the survey row is not yet available locally, the evidence item is not marked complete; it remains retryable. This allows the normal survey sync to establish the server-side entity before evidence metadata creation.
+- A retry that receives a server-confirmed `uploaded_at` skips the second binary upload but still completes manifest attachment. Non-survey evidence does not alter survey manifests.
+
 ## Versioned survey integrity proof
 
 Survey sync now supports a versioned integrity proof without invalidating already-captured offline surveys:
