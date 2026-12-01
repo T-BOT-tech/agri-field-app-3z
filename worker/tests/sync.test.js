@@ -61,6 +61,24 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
 }
 
 describe('handleSyncIngest', () => {
+  it('rejects client-selected initial entity versions before persistence', async () => {
+    const payload = { farmer_id: 'farmer-versioned', first_name: 'A', last_name: 'B', village_name: 'Village', version: 99 };
+    const db = mockDb();
+    const response = await handleSyncIngest(request(payload, 'event-initial-version', 'FARMER'), { DB: db }, context);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'invalid_initial_entity_version' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('rejects malformed client entity versions before persistence', async () => {
+    const payload = { farmer_id: 'farmer-invalid-version', first_name: 'A', last_name: 'B', village_name: 'Village', version: 0 };
+    const db = mockDb();
+    const response = await handleSyncIngest(request(payload, 'event-invalid-version', 'FARMER'), { DB: db }, context);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'invalid_entity_version' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
   it('requires an idempotency key', async () => {
     const req = new Request('https://example.test/api/sync/ingest', {
       method: 'POST',
