@@ -75,7 +75,9 @@ Survey incoming application is now implemented with a deliberately narrow eligib
 - The live survey version must still equal the conflict's recorded current version. The original sync event must still be CONFLICT, identify the same SURVEY entity, and have an actor matching the incoming `agent_id`.
 - Farmer and optional plot references are revalidated in the same organization/project; the plot must still belong to the incoming farmer. The original agent must still be an active MANAGER/FIELD_AGENT project member.
 - Only survey domain fields are updated. Server tenant, creator, creation timestamp, device, sync lifecycle and version remain server-controlled. Version increments by compare-and-set.
-- Survey application is blocked unless both current and incoming `photo_manifest_json` are null. Evidence rows are separate immutable records and are not modified/deleted by this action; non-null manifests remain unsupported until an authoritative evidence-reference contract is implemented.
+- Both current and incoming `photo_manifest_json` values are parsed using the strict version-1 manifest contract (`{ version: 1, items: [{ evidence_id, content_hash }] }`), with duplicate IDs/hashes, unknown fields, malformed hashes, more than 20 items, and payloads over 16 KiB rejected.
+- Every referenced item must resolve to a D1 evidence row with exact organization/project/SURVEY/survey ownership, PHOTO type, image content type, matching SHA-256, completed upload, and PENDING or VERIFIED review state. The matching R2 object must have matching evidence/tenant/hash metadata and size; its actual bytes are re-hashed before application.
+- The survey update writes the validated incoming manifest pointer. Its D1 compare-and-set also rechecks each referenced evidence row's ownership, hash, upload completion, media type and non-rejected status, preventing a concurrent evidence rejection from being silently applied. Existing evidence rows and R2 objects are never rewritten or deleted.
 - Survey row update, linked sync-event APPLIED transition, conflict APPLIED transition, and audit insertion are submitted in one D1 batch.
 - Mobile Conflict Review exposes the survey action and explains its v2/schema/agent/evidence preconditions.
 
@@ -92,7 +94,7 @@ Survey sync now supports a versioned integrity proof without invalidating alread
 - V2 tampering returns HTTP 422 `tampered_data` with `proof_version: 2`; unknown proof encodings fail closed with `unsupported_proof_version`.
 - The mobile survey form now emits v2 proofs. No schema migration is needed because the proof version is encoded in the proof string itself.
 
-This closes the partial-field proof gap for new captures. Schema-answer validation is now enforced at ingest; evidence-object reconciliation remains restricted to empty manifests for survey conflict application.
+This closes the partial-field proof gap for new captures. Schema-answer validation is enforced at ingest, and survey conflict application verifies versioned evidence manifests against D1 provenance and immutable R2 object bytes before updating the survey manifest pointer.
 
 
 ### Server-side survey answer validation
