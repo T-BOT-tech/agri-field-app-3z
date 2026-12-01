@@ -24,7 +24,8 @@ export async function handleOperationalApi(request, env, context, url) {
 
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
-  const access = await requireProjectAccess(context, projectId, env, request.method === 'GET' ? 'read' : 'write');
+  const permission = request.method === 'GET' ? 'read' : request.method === 'DELETE' ? 'manage' : 'write';
+  const access = await requireProjectAccess(context, projectId, env, permission);
   if (!access.ok) return withCors(access.response);
 
   if (request.method === 'GET') return listOrGet(env, context, url, config, projectId, id);
