@@ -59,7 +59,6 @@ export async function establishSession(accessToken, preferredProjectId = null) {
     if (!session?.user?.id) throw new Error('authenticated_user_id_missing');
     await setUserId(session.user.id);
     const projects = await listProjects();
-    if (!projects.length) throw new Error('no_authorized_projects');
     const selected = preferredProjectId == null ? null : projects.find(project => String(project.id) === String(preferredProjectId));
     if (preferredProjectId != null && !selected) throw new Error('preferred_project_not_authorized');
     if (selected) await setProjectId(String(selected.id));

@@ -268,3 +268,22 @@ describe('sync manager shutdown', () => {
     expect(manager._retryTimers.size).toBe(0);
   });
 });
+
+
+describe('sync manager shutdown race protection', () => {
+  it('does not start a queued sync cycle after shutdown begins', async () => {
+    const manager = new OfflineSyncManager({ query: vi.fn() });
+    manager.stopBackgroundSync();
+    await manager.runSyncCycle();
+    expect(manager.db.query).not.toHaveBeenCalled();
+  });
+
+  it('re-enables sync only when the next authenticated workspace starts', () => {
+    const manager = new OfflineSyncManager({ query: vi.fn() });
+    manager.stopBackgroundSync();
+    expect(manager._stopping).toBe(true);
+    manager.startBackgroundSync();
+    expect(manager._stopping).toBe(false);
+    manager.stopBackgroundSync();
+  });
+});

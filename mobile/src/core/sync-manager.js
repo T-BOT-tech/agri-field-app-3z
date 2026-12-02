@@ -27,12 +27,14 @@ export class OfflineSyncManager {
     this.evidenceQueueProcessor = evidenceQueueProcessor;
     this._timer = null;
     this._backgroundEnabled = false;
+    this._stopping = false;
     this._isSyncing = false;
     this._retryTimers = new Set();
     this._idleWaiters = [];
   }
 
   startBackgroundSync() {
+    this._stopping = false;
     this._backgroundEnabled = true;
     if (this._timer) return;
     this._timer = setInterval(() => this.runSyncCycle(), this.pollIntervalMs);
@@ -40,6 +42,7 @@ export class OfflineSyncManager {
   }
 
   stopBackgroundSync() {
+    this._stopping = true;
     this._backgroundEnabled = false;
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
@@ -54,7 +57,7 @@ export class OfflineSyncManager {
   }
 
   async runSyncCycle() {
-    if (this._isSyncing) return;
+    if (this._stopping || this._isSyncing) return;
     this._isSyncing = true;
     try {
       await this.recoverInterruptedQueue();

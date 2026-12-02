@@ -162,3 +162,29 @@ describe('explicit project selection during session establishment', () => {
     expect(session.clearAuthSession).toHaveBeenCalled();
   });
 });
+
+
+describe('empty authorized project list', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-no-projects' } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }) });
+  });
+
+  it('keeps the verified identity signed in so the app can show the no-project state', async () => {
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token');
+    expect(result.projects).toEqual([]);
+    expect(result.activeProject).toBeNull();
+    expect(result.requiresProjectSelection).toBe(true);
+    expect(session.setUserId).toHaveBeenCalledWith('user-no-projects');
+    expect(session.clearAuthSession).toHaveBeenCalledTimes(1);
+    expect(session.setProjectId).not.toHaveBeenCalled();
+  });
+});

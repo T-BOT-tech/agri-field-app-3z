@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { beginOidcLogin } from '../../core/oidc-client';
 import { isOidcConfigured } from '../../core/oidc-config';
@@ -7,6 +7,7 @@ export default function LoginScreen({ initialError = null, onLoginStart }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
   const configured = isOidcConfigured();
+  useEffect(() => { setError(initialError); }, [initialError]);
   async function startLogin() {
     setLoading(true); setError(null);
     try { await onLoginStart?.(); await beginOidcLogin(); }
