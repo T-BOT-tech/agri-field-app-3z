@@ -135,13 +135,13 @@ function App() {
   }
 
   async function handleLogout() {
-    syncManager.stopBackgroundSync();
+    await syncManager.stopAndWait();
     await logout(); await db.clearScope();
     setProjects([]); setAuthError(null); setAuthPhase('signedOut');
   }
 
   async function handleSwitchProject() {
-    syncManager.stopBackgroundSync();
+    await syncManager.stopAndWait();
     try {
       await db.clearScope();
       await setProjectId(null);

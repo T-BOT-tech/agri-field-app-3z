@@ -243,3 +243,28 @@ describe('OfflineSyncManager', () => {
     }));
   });
 });
+
+
+describe('sync manager shutdown', () => {
+  it('waits for an active sync cycle before allowing a database scope switch', async () => {
+    const manager = new OfflineSyncManager({});
+    manager._isSyncing = true;
+    let completed = false;
+    const waiting = manager.stopAndWait().then(() => { completed = true; });
+    await Promise.resolve();
+    expect(completed).toBe(false);
+    const waiters = manager._idleWaiters.splice(0);
+    manager._isSyncing = false;
+    waiters.forEach(resolve => resolve());
+    await waiting;
+    expect(completed).toBe(true);
+  });
+
+  it('cancels scheduled retries when background sync is stopped', () => {
+    const manager = new OfflineSyncManager({});
+    const timer = setTimeout(() => {}, 60000);
+    manager._retryTimers.add(timer);
+    manager.stopBackgroundSync();
+    expect(manager._retryTimers.size).toBe(0);
+  });
+});

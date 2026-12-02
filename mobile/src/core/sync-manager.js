@@ -27,6 +27,8 @@ export class OfflineSyncManager {
     this.evidenceQueueProcessor = evidenceQueueProcessor;
     this._timer = null;
     this._isSyncing = false;
+    this._retryTimers = new Set();
+    this._idleWaiters = [];
   }
 
   startBackgroundSync() {
@@ -38,6 +40,14 @@ export class OfflineSyncManager {
   stopBackgroundSync() {
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
+    for (const timer of this._retryTimers) clearTimeout(timer);
+    this._retryTimers.clear();
+  }
+
+  async stopAndWait() {
+    this.stopBackgroundSync();
+    if (!this._isSyncing) return;
+    await new Promise(resolve => this._idleWaiters.push(resolve));
   }
 
   async runSyncCycle() {
@@ -52,6 +62,8 @@ export class OfflineSyncManager {
       console.error('[SyncManager] cycle failed', err);
     } finally {
       this._isSyncing = false;
+      const waiters = this._idleWaiters.splice(0);
+      for (const resolve of waiters) resolve();
     }
   }
 
@@ -141,7 +153,11 @@ export class OfflineSyncManager {
       if (err instanceof SyncAuthError) { await this._markFailed(item.queue_id, message); if (this.onAuthRequired) await this.onAuthRequired(0); return; }
       const delay = Math.min(BASE_DELAY_MS * 2 ** item.retry_count, MAX_DELAY_MS);
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PENDING', retry_count: item.retry_count + 1, last_error: message, updated_at: new Date().toISOString() });
-      setTimeout(() => this.runSyncCycle(), delay);
+      const retryTimer = setTimeout(() => {
+        this._retryTimers.delete(retryTimer);
+        this.runSyncCycle();
+      }, delay);
+      this._retryTimers.add(retryTimer);
     }
   }
 
