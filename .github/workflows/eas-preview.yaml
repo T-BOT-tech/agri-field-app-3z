@@ -3,12 +3,20 @@ name: EAS Preview Build
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   preview:
+    # This migration workflow must never run against main or another branch.
+    if: github.ref == 'refs/heads/fix/p0-01-d1-migration-harness-20261201'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Checkout code
+      - name: Checkout authorized feature branch
         uses: actions/checkout@v4
+        with:
+          ref: fix/p0-01-d1-migration-harness-20261201
 
       - name: Use Node.js
         uses: actions/setup-node@v4
@@ -19,6 +27,7 @@ jobs:
         uses: pnpm/action-setup@v4
         with:
           version: 10.34.5
+
       - name: Restore pnpm cache
         uses: actions/cache@v4
         with:
@@ -27,31 +36,49 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install dependencies and regenerate lockfile
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Commit regenerated lockfile to this feature branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore(mobile): regenerate pnpm lockfile for Expo SDK 57"
+            git push origin HEAD:fix/p0-01-d1-migration-harness-20261201
+          else
+            echo "pnpm-lock.yaml already matches the package manifests"
+          fi
+
+      - name: Run mobile tests
+        run: pnpm --filter=@agri-field/mobile test
+
+      - name: Run mobile typecheck
+        run: pnpm --filter=@agri-field/mobile typecheck
+
+      - name: Run Expo Doctor
+        working-directory: mobile
+        run: npx --yes expo-doctor@latest
 
       - name: Install EAS CLI
-        run: npm install -g eas-cli
+        run: npm install --global eas-cli
 
       - name: Verify EXPO token and account
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          echo "expo whoami:"
-          eas whoami || (echo "EXPO_TOKEN invalid or not set" && exit 1)
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "EXPO_TOKEN is not configured"
+            exit 1
+          fi
+          eas whoami
 
-      - name: Start EAS build (preview)
+      - name: Start EAS Android preview build
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          eas build --platform android --profile preview --non-interactive 2>&1 | tee eas-build.log
-          echo "---- last 40 lines of eas build log ----"
-          tail -n 40 eas-build.log
+        run: eas build --platform android --profile preview --non-interactive
 
-      - name: Upload build log artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: eas-build-log
-          path: mobile/eas-build.log
