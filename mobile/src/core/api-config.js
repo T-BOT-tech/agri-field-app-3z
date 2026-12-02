@@ -3,7 +3,8 @@
 // an old Worker hostname or a placeholder service.
 
 export function getApiBaseUrl(env = process.env) {
-  const value = env?.EXPO_PUBLIC_API_URL;
+  const buildValue = process.env.EXPO_PUBLIC_API_URL;
+  const value = env === process.env ? buildValue : env?.EXPO_PUBLIC_API_URL;
   if (typeof value !== 'string' || !value.trim()) throw new Error('api_url_missing');
 
   let parsed;

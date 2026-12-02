@@ -142,8 +142,17 @@ function App() {
 
   async function handleSwitchProject() {
     syncManager.stopBackgroundSync();
-    await db.clearScope(); await setProjectId(null);
-    setProjects(await listProjects()); setAuthError(null); setAuthPhase('selectProject');
+    try {
+      await db.clearScope();
+      await setProjectId(null);
+      setProjects(await listProjects());
+      setAuthError(null);
+      setAuthPhase('selectProject');
+    } catch (error) {
+      await logout();
+      setAuthError(String(error?.message || error));
+      setAuthPhase('signedOut');
+    }
   }
 
   if (authPhase === 'loading') return null;

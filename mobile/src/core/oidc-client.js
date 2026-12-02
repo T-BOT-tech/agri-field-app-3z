@@ -28,14 +28,17 @@ async function codeChallenge(verifier) { return base64Url(new Uint8Array(await s
 async function discover(issuer) {
   const cached = await SecureStore.getItemAsync(DISCOVERY_KEY);
   if (cached) {
-    try { return JSON.parse(cached); }
-    catch { await SecureStore.deleteItemAsync(DISCOVERY_KEY); }
+    try {
+      const parsed = JSON.parse(cached);
+      if (parsed?.issuer === issuer && parsed.metadata?.authorization_endpoint && parsed.metadata?.token_endpoint) return parsed.metadata;
+    } catch {}
+    await SecureStore.deleteItemAsync(DISCOVERY_KEY);
   }
   const response = await fetch(`${(issuer.endsWith('/') ? issuer.slice(0, -1) : issuer)}/.well-known/openid-configuration`);
   if (!response.ok) throw new Error('oidc_discovery_failed');
   const metadata = await response.json();
   if (!metadata.authorization_endpoint || !metadata.token_endpoint) throw new Error('oidc_discovery_incomplete');
-  await SecureStore.setItemAsync(DISCOVERY_KEY, JSON.stringify(metadata));
+  await SecureStore.setItemAsync(DISCOVERY_KEY, JSON.stringify({ issuer, metadata }));
   return metadata;
 }
 
@@ -47,10 +50,12 @@ export async function beginOidcLogin(env = process.env) {
   const challenge = await codeChallenge(verifier);
   await SecureStore.setItemAsync(STATE_KEY, state);
   await SecureStore.setItemAsync(VERIFIER_KEY, verifier);
-  const params = new URLSearchParams({
+  const authorizationParams = {
     client_id: config.clientId, redirect_uri: config.redirectUri, response_type: 'code',
     scope: config.scopes.join(' '), state, code_challenge: challenge, code_challenge_method: 'S256',
-  });
+  };
+  if (config.audience) authorizationParams.audience = config.audience;
+  const params = new URLSearchParams(authorizationParams);
   await Linking.openURL(`${metadata.authorization_endpoint}?${params.toString()}`);
   return { state };
 }

@@ -1,4 +1,12 @@
-// Provider-neutral OIDC configuration. Provider credentials are supplied at build/deploy time.
+// Provider-neutral OIDC configuration. Credentials are supplied at build time.
+// Keep direct process.env references so Expo can inline EXPO_PUBLIC_* variables.
+const buildConfig = {
+  issuer: process.env.EXPO_PUBLIC_OIDC_ISSUER,
+  clientId: process.env.EXPO_PUBLIC_OIDC_CLIENT_ID,
+  redirectUri: process.env.EXPO_PUBLIC_OIDC_REDIRECT_URI,
+  audience: process.env.EXPO_PUBLIC_OIDC_AUDIENCE || null,
+  scopes: (process.env.EXPO_PUBLIC_OIDC_SCOPES || 'openid profile email').split(' ').filter(Boolean),
+};
 
 const required = (name, value) => {
   if (!value) throw new Error(`oidc_${name}_missing`);
@@ -6,19 +14,22 @@ const required = (name, value) => {
 };
 
 export function getOidcConfig(env = process.env) {
-  return {
-    issuer: required('issuer', env.EXPO_PUBLIC_OIDC_ISSUER),
-    clientId: required('client_id', env.EXPO_PUBLIC_OIDC_CLIENT_ID),
-    redirectUri: required('redirect_uri', env.EXPO_PUBLIC_OIDC_REDIRECT_URI),
+  const source = env === process.env ? buildConfig : {
+    issuer: env.EXPO_PUBLIC_OIDC_ISSUER,
+    clientId: env.EXPO_PUBLIC_OIDC_CLIENT_ID,
+    redirectUri: env.EXPO_PUBLIC_OIDC_REDIRECT_URI,
     audience: env.EXPO_PUBLIC_OIDC_AUDIENCE || null,
-    scopes: (env.EXPO_PUBLIC_OIDC_SCOPES || 'openid profile email').split(/\s+/).filter(Boolean),
+    scopes: (env.EXPO_PUBLIC_OIDC_SCOPES || 'openid profile email').split(' ').filter(Boolean),
+  };
+  return {
+    issuer: required('issuer', source.issuer),
+    clientId: required('client_id', source.clientId),
+    redirectUri: required('redirect_uri', source.redirectUri),
+    audience: source.audience || null,
+    scopes: source.scopes,
   };
 }
 
 export function isOidcConfigured(env = process.env) {
-  return Boolean(
-    env.EXPO_PUBLIC_OIDC_ISSUER &&
-    env.EXPO_PUBLIC_OIDC_CLIENT_ID &&
-    env.EXPO_PUBLIC_OIDC_REDIRECT_URI
-  );
+  try { getOidcConfig(env); return true; } catch { return false; }
 }
