@@ -22,9 +22,10 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, schemaLatest = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
+function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLatestAfterRace = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
   const calls = [];
   let farmerReads = 0;
+  let schemaReads = 0;
   const db = {
     calls,
     prepare(query) {
@@ -36,7 +37,10 @@ function mockDb({ replay = null, existing = null, schemaLatest = null, latestAft
             async first() {
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (query.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-              if (query.includes('SELECT * FROM survey_schemas')) return schemaLatest;
+              if (query.includes('SELECT * FROM survey_schemas')) {
+                schemaReads += 1;
+                return schemaReads > 1 && schemaLatestAfterRace ? schemaLatestAfterRace : schemaLatest;
+              }
               if (query.includes('FROM survey_schemas')) return surveySchema;
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
@@ -440,6 +444,34 @@ describe('schema sync authorization', () => {
     const insert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO survey_schemas'));
     expect(insert.query).toContain('ON CONFLICT (schema_id, version) DO NOTHING');
     expect(insert.query).not.toContain('DO UPDATE');
+  });
+
+  it('turns a concurrent publication of the same next version into a version conflict', async () => {
+    const db = mockDb({
+      memberRole: 'MANAGER',
+      schemaLatest: { schema_id: 'crop-survey', version: 3, organization_id: 'org-1', project_id: 'project-1' },
+      schemaLatestAfterRace: { schema_id: 'crop-survey', version: 4, organization_id: 'org-1', project_id: 'project-1' },
+    });
+    let batches = 0;
+    db.batch = async statements => {
+      batches += 1;
+      if (batches === 1) return [
+        { success: true, meta: { changes: 1 } },
+        { success: true, meta: { changes: 0 } },
+        { success: true, meta: { changes: 0 } },
+        { success: true, meta: { changes: 0 } },
+      ];
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+    };
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 4, title: 'Crop survey v4', schema_json: '{}' }, 'event-schema-v4-race', 'SCHEMA'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: 'CONFLICT', reason: 'concurrent_version_conflict', server_version: 4 });
+    expect(batches).toBe(2);
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO conflicts'))).toBe(true);
   });
 
   it('rejects schema version gaps instead of allowing out-of-order publication', async () => {
