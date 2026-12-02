@@ -8,7 +8,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { BarCodeScanner } from 'expo-barcode-scanner';
+import { CameraView, Camera } from 'expo-camera';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { db } from '../../core/database';
 
@@ -19,17 +19,21 @@ export default function QRScanner() {
   const [hasPermission, setHasPermission] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [scannedData, setScannedData] = useState(null);
 
   useEffect(() => {
-    (async () => {
-      const { status } = await BarCodeScanner.requestPermissionsAsync();
-      setHasPermission(status === 'granted');
-    })();
+    let active = true;
+    Camera.requestCameraPermissionsAsync()
+      .then(({ status }) => {
+        if (active) setHasPermission(status === 'granted');
+      })
+      .catch(() => {
+        if (active) setHasPermission(false);
+      });
+    return () => { active = false; };
   }, []);
 
-  const handleBarCodeScanned = async ({ type, data }) => {
-    if (scanned) return;
+  const handleBarcodeScanned = async ({ data }) => {
+    if (scanned || typeof data !== 'string' || !data) return;
     setScanned(true);
     setLoading(true);
 
@@ -51,11 +55,10 @@ export default function QRScanner() {
             { text: 'Go Back', onPress: () => navigation.goBack() },
           ]
         );
-        setScannedData(farmer);
       } else {
         Alert.alert(
           'New Farmer',
-          `QR code not registered.\nHash: ${data.slice(0, 12)}…`,
+          `QR code not registered.\\nHash: ${data.slice(0, 12)}…`,
           [
             {
               text: 'Create Farmer',
@@ -97,15 +100,16 @@ export default function QRScanner() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <BarCodeScanner
-        onBarCodeScanned={scanned ? undefined : handleBarCodeScanned}
-        style={styles.scanner}
-      >
-        <View style={styles.overlay}>
-          <View style={styles.frame} />
-          <Text style={styles.hint}>Align QR code within the frame</Text>
-        </View>
-      </BarCodeScanner>
+      <CameraView
+        facing="back"
+        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+        onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <View pointerEvents="none" style={styles.overlay}>
+        <View style={styles.frame} />
+        <Text style={styles.hint}>Align QR code within the frame</Text>
+      </View>
 
       <View style={styles.controls}>
         <TouchableOpacity style={styles.button} onPress={() => navigation.goBack()}>
@@ -132,11 +136,10 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f5f5f5' },
   errorText: { fontSize: 18, color: '#d32f2f', marginBottom: 20 },
-  scanner: { flex: 1, justifyContent: 'flex-end' },
-  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
   frame: { width: 240, height: 240, borderWidth: 2, borderColor: '#2e7d32', backgroundColor: 'transparent', borderRadius: 12 },
   hint: { color: '#fff', fontSize: 16, marginTop: 20, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
-  controls: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 20, backgroundColor: 'rgba(0,0,0,0.8)' },
+  controls: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 20, backgroundColor: 'rgba(0,0,0,0.8)', marginTop: 'auto' },
   button: { backgroundColor: '#2e7d32', paddingVertical: 10, paddingHorizontal: 30, borderRadius: 8 },
   rescanButton: { backgroundColor: '#f57c00' },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
