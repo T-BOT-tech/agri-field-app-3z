@@ -129,6 +129,13 @@ export default function FarmerList({ navigation }) {
               <Text style={styles.conflictButtonText}>Sync issues</Text>
             </TouchableOpacity>
             <TouchableOpacity
+              style={styles.settingsButton}
+              onPress={() => navigation.navigate('Settings')}
+              accessibilityLabel="Open app settings"
+            >
+              <Text style={styles.settingsButtonText}>Settings</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
               style={styles.scanButton}
               onPress={() => navigation.navigate('QRScanner')}
               accessibilityLabel="Scan QR code to find a farmer"
@@ -214,6 +221,8 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   conflictButton: { backgroundColor: '#fff2d8', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 20 },
   conflictButtonText: { color: '#805000', fontWeight: '600', fontSize: 13 },
+  settingsButton: { backgroundColor: '#edf0ed', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 20 },
+  settingsButtonText: { color: '#34483a', fontWeight: '600', fontSize: 13 },
   title: { fontSize: 26, fontWeight: '700', color: '#1e3a2f' },
   subtitle: { fontSize: 13, color: '#666', marginTop: 2 },
   scanButton: {
