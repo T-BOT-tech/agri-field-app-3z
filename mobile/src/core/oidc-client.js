@@ -1,5 +1,6 @@
 import { Linking } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
 import { establishSession } from './auth-client';
 import { setRefreshToken } from './session';
 import { getOidcConfig } from './oidc-config';
@@ -13,15 +14,12 @@ function base64Url(bytes) {
   bytes.forEach(byte => { binary += String.fromCharCode(byte); });
   return btoa(binary).split('+').join('-').split('/').join('_').replace(/=+$/g, '');
 }
-function randomString(size = 32) {
-  const bytes = new Uint8Array(size);
-  if (!globalThis.crypto?.getRandomValues) throw new Error('secure_random_unavailable');
-  globalThis.crypto.getRandomValues(bytes);
+async function randomString(size = 32) {
+  const bytes = await Crypto.getRandomBytesAsync(size);
   return base64Url(bytes);
 }
 async function sha256(value) {
-  if (!globalThis.crypto?.subtle) throw new Error('crypto_subtle_unavailable');
-  return globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new TextEncoder().encode(value));
 }
 async function codeChallenge(verifier) { return base64Url(new Uint8Array(await sha256(verifier))); }
 
@@ -45,8 +43,8 @@ async function discover(issuer) {
 export async function beginOidcLogin(env = process.env) {
   const config = getOidcConfig(env);
   const metadata = await discover(config.issuer);
-  const state = randomString(24);
-  const verifier = randomString(48);
+  const state = await randomString(24);
+  const verifier = await randomString(48);
   const challenge = await codeChallenge(verifier);
   await SecureStore.setItemAsync(STATE_KEY, state);
   await SecureStore.setItemAsync(VERIFIER_KEY, verifier);
