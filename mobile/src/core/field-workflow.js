@@ -24,7 +24,7 @@ function base64ToBytes(value) {
 }
 
 async function readLocalBytes(uri) {
-  const FileSystem = await import('expo-file-system');
+  const FileSystem = await import('expo-file-system/legacy');
   const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
   return base64ToBytes(encoded);
 }
