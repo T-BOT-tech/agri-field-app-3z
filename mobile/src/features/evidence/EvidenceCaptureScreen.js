@@ -39,7 +39,7 @@ export default function EvidenceCaptureScreen() {
       if (result.canceled || !result.assets?.[0]?.uri) return;
 
       const uri = result.assets[0].uri;
-      const FileSystem = await import('expo-file-system');
+      const FileSystem = await import('expo-file-system/legacy');
       const info = await FileSystem.getInfoAsync(uri, { size: true });
       if (!info.exists || !Number.isSafeInteger(info.size) || info.size < 1) throw new Error('evidence_file_invalid');
       const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
