@@ -41,6 +41,7 @@ describe('mobile SQLite adapter', () => {
     state.opened = 0;
     state.hasVersion = false;
     state.database = null;
+    await db.setScope('user-1', 'project-1');
   });
 
   afterEach(async () => {
@@ -95,6 +96,29 @@ describe('mobile SQLite adapter', () => {
   it('rejects unfiltered updates and unknown tables before issuing SQL', async () => {
     await expect(db.query('farmers').update({}, { first_name: 'Changed' })).rejects.toThrow('database_update_requires_filter');
     expect(() => db.query('not_a_table')).toThrow('unknown_database_table');
+    expect(state.opened).toBe(0);
+  });
+});
+
+
+describe('mobile SQLite identity and project isolation', () => {
+  beforeEach(async () => {
+    await db.close();
+    await db.setScope('user-1', 'project-1');
+    state.calls = [];
+    state.opened = 0;
+    state.database = null;
+  });
+  afterEach(async () => { await db.clearScope(); });
+  it('opens a separate database when the active user or project changes', async () => {
+    await db.initialize();
+    await db.setScope('user-2', 'project-1');
+    await db.initialize();
+    expect(state.opened).toBe(2);
+  });
+  it('refuses database access without an authenticated user and project scope', async () => {
+    await db.clearScope();
+    await expect(db.initialize()).rejects.toThrow('database_scope_required');
     expect(state.opened).toBe(0);
   });
 });

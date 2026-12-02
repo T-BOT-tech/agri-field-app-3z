@@ -1,7 +1,8 @@
-// index.js — Combined Application Bootstrapper
-
+// Mobile application bootstrap: restore identity, require project selection,
+// and isolate offline records by authenticated user and active project.
 import { registerRootComponent } from 'expo';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Linking } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 
@@ -9,9 +10,14 @@ import { db } from './src/core/database';
 import { OfflineSyncManager } from './src/core/sync-manager';
 import { EdgeModelLoader } from './src/core/model-loader';
 import { MarketplaceClient } from './src/features/marketplace/MarketplaceClient';
-import { getAuthToken, getDeviceId, getProjectId, hasAuthenticatedSession } from './src/core/session';
+import { getAuthToken, getDeviceId, getProjectId, getUserId, setUserId, setProjectId } from './src/core/session';
+import { getSession, listProjects, selectProject, logout } from './src/core/auth-client';
+import { completeOidcLogin } from './src/core/oidc-client';
+import { getOidcConfig } from './src/core/oidc-config';
 import { processEvidenceQueue, recoverInterruptedEvidenceQueue } from './src/core/field-workflow';
 
+import LoginScreen from './src/features/auth/LoginScreen';
+import ProjectSelectionScreen from './src/features/auth/ProjectSelectionScreen';
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
 import QRScanner from './src/features/farmers/QRScanner';
@@ -23,73 +29,145 @@ import SettingsScreen from './src/features/settings/SettingsScreen';
 import ConflictReviewScreen from './src/features/sync/ConflictReviewScreen';
 
 const syncManager = new OfflineSyncManager(db, {
-  getAuthToken,
-  getProjectId,
-  getDeviceId,
-  processEvidenceQueue,
+  getAuthToken, getProjectId, getDeviceId, processEvidenceQueue,
   onAuthRequired: () => console.warn('[SyncManager] Authentication required; sync paused.'),
   onConflict: ({ conflictId }) => console.warn('[SyncManager] Conflict preserved:', conflictId),
 });
 const modelLoader = new EdgeModelLoader(db);
 const marketplaceClient = new MarketplaceClient(db);
-
 const Stack = createStackNavigator();
 
+function isOidcCallback(url) {
+  try {
+    const expected = new URL(getOidcConfig().redirectUri);
+    const actual = new URL(url);
+    return expected.protocol === actual.protocol && expected.host === actual.host && expected.pathname === actual.pathname;
+  } catch { return false; }
+}
+
 function App() {
-  const [isReady, setIsReady] = useState(false);
+  const [authPhase, setAuthPhase] = useState('loading');
+  const [projects, setProjects] = useState([]);
+  const [authError, setAuthError] = useState(null);
+  const [selectingProject, setSelectingProject] = useState(false);
+  const callbackInProgress = useRef(false);
 
   useEffect(() => {
     let mounted = true;
-    async function bootstrap() {
+    async function handleIncomingUrl(url) {
+      if (!url || !isOidcCallback(url) || callbackInProgress.current) return;
+      callbackInProgress.current = true;
       try {
-        await recoverInterruptedEvidenceQueue(db);
-        const authenticated = await hasAuthenticatedSession();
-        if (authenticated) syncManager.startBackgroundSync();
-        else console.info('[SyncManager] Background sync disabled until authentication and project selection are available.');
-        await marketplaceClient.syncInstalledTemplates();
+        await db.clearScope();
+        const result = await completeOidcLogin(url);
+        if (!mounted) return;
+        setProjects(result.projects || []);
+        setAuthError(null);
+        if (result.activeProject) {
+          await db.setScope(result.user.id, result.activeProject.id);
+          await recoverInterruptedEvidenceQueue(db);
+          setAuthPhase('ready');
+        } else setAuthPhase('selectProject');
       } catch (error) {
-        console.warn('[Bootstrap] initialization failed:', error);
-      } finally {
-        if (mounted) setIsReady(true);
+        await logout();
+        await db.clearScope();
+        if (mounted) { setAuthError(String(error?.message || error)); setAuthPhase('signedOut'); }
+      } finally { callbackInProgress.current = false; }
+    }
+
+    const subscription = Linking.addEventListener('url', ({ url }) => { void handleIncomingUrl(url); });
+    async function restoreSession() {
+      try {
+        const token = await getAuthToken();
+        if (!token) { await db.clearScope(); if (mounted) setAuthPhase('signedOut'); return; }
+        const session = await getSession();
+        if (!session?.user?.id) throw new Error('authenticated_user_id_missing');
+        await setUserId(session.user.id);
+        const authorizedProjects = await listProjects();
+        if (!mounted) return;
+        setProjects(authorizedProjects);
+        const storedProjectId = await getProjectId();
+        const activeProject = authorizedProjects.find(project => String(project.id) === String(storedProjectId));
+        if (activeProject) {
+          await db.setScope(session.user.id, activeProject.id);
+          await recoverInterruptedEvidenceQueue(db);
+          setAuthError(null);
+          setAuthPhase('ready');
+        } else {
+          await db.clearScope();
+          await setProjectId(null);
+          setAuthPhase('selectProject');
+        }
+      } catch (error) {
+        await logout();
+        await db.clearScope();
+        if (mounted) { setAuthError(String(error?.message || error)); setAuthPhase('signedOut'); }
       }
     }
-    bootstrap();
-
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js')
-        .then(() => console.log('[SW] Registered'))
-        .catch((err) => console.warn('[SW] Registration failed:', err));
+    async function bootstrap() {
+      try {
+        const initialUrl = await Linking.getInitialURL();
+        if (initialUrl && isOidcCallback(initialUrl)) { await handleIncomingUrl(initialUrl); return; }
+      } catch (error) { console.warn('[Auth] Unable to read initial URL:', error); }
+      await restoreSession();
     }
-
-    return () => {
-      mounted = false;
-      syncManager.stopBackgroundSync();
-    };
+    void bootstrap();
+    return () => { mounted = false; subscription.remove(); syncManager.stopBackgroundSync(); };
   }, []);
 
-  if (!isReady) return null;
+  useEffect(() => {
+    if (authPhase !== 'ready') { syncManager.stopBackgroundSync(); return undefined; }
+    syncManager.startBackgroundSync();
+    void marketplaceClient.syncInstalledTemplates();
+    return () => syncManager.stopBackgroundSync();
+  }, [authPhase]);
 
+  async function handleProjectSelection(projectId) {
+    setSelectingProject(true); setAuthError(null);
+    try {
+      const project = await selectProject(projectId);
+      const userId = await getUserId();
+      await db.setScope(userId, project.id);
+      await recoverInterruptedEvidenceQueue(db);
+      setAuthPhase('ready');
+    } catch (error) { await db.clearScope(); setAuthError(String(error?.message || error)); }
+    finally { setSelectingProject(false); }
+  }
+
+  async function handleLogout() {
+    syncManager.stopBackgroundSync();
+    await logout(); await db.clearScope();
+    setProjects([]); setAuthError(null); setAuthPhase('signedOut');
+  }
+
+  async function handleSwitchProject() {
+    syncManager.stopBackgroundSync();
+    await db.clearScope(); await setProjectId(null);
+    setProjects(await listProjects()); setAuthError(null); setAuthPhase('selectProject');
+  }
+
+  if (authPhase === 'loading') return null;
   return (
     <NavigationContainer>
-      <Stack.Navigator initialRouteName="FarmerList">
-        <Stack.Screen name="FarmerList" component={FarmerList} />
-        <Stack.Screen name="FarmerForm" component={FarmerForm} />
-        <Stack.Screen name="QRScanner" component={QRScanner} />
-        <Stack.Screen name="MapView" component={MapView} />
-        <Stack.Screen name="FormRenderer" component={SurveyFormScreen} />
-        <Stack.Screen name="SurveyList" component={SurveyList} />
-        <Stack.Screen name="EvidenceCapture" component={EvidenceCaptureScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="SyncConflicts" component={ConflictReviewScreen} options={{ title: "Sync conflicts" }} />
+      <Stack.Navigator key={authPhase} initialRouteName={authPhase === 'signedOut' ? 'Login' : authPhase === 'selectProject' ? 'ProjectSelection' : 'FarmerList'}>
+        {authPhase === 'signedOut' && <Stack.Screen name='Login' options={{ headerShown: false }}>{props => <LoginScreen {...props} initialError={authError} onLoginStart={() => db.clearScope()} />}</Stack.Screen>}
+        {authPhase === 'selectProject' && <Stack.Screen name='ProjectSelection' options={{ title: 'Choose project' }}>{props => <ProjectSelectionScreen {...props} projects={projects} error={authError} loading={selectingProject} onSelectProject={handleProjectSelection} onLogout={handleLogout} />}</Stack.Screen>}
+        {authPhase === 'ready' && <>
+          <Stack.Screen name='FarmerList' component={FarmerList} />
+          <Stack.Screen name='FarmerForm' component={FarmerForm} />
+          <Stack.Screen name='QRScanner' component={QRScanner} />
+          <Stack.Screen name='MapView' component={MapView} />
+          <Stack.Screen name='FormRenderer' component={SurveyFormScreen} />
+          <Stack.Screen name='SurveyList' component={SurveyList} />
+          <Stack.Screen name='EvidenceCapture' component={EvidenceCaptureScreen} />
+          <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} onLogout={handleLogout} onSwitchProject={handleSwitchProject} />}</Stack.Screen>
+          <Stack.Screen name='SyncConflicts' component={ConflictReviewScreen} options={{ title: 'Sync conflicts' }} />
+        </>}
       </Stack.Navigator>
     </NavigationContainer>
   );
 }
 
 registerRootComponent(App);
-
-if (typeof ErrorUtils !== 'undefined') {
-  ErrorUtils.setGlobalHandler((error, isFatal) => console.error('[GLOBAL ERROR]', error, isFatal));
-}
-
+if (typeof ErrorUtils !== 'undefined') ErrorUtils.setGlobalHandler((error, isFatal) => console.error('[GLOBAL ERROR]', error, isFatal));
 export { modelLoader };

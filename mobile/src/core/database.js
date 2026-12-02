@@ -5,7 +5,14 @@
 import * as SQLite from 'expo-sqlite';
 import { getSyncEndpoint } from './api-config';
 
-const DATABASE_NAME = 'agri-field.db';
+function hashScopePart(value) {
+  let hash = 14695981039346656037n;
+  for (const character of String(value)) {
+    hash ^= BigInt(character.codePointAt(0));
+    hash = BigInt.asUintN(64, hash * 1099511628211n);
+  }
+  return hash.toString(16).padStart(16, '0');
+}
 const SCHEMA_VERSION = 1;
 
 
@@ -194,6 +201,20 @@ class SQLiteQuery {
 class MobileDatabase {
   constructor() {
     this._databasePromise = null;
+    this._databaseName = null;
+  }
+
+  async setScope(userId, projectId) {
+    if (userId == null || String(userId).trim() === '' || projectId == null || String(projectId).trim() === '') throw new Error('database_scope_required');
+    const nextName = `agri-field-${hashScopePart(userId)}-${hashScopePart(projectId)}.db`;
+    if (this._databasePromise && this._databaseName !== nextName) await this.close();
+    this._databaseName = nextName;
+    return nextName;
+  }
+
+  async clearScope() {
+    await this.close();
+    this._databaseName = null;
   }
 
   get syncEndpoint() {
@@ -223,9 +244,10 @@ class MobileDatabase {
   }
 
   async _open() {
+    if (!this._databaseName) throw new Error('database_scope_required');
     if (!this._databasePromise) {
       this._databasePromise = (async () => {
-        const database = await SQLite.openDatabaseAsync(DATABASE_NAME);
+        const database = await SQLite.openDatabaseAsync(this._databaseName);
         await database.execAsync('PRAGMA foreign_keys = ON;');
         for (const definition of Object.values(TABLES)) await database.execAsync(definition.sql);
         // Upgrade databases created by earlier app versions without discarding
