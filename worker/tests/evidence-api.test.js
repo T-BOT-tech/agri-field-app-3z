@@ -1196,3 +1196,48 @@ describe('audit endpoint authorization', () => {
     expect(env._rows.some(row => row.sql.includes('FROM audit_log'))).toBe(true);
   });
 });
+
+
+describe('evidence content safety', () => {
+  it('rejects active HTML and SVG content types before storing the body', async () => {
+    for (const contentType of ['text/html', 'image/svg+xml', 'application/xhtml+xml']) {
+      const evidence = { evidence_id: 'ev-active', organization_id: 'org-1', project_id: 'project-1', storage_key: 'evidence/org-1/project-1/ev-active/file', content_hash: HASH, status: 'PENDING' };
+      const url = new URL('https://worker.test/api/v1/evidence/ev-active/upload?project_id=project-1');
+      let putCalled = false;
+      const env = mockEnv({ evidence, upload: { async put() { putCalled = true; } } });
+      const response = await handleEvidenceConflictApi(
+        new Request(url, { method: 'PUT', body: '<script>alert(1)</script>', headers: { 'Content-Type': contentType, 'Content-Length': '25' } }),
+        env, context, url,
+      );
+      expect(response.status).toBe(415);
+      expect(await response.json()).toEqual({ error: 'unsupported_content_type' });
+      expect(putCalled).toBe(false);
+    }
+  });
+
+  it('serves evidence only as a nosniff attachment with a safe content type', async () => {
+    const evidence = {
+      evidence_id: 'ev-download', organization_id: 'org-1', project_id: 'project-1',
+      storage_key: 'evidence/org-1/project-1/ev-download/file', content_hash: HASH,
+      content_type: 'image/svg+xml', status: 'PENDING',
+    };
+    const url = new URL('https://worker.test/api/v1/evidence/ev-download/download?project_id=project-1');
+    const env = mockEnv({
+      evidence,
+      upload: { async put() {}, async get() {
+        return {
+          customMetadata: { evidenceId: 'ev-download', organizationId: 'org-1', projectId: 'project-1', contentHash: HASH },
+          httpEtag: 'etag-safe', body: 'evidence-bytes',
+          writeHttpMetadata(headers) { headers.set('Content-Type', 'image/svg+xml'); },
+        };
+      } },
+    });
+    const response = await handleEvidenceConflictApi(new Request(url, { method: 'GET' }), env, context, url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(response.headers.get('Content-Disposition')).toContain('attachment;');
+    expect(response.headers.get('Content-Disposition')).toContain('evidence-ev-download.bin');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+});
