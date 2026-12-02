@@ -114,7 +114,10 @@ export async function handleSyncIngest(request, env, context) {
   try {
     const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json, entity_type, entity_id FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
     if (replay) return replayResponse(replay, entityType, entityId, payload);
-    const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
+    const existingQuery = entityType === 'SCHEMA'
+      ? `SELECT * FROM survey_schemas WHERE schema_id = ? ORDER BY version DESC LIMIT 1`
+      : `SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`;
+    const existing = await env.DB.prepare(existingQuery).bind(entityId).first();
     if (existing && (existing.organization_id !== context.organizationId || existing.project_id !== projectId)) return json({ status: 'REJECTED', reason: 'tenant_boundary_violation' }, 403);
     if (entityType === 'FARMER' && existing?.deleted_at) return json({ status: 'REJECTED', reason: 'resource_deleted' }, 404);
     if (entityType === 'PLOT') {
@@ -143,6 +146,9 @@ export async function handleSyncIngest(request, env, context) {
     }
     if (!existing && payload.version !== undefined && Number(payload.version) !== 1) {
       return json({ status: 'REJECTED', reason: 'invalid_initial_entity_version' }, 422);
+    }
+    if (entityType === 'SCHEMA' && existing && Number(payload.version) > Number(existing.version) + 1) {
+      return json({ status: 'REJECTED', reason: 'schema_version_gap', latest_version: Number(existing.version) }, 422);
     }
     if (!existing) payload.version = 1;
     const incomingVersion = normalizeVersion(payload.version, 1);
@@ -276,7 +282,12 @@ function buildUpsertStatement(db, entityType, table, idField, payload) {
   if (!columns.includes(idField)) throw new Error('missing_allowed_id');
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter(c => c !== idField).map(c => `${c} = excluded.${c}`).join(', ');
-  const conflict = entityType === 'SCHEMA' ? '(schema_id, version)' : `(${idField})`;
+  if (entityType === 'SCHEMA') {
+    // Published schema versions are immutable. A duplicate version is a
+    // no-op; the caller records a version conflict rather than rewriting it.
+    return db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT (schema_id, version) DO NOTHING`).bind(...columns.map(c => payload[c]));
+  }
+  const conflict = `(${idField})`;
   const stmt = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT ${conflict} DO UPDATE SET ${updates} WHERE ${table}.version < excluded.version AND ${table}.organization_id = excluded.organization_id AND ${table}.project_id IS excluded.project_id`;
   return db.prepare(stmt).bind(...columns.map(c => payload[c]));
 }
