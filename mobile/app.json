@@ -5,13 +5,41 @@
     "owner": "Afri-Chain",
     "version": "1.0.0",
     "sdkVersion": "51.0.0",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "scheme": "agrifield",
     "android": {
       "package": "com.africhain.agrifieldapp"
     },
     "ios": {
       "bundleIdentifier": "com.africhain.agrifieldapp"
-    }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Agri Field to use the camera to scan farmer QR codes and capture field evidence.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Agri Field to record GPS coordinates for farms, plots, and field surveys."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Agri Field to select photos used as field evidence.",
+          "cameraPermission": "Allow Agri Field to capture photos used as field evidence.",
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }
