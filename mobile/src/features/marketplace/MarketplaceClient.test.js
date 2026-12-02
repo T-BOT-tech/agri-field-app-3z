@@ -61,3 +61,24 @@ describe('MarketplaceClient authenticated requests', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 });
+
+
+describe('MarketplaceClient canonical API origin', () => {
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    global.fetch = vi.fn(async () => new Response(JSON.stringify([]), { status: 200 }));
+  });
+
+  it('uses the shared Expo API origin when no test override is supplied', async () => {
+    const client = new MarketplaceClient({});
+    await client.listTemplates();
+    expect(global.fetch.mock.calls[0][0]).toContain('https://worker.example.test/api/v1/templates');
+  });
+
+  it('does not fall back to a placeholder Worker host', async () => {
+    delete process.env.EXPO_PUBLIC_API_URL;
+    const client = new MarketplaceClient({});
+    await expect(client.listTemplates()).rejects.toThrow('api_url_missing');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

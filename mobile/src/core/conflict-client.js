@@ -1,12 +1,9 @@
 // Authenticated, project-scoped conflict retrieval and explicit resolution actions.
 
 import { getAuthToken, getProjectId } from './session';
+import { getApiBaseUrl } from './api-config';
 
-function apiBase(env = process.env) {
-  const value = env.EXPO_PUBLIC_API_URL || env.NEXT_PUBLIC_API_URL || env.API_URL;
-  if (!value) throw new Error('api_url_missing');
-  return String(value).replace(/\/$/, '');
-}
+const apiBase = getApiBaseUrl;
 
 async function request(path, projectId, env = process.env, options = {}) {
   const token = await getAuthToken();

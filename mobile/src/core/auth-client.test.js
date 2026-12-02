@@ -116,7 +116,9 @@ describe('authenticated user identity persistence', () => {
     const result = await establishSession('access-token');
     expect(result.user.id).toBe('user-42');
     expect(session.setUserId).toHaveBeenCalledWith('user-42');
-    expect(session.setProjectId).toHaveBeenCalledWith('project-1');
+    expect(result.activeProject).toBeNull();
+    expect(result.requiresProjectSelection).toBe(true);
+    expect(session.setProjectId).not.toHaveBeenCalled();
   });
 
   it('fails closed if the authenticated session has no user id', async () => {
@@ -127,5 +129,36 @@ describe('authenticated user identity persistence', () => {
     const { establishSession } = await import('./auth-client');
     await expect(establishSession('access-token')).rejects.toThrow('authenticated_user_id_missing');
     expect(session.setUserId).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('explicit project selection during session establishment', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    session.setProjectId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-1' }, organization: { id: 'org-1' } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [{ id: 'p1' }, { id: 'p2' }] }) });
+  });
+
+  it('uses only an explicitly preferred authorized project', async () => {
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token', 'p2');
+    expect(result.activeProject.id).toBe('p2');
+    expect(result.requiresProjectSelection).toBe(false);
+    expect(session.setProjectId).toHaveBeenCalledWith('p2');
+  });
+
+  it('clears credentials when session establishment fails', async () => {
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ organization: { id: 'org-1' } }) });
+    const { establishSession } = await import('./auth-client');
+    await expect(establishSession('access-token')).rejects.toThrow('authenticated_user_id_missing');
+    expect(session.clearAuthSession).toHaveBeenCalled();
   });
 });

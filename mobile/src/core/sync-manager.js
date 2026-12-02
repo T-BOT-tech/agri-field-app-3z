@@ -3,6 +3,7 @@
 // conflict preservation, exponential backoff, and optional durable binary evidence retry.
 
 import { idFieldForEntity, tableForEntity } from '@agri-field/shared';
+import { getSyncEndpoint } from './api-config';
 
 const MAX_RETRIES = 6;
 const BASE_DELAY_MS = 2000;
@@ -104,7 +105,7 @@ export class OfflineSyncManager {
     await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PROCESSING', updated_at: new Date().toISOString() });
     try {
       const context = await this._getContext();
-      const endpoint = this.db.syncEndpoint || process.env.SYNC_URL;
+      const endpoint = this.db.syncEndpoint || getSyncEndpoint();
       if (!endpoint) throw new Error('sync_endpoint_missing');
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${context.token}`, 'X-Entity-Type': item.entity_type, 'X-Project-ID': context.projectId, 'Idempotency-Key': idempotencyKey };
       if (context.deviceId) headers['X-Device-ID'] = context.deviceId;

@@ -4,14 +4,11 @@
 
 import { generateSurveyProofV2, parseSurveyEvidenceManifest, serializeSurveyEvidenceManifest } from '@agri-field/shared';
 import { getAuthToken, getDeviceId, getProjectId } from './session';
+import { getApiBaseUrl } from './api-config';
 
 const MAX_RETRIES = 6;
 
-function requireApiBase(env = process.env) {
-  const value = env.NEXT_PUBLIC_API_URL || env.EXPO_PUBLIC_API_URL || env.API_URL;
-  if (!value) throw new Error('api_url_missing');
-  return String(value).replace(/\/$/, '');
-}
+const requireApiBase = getApiBaseUrl;
 
 function exactArrayBuffer(bytes) {
   if (bytes instanceof ArrayBuffer) return bytes;

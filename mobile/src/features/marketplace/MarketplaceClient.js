@@ -3,9 +3,10 @@
 // endpoints, and caches installed templates/models locally via Dync.
 
 import { getAuthToken, getProjectId } from '../../core/session';
+import { getApiBaseUrl } from '../../core/api-config';
 
 export class MarketplaceClient {
-  constructor(db, { baseUrl = process.env.MARKETPLACE_URL || 'https://your-worker.workers.dev' } = {}) {
+  constructor(db, { baseUrl = null } = {}) {
     this.db = db;
     this.baseUrl = baseUrl;
   }
@@ -13,7 +14,7 @@ export class MarketplaceClient {
   async _request(path) {
     const [token, projectId] = await Promise.all([getAuthToken(), getProjectId()]);
     if (!token) throw new Error('authentication_required');
-    const url = new URL(path, this.baseUrl);
+    const url = new URL(path, this.baseUrl || getApiBaseUrl());
     if (projectId) url.searchParams.set('project_id', String(projectId));
     const res = await fetch(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },

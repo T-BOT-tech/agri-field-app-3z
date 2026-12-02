@@ -3,10 +3,11 @@
 // intentionally small and matches the existing feature/workflow consumers.
 
 import * as SQLite from 'expo-sqlite';
+import { getSyncEndpoint } from './api-config';
 
 const DATABASE_NAME = 'agri-field.db';
 const SCHEMA_VERSION = 1;
-const SYNC_ENDPOINT = process.env.SYNC_URL || 'https://agri-sync-worker.africhain-solutions.workers.dev/api/sync/ingest';
+
 
 const TABLES = Object.freeze({
   farmers: {
@@ -193,7 +194,10 @@ class SQLiteQuery {
 class MobileDatabase {
   constructor() {
     this._databasePromise = null;
-    this.syncEndpoint = SYNC_ENDPOINT;
+  }
+
+  get syncEndpoint() {
+    return getSyncEndpoint();
   }
 
   query(tableName) {
