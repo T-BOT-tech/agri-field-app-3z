@@ -179,7 +179,10 @@ export async function handleSyncIngest(request, env, context) {
     // another sync request advanced/created the row after our initial read.
     const appliedChanges = Number(writeResults?.[2]?.meta?.changes ?? writeResults?.[2]?.changes ?? 1);
     if (appliedChanges === 0) {
-      const latest = await env.DB.prepare(`SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`).bind(entityId).first();
+      const latestQuery = entityType === 'SCHEMA'
+        ? `SELECT * FROM survey_schemas WHERE schema_id = ? ORDER BY version DESC LIMIT 1`
+        : `SELECT * FROM ${table} WHERE ${idField} = ? LIMIT 1`;
+      const latest = await env.DB.prepare(latestQuery).bind(entityId).first();
       // A concurrent insert may have been won by another tenant after the
       // initial ownership read. Never turn that row into this tenant's conflict
       // payload or allow a version race to cross the tenant boundary.
