@@ -4,12 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { db } from '../../core/database';
 import { enqueueEvidence } from '../../core/field-workflow';
-
-async function sha256Hex(bytes) {
-  if (!globalThis.crypto?.subtle) throw new Error('crypto_subtle_unavailable');
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
+import { sha256Bytes } from '@agri-field/shared';
 
 export default function EvidenceCaptureScreen() {
   const navigation = useNavigation();
@@ -48,7 +43,7 @@ export default function EvidenceCaptureScreen() {
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       if (bytes.byteLength !== info.size) throw new Error('evidence_size_mismatch');
 
-      const contentHash = await sha256Hex(bytes);
+      const contentHash = await sha256Bytes(bytes);
       await enqueueEvidence(db, {
         entityType,
         entityId,
