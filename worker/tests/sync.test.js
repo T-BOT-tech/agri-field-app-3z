@@ -22,7 +22,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
+function mockDb({ replay = null, existing = null, schemaLatest = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
   const calls = [];
   let farmerReads = 0;
   const db = {
@@ -36,6 +36,7 @@ function mockDb({ replay = null, existing = null, latestAfterRace = null, farmer
             async first() {
               if (query.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (query.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
+              if (query.includes('SELECT * FROM survey_schemas')) return schemaLatest;
               if (query.includes('FROM survey_schemas')) return surveySchema;
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
@@ -420,6 +421,55 @@ describe('schema sync authorization', () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+  });
+
+  it('loads the latest tenant-owned schema version and publishes only the next immutable version', async () => {
+    const db = mockDb({
+      memberRole: 'MANAGER',
+      schemaLatest: { schema_id: 'crop-survey', version: 3, organization_id: 'org-1', project_id: 'project-1' },
+    });
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 4, title: 'Crop survey v4', schema_json: '{}' }, 'event-schema-v4', 'SCHEMA'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 4 });
+    const latestRead = db.calls.find(call => typeof call === 'object' && call.query?.includes('SELECT * FROM survey_schemas'));
+    expect(latestRead.query).toContain('ORDER BY version DESC');
+    const insert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO survey_schemas'));
+    expect(insert.query).toContain('ON CONFLICT (schema_id, version) DO NOTHING');
+    expect(insert.query).not.toContain('DO UPDATE');
+  });
+
+  it('rejects schema version gaps instead of allowing out-of-order publication', async () => {
+    const db = mockDb({
+      memberRole: 'MANAGER',
+      schemaLatest: { schema_id: 'crop-survey', version: 3, organization_id: 'org-1', project_id: 'project-1' },
+    });
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 5, title: 'Crop survey v5', schema_json: '{}' }, 'event-schema-v5-gap', 'SCHEMA'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'schema_version_gap', latest_version: 3 });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('rejects stale schema versions without mutating a previously published version', async () => {
+    const db = mockDb({
+      memberRole: 'MANAGER',
+      schemaLatest: { schema_id: 'crop-survey', version: 3, organization_id: 'org-1', project_id: 'project-1' },
+    });
+    const response = await handleSyncIngest(
+      request({ schema_id: 'crop-survey', version: 2, title: 'Stale schema', schema_json: '{}' }, 'event-schema-v2-stale', 'SCHEMA'),
+      { DB: db },
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: 'CONFLICT', reason: 'stale_version', server_version: 3 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO survey_schemas'))).toBe(false);
   });
 });
 
