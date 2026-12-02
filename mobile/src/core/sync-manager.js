@@ -26,18 +26,21 @@ export class OfflineSyncManager {
     this.onConflict = onConflict;
     this.evidenceQueueProcessor = evidenceQueueProcessor;
     this._timer = null;
+    this._backgroundEnabled = false;
     this._isSyncing = false;
     this._retryTimers = new Set();
     this._idleWaiters = [];
   }
 
   startBackgroundSync() {
+    this._backgroundEnabled = true;
     if (this._timer) return;
     this._timer = setInterval(() => this.runSyncCycle(), this.pollIntervalMs);
     this.runSyncCycle();
   }
 
   stopBackgroundSync() {
+    this._backgroundEnabled = false;
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
     for (const timer of this._retryTimers) clearTimeout(timer);
@@ -153,11 +156,13 @@ export class OfflineSyncManager {
       if (err instanceof SyncAuthError) { await this._markFailed(item.queue_id, message); if (this.onAuthRequired) await this.onAuthRequired(0); return; }
       const delay = Math.min(BASE_DELAY_MS * 2 ** item.retry_count, MAX_DELAY_MS);
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PENDING', retry_count: item.retry_count + 1, last_error: message, updated_at: new Date().toISOString() });
-      const retryTimer = setTimeout(() => {
-        this._retryTimers.delete(retryTimer);
-        this.runSyncCycle();
-      }, delay);
-      this._retryTimers.add(retryTimer);
+      if (this._backgroundEnabled) {
+        const retryTimer = setTimeout(() => {
+          this._retryTimers.delete(retryTimer);
+          this.runSyncCycle();
+        }, delay);
+        this._retryTimers.add(retryTimer);
+      }
     }
   }
 
