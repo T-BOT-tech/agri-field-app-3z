@@ -65,6 +65,9 @@ describe('MarketplaceClient authenticated requests', () => {
 
 describe('MarketplaceClient canonical API origin', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    sessionMocks.getAuthToken.mockResolvedValue('jwt-token');
+    sessionMocks.getProjectId.mockResolvedValue(null);
     process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
     global.fetch = vi.fn(async () => new Response(JSON.stringify([]), { status: 200 }));
   });
