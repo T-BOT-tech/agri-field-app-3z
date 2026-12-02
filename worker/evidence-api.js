@@ -11,6 +11,18 @@ const ENTITY_TABLES = {
   SURVEY: { table: 'surveys', id: 'survey_id' },
 };
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
+const SAFE_EVIDENCE_CONTENT_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp',
+  'video/mp4', 'video/webm',
+  'application/pdf', 'text/plain', 'application/json',
+  'application/octet-stream',
+]);
+const EVIDENCE_EXTENSIONS = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'video/mp4': 'mp4', 'video/webm': 'webm',
+  'application/pdf': 'pdf', 'text/plain': 'txt',
+  'application/json': 'json', 'application/octet-stream': 'bin',
+};
 const MAX_SURVEY_EVIDENCE_TOTAL_BYTES = 100 * 1024 * 1024;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
@@ -153,8 +165,8 @@ async function uploadEvidence(request, env, context, projectId, evidenceId) {
   if (!Number.isSafeInteger(length) || length < 1) return json({ error: 'invalid_content_length' }, 400);
   if (length > MAX_EVIDENCE_BYTES) return json({ error: 'file_too_large', max_bytes: MAX_EVIDENCE_BYTES }, 413);
   if (!request.body) return json({ error: 'empty_body' }, 400);
-  const contentType = request.headers.get('Content-Type') || 'application/octet-stream';
-  if (contentType.length > 200) return json({ error: 'invalid_content_type' }, 400);
+  const contentType = (request.headers.get('Content-Type') || 'application/octet-stream').split(';', 1)[0].trim().toLowerCase();
+  if (!SAFE_EVIDENCE_CONTENT_TYPES.has(contentType)) return json({ error: 'unsupported_content_type' }, 415);
 
   const bytes = await request.arrayBuffer();
   if (bytes.byteLength !== length) return json({ error: 'content_length_mismatch', declared: length, received: bytes.byteLength }, 400);
@@ -216,6 +228,13 @@ async function downloadEvidence(env, context, projectId, evidenceId) {
   if (evidence.storage_etag && object.httpEtag && evidence.storage_etag !== object.httpEtag) return json({ error: 'object_etag_mismatch' }, 409);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
+  const contentType = SAFE_EVIDENCE_CONTENT_TYPES.has(String(evidence.content_type || '').toLowerCase())
+    ? String(evidence.content_type).toLowerCase()
+    : 'application/octet-stream';
+  const extension = EVIDENCE_EXTENSIONS[contentType] || 'bin';
+  headers.set('Content-Type', contentType);
+  headers.set('Content-Disposition', `attachment; filename="evidence-${encodeURIComponent(evidence.evidence_id)}.${extension}"`);
+  headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('ETag', object.httpEtag);
   headers.set('Cache-Control', 'private, no-store');
   headers.set('Access-Control-Allow-Origin', '*');
