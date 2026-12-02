@@ -14,9 +14,7 @@
   },
   "dependencies": {
     "@agri-field/shared": "workspace:*",
-    "@anfenn/dync": "^1.2.1",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@react-native-community/geolocation": "^3.3.0",
     "@react-navigation/native": "^6.1.17",
     "@react-navigation/stack": "^6.4.1",
     "@turf/turf": "^7.0.0",
