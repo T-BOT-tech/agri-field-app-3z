@@ -9,13 +9,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { db } from '../../core/database';
 
 export default function QRScanner() {
   const navigation = useNavigation();
-  const route = useRoute();
-  const { returnTo } = route.params || {};
   const [hasPermission, setHasPermission] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -58,7 +56,7 @@ export default function QRScanner() {
       } else {
         Alert.alert(
           'New Farmer',
-          `QR code not registered.\\nHash: ${data.slice(0, 12)}…`,
+          `QR code not registered.\nHash: ${data.slice(0, 12)}…`,
           [
             {
               text: 'Create Farmer',
