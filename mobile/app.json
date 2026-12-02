@@ -2,7 +2,7 @@
   "expo": {
     "name": "Agri Field App",
     "slug": "agri-field-app",
-    "owner": "Afri-Chain",
+    "owner": "agri-field",
     "version": "1.0.0",
     "platforms": [
       "ios",
@@ -39,6 +39,11 @@
           "microphonePermission": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ac9ec09b-e730-4672-a8d6-bc8dc95792eb"
+      }
+    }
   }
 }
