@@ -1,6 +1,11 @@
 // Mobile application bootstrap: restore identity, require project selection,
 // and isolate offline records by authenticated user and active project.
 import { registerRootComponent } from 'expo';
+import * as Crypto from 'expo-crypto';
+import { configureSha256Provider } from '@agri-field/shared';
+
+// Configure shared proof hashing before the application can create or sync data.
+configureSha256Provider((bytes) => Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes));
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
