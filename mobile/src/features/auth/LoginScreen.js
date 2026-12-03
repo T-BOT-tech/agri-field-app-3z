@@ -3,7 +3,7 @@ import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity, Vi
 import { beginOidcLogin } from '../../core/oidc-client';
 import { isOidcConfigured } from '../../core/oidc-config';
 
-export default function LoginScreen({ initialError = null, onLoginStart }) {
+export default function LoginScreen({ initialError = null, onLoginStart, onDemoStart }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
   const configured = isOidcConfigured();
@@ -25,7 +25,8 @@ export default function LoginScreen({ initialError = null, onLoginStart }) {
         <TouchableOpacity accessibilityRole='button' disabled={!configured || loading} onPress={startLogin} style={[styles.button, (!configured || loading) && styles.disabled]}>
           {loading ? <ActivityIndicator color='#fff' /> : <Text style={styles.buttonText}>Sign in</Text>}
         </TouchableOpacity>
-        <Text style={styles.footer}>Project access is verified by the server.</Text>
+        {!!onDemoStart && <TouchableOpacity accessibilityRole='button' onPress={onDemoStart} style={styles.demoButton}><Text style={styles.demoButtonText}>Explore demo (local sample data)</Text></TouchableOpacity>}
+        <Text style={styles.footer}>Project access is verified by the server. Demo data stays on this device and is never synced.</Text>
       </View>
     </SafeAreaView>
   );
@@ -41,5 +42,7 @@ const styles = StyleSheet.create({
   button: { backgroundColor: '#247a43', paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
   disabled: { opacity: 0.5 },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  footer: { color: '#6a766e', textAlign: 'center', marginTop: 24, fontSize: 12 },
+  demoButton: { backgroundColor: '#e6f4ea', borderColor: '#247a43', borderWidth: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 14 },
+  demoButtonText: { color: '#247a43', fontSize: 15, fontWeight: '700' },
+  footer: { color: '#6a766e', textAlign: 'center', marginTop: 24, fontSize: 12, lineHeight: 18 },
 });
