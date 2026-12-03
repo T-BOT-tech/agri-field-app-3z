@@ -20,6 +20,9 @@ import { getSession, listProjects, selectProject, logout } from './src/core/auth
 import { completeOidcLogin } from './src/core/oidc-client';
 import { getOidcConfig } from './src/core/oidc-config';
 import { processEvidenceQueue, recoverInterruptedEvidenceQueue } from './src/core/field-workflow';
+import { seedDemoData } from './src/core/demo-data';
+
+const DEMO_MODE_ENABLED = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
 import LoginScreen from './src/features/auth/LoginScreen';
 import ProjectSelectionScreen from './src/features/auth/ProjectSelectionScreen';
@@ -55,6 +58,7 @@ function App() {
   const [projects, setProjects] = useState([]);
   const [authError, setAuthError] = useState(null);
   const [selectingProject, setSelectingProject] = useState(false);
+  const [demoSession, setDemoSession] = useState(false);
   const callbackInProgress = useRef(false);
 
   useEffect(() => {
@@ -121,11 +125,24 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (authPhase !== 'ready') { syncManager.stopBackgroundSync(); return undefined; }
+    if (authPhase !== 'ready' || demoSession) { syncManager.stopBackgroundSync(); return undefined; }
     syncManager.startBackgroundSync();
     void marketplaceClient.syncInstalledTemplates();
     return () => syncManager.stopBackgroundSync();
-  }, [authPhase]);
+  }, [authPhase, demoSession]);
+
+  async function handleStartDemo() {
+    if (!DEMO_MODE_ENABLED) return;
+    setAuthError(null);
+    await syncManager.stopAndWait();
+    await logout();
+    await db.clearScope();
+    await db.setScope('demo-user-local-only', 'demo-project-local-only');
+    await seedDemoData(db);
+    setDemoSession(true);
+    setProjects([{ id: 'demo-project-local-only', name: 'Agri Field Demonstration', project_type: 'DEMO' }]);
+    setAuthPhase('ready');
+  }
 
   async function handleProjectSelection(projectId) {
     setSelectingProject(true); setAuthError(null);
@@ -142,6 +159,7 @@ function App() {
   async function handleLogout() {
     await syncManager.stopAndWait();
     await logout(); await db.clearScope();
+    setDemoSession(false);
     setProjects([]); setAuthError(null); setAuthPhase('signedOut');
   }
 
@@ -164,17 +182,17 @@ function App() {
   return (
     <NavigationContainer>
       <Stack.Navigator key={authPhase} initialRouteName={authPhase === 'signedOut' ? 'Login' : authPhase === 'selectProject' ? 'ProjectSelection' : 'FarmerList'}>
-        {authPhase === 'signedOut' && <Stack.Screen name='Login' options={{ headerShown: false }}>{props => <LoginScreen {...props} initialError={authError} onLoginStart={() => db.clearScope()} />}</Stack.Screen>}
+        {authPhase === 'signedOut' && <Stack.Screen name='Login' options={{ headerShown: false }}>{props => <LoginScreen {...props} initialError={authError} onLoginStart={() => db.clearScope()} onDemoStart={DEMO_MODE_ENABLED ? handleStartDemo : undefined} />}</Stack.Screen>}
         {authPhase === 'selectProject' && <Stack.Screen name='ProjectSelection' options={{ title: 'Choose project' }}>{props => <ProjectSelectionScreen {...props} projects={projects} error={authError} loading={selectingProject} onSelectProject={handleProjectSelection} onLogout={handleLogout} />}</Stack.Screen>}
         {authPhase === 'ready' && <>
-          <Stack.Screen name='FarmerList' component={FarmerList} />
+          <Stack.Screen name='FarmerList'>{props => <FarmerList {...props} demoMode={demoSession} />}</Stack.Screen>
           <Stack.Screen name='FarmerForm' component={FarmerForm} />
           <Stack.Screen name='QRScanner' component={QRScanner} />
           <Stack.Screen name='MapView' component={MapView} />
           <Stack.Screen name='FormRenderer' component={SurveyFormScreen} />
           <Stack.Screen name='SurveyList' component={SurveyList} />
           <Stack.Screen name='EvidenceCapture' component={EvidenceCaptureScreen} />
-          <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} onLogout={handleLogout} onSwitchProject={handleSwitchProject} />}</Stack.Screen>
+          <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} onLogout={handleLogout} onSwitchProject={demoSession ? undefined : handleSwitchProject} />}</Stack.Screen>
           <Stack.Screen name='SyncConflicts' component={ConflictReviewScreen} options={{ title: 'Sync conflicts' }} />
         </>}
       </Stack.Navigator>
