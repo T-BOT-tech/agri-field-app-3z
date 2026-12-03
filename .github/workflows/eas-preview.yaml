@@ -1,4 +1,4 @@
-name: EAS Preview Build
+name: EAS Demo APK Build
 
 on:
   workflow_dispatch:
@@ -74,9 +74,9 @@ jobs:
           fi
           eas whoami
 
-      - name: Start EAS Android preview build
+      - name: Start EAS Android demo APK build
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: eas build --platform android --profile preview --non-interactive
+        run: eas build --platform android --profile demo --non-interactive
 
