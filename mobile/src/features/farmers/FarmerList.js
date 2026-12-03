@@ -58,7 +58,7 @@ function FarmerRow({ item, onPress }) {
   );
 }
 
-export default function FarmerList({ navigation }) {
+export default function FarmerList({ navigation, demoMode = false }) {
   const [farmers, setFarmers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -145,6 +145,7 @@ export default function FarmerList({ navigation }) {
           </View>
         </View>
 
+        {demoMode && <View style={styles.demoBanner}><Text style={styles.demoBannerText}>DEMO MODE · SAMPLE DATA ONLY · OFFLINE</Text></View>}
         <TextInput
           style={styles.search}
           value={query}
@@ -232,6 +233,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   scanButtonText: { color: '#2e7d32', fontWeight: '600', fontSize: 14 },
+  demoBanner: { backgroundColor: '#fff4d6', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12, marginTop: 12 },
+  demoBannerText: { color: '#805b12', fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textAlign: 'center' },
   search: {
     marginTop: 14,
     backgroundColor: '#f0f2f0',
