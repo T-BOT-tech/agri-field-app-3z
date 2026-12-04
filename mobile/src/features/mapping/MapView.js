@@ -14,6 +14,7 @@ import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
+import { parsePlotBoundaryCoordinates } from './plot-geometry';
 
 // ─── MapView Component ──────────────────────────────────────────────
 
@@ -24,7 +25,6 @@ export default function MapViewScreen({ route }) {
   const mapRef = useRef(null);
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
-  const [loadingLocation, setLoadingLocation] = useState(true);
   const [isDrawing, setIsDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -33,44 +33,56 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+
+    // Saved geometry and GPS are independent capabilities. A slow or failed
+    // local plot read must not block the map screen or prevent GPS startup.
+    async function loadSavedPlot() {
+      if (!plotId) return;
       try {
-        if (plotId) {
-          const plot = await db.query('plots').findOne({ plot_id: plotId });
-          if (plot?.geojson_data) {
-            const geometry = typeof plot.geojson_data === 'string' ? JSON.parse(plot.geojson_data) : plot.geojson_data;
-            const ring = geometry?.coordinates?.[0] || [];
-            const closed = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
-            if (active) setCoordinates((closed ? ring.slice(0, -1) : ring).map(([longitude, latitude]) => ({ latitude, longitude })));
-          }
+        const plot = await db.query('plots').findOne({ plot_id: plotId });
+        if (!active || !plot?.geojson_data) return;
+        const parsedCoordinates = parsePlotBoundaryCoordinates(plot.geojson_data);
+        if (!parsedCoordinates) {
+          setLocationError('This saved boundary is invalid or unsupported. You can redraw it on the map.');
+          return;
         }
-        setLoadingLocation(false);
-        try {
-          const { status } = await Location.requestForegroundPermissionsAsync();
-          if (status !== 'granted') {
-            if (active) setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
-            return;
-          }
-          const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 10000 });
-          if (!active) return;
-          const { latitude, longitude } = location.coords;
-          const nextRegion = { latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 };
-          setCurrentLocation({ latitude, longitude });
-          setRegion(nextRegion);
-          mapRef.current?.animateToRegion(nextRegion, 500);
-        } catch (locationError) {
-          if (active) setLocationError('GPS is unavailable right now. Move the map to the field and add boundary points manually.');
-        }
+        setCoordinates(parsedCoordinates);
       } catch (error) {
         if (active) {
-          setLoadingLocation(false);
-          setLocationError(String(error?.message || error));
-          console.error('[MapView] Plot/location initialization failed:', error);
+          console.error('[MapView] Saved plot load failed:', error);
+          setLocationError('The saved boundary could not be loaded. You can still draw a new boundary.');
         }
       }
-    })();
+    }
+
+    async function loadCurrentLocation() {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (!active) return;
+        if (status !== 'granted') {
+          setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+          return;
+        }
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000,
+        });
+        if (!active) return;
+        const { latitude, longitude } = location.coords;
+        setCurrentLocation({ latitude, longitude });
+        setRegion({ latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+      } catch (error) {
+        if (active) {
+          console.warn('[MapView] GPS initialization unavailable:', error);
+          setLocationError('GPS is unavailable right now. Move the map to the field and add boundary points manually.');
+        }
+      }
+    }
+
+    void loadSavedPlot();
+    void loadCurrentLocation();
     return () => { active = false; };
-  }, [farmerId, plotId]);
+  }, [plotId]);
 
   // Wait for the native map to be ready before issuing camera commands.
   // A GPS fix can arrive before the native view mounts; in that case the
@@ -175,15 +187,6 @@ export default function MapViewScreen({ route }) {
       evidenceType: 'PHOTO',
     });
   };
-
-  if (loadingLocation) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color="#2e7d32" />
-        <Text style={{ marginTop: 12 }}>Getting GPS location…</Text>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.container}>
