@@ -18,7 +18,7 @@ vi.mock('expo-sqlite', () => ({
       }),
       getFirstAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'first', sql, params });
-        if (sql.includes('FROM mapping_drafts')) return state.draftRow;
+        if (sql.includes('FROM mapping_drafts')) return state.draftRow?.farmer_id === params[1] ? state.draftRow : null;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
       }),
       runAsync: vi.fn(async (sql, ...params) => {
@@ -117,18 +117,28 @@ describe('mobile SQLite adapter', () => {
       payload_json: JSON.stringify({ coordinates: [[38.7, 9.0]], status: 'PAUSED' }),
       created_at: '2026-12-04T10:00:00.000Z', updated_at: '2026-12-04T10:01:00.000Z',
     };
-    await expect(db.loadMappingDraft('farmer-1:new')).resolves.toMatchObject({
+    await expect(db.loadMappingDraft('farmer-1:new', 'farmer-1')).resolves.toMatchObject({
       draft_id: 'farmer-1:new', payload: { status: 'PAUSED' },
     });
     state.draftRow.payload_json = '{broken';
     await expect(db.loadMappingDraft('farmer-1:new')).rejects.toThrow('mapping_draft_corrupt');
   });
 
+  it('does not expose a mapping draft belonging to another farmer', async () => {
+    state.draftRow = {
+      draft_id: 'farmer-1:new', farmer_id: 'farmer-1', plot_id: null,
+      payload_json: JSON.stringify({ coordinates: [[38.7, 9.0]] }),
+      created_at: '2026-12-04T10:00:00.000Z', updated_at: '2026-12-04T10:01:00.000Z',
+    };
+    await expect(db.loadMappingDraft('farmer-1:new', 'farmer-2')).resolves.toBeNull();
+    expect(state.calls.find((call) => call.kind === 'first').params).toEqual(['farmer-1:new', 'farmer-2']);
+  });
+
   it('deletes a mapping draft by its scoped draft identifier', async () => {
-    await db.deleteMappingDraft('farmer-1:new');
+    await db.deleteMappingDraft('farmer-1:new', 'farmer-1');
     const write = state.calls.find((call) => call.kind === 'run');
-    expect(write.sql).toBe('DELETE FROM mapping_drafts WHERE draft_id = ?');
-    expect(write.params).toEqual(['farmer-1:new']);
+    expect(write.sql).toBe('DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?');
+    expect(write.params).toEqual(['farmer-1:new', 'farmer-1']);
   });
 
   it('rejects unfiltered updates and unknown tables before issuing SQL', async () => {
