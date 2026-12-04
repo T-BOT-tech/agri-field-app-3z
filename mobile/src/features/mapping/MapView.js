@@ -63,6 +63,7 @@ export default function MapViewScreen({ route }) {
 
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
+  const draftSaveQueueRef = useRef(Promise.resolve());
   const gpsTraceRef = useRef([]);
   const [gpsTrace, setGpsTrace] = useState([]);
   const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
@@ -165,10 +166,15 @@ export default function MapViewScreen({ route }) {
       movingVertex,
       savedAt: new Date().toISOString(),
     };
-    db.saveMappingDraft(draftId, farmerId, plotId || null, payload).catch((error) => {
-      console.warn('[MapView] Mapping draft autosave failed:', error);
-      setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
-    });
+    // Serialize writes for this screen so a slower earlier SQLite write can
+    // never finish after a newer snapshot and replace it with stale geometry.
+    draftSaveQueueRef.current = draftSaveQueueRef.current
+      .catch(() => {})
+      .then(() => db.saveMappingDraft(draftId, farmerId, plotId || null, payload))
+      .catch((error) => {
+        console.warn('[MapView] Mapping draft autosave failed:', error);
+        setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
+      });
   }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
 
   const requestCurrentLocation = async () => {
