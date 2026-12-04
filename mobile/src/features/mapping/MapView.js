@@ -68,6 +68,8 @@ export default function MapViewScreen({ route }) {
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [selectedVertex, setSelectedVertex] = useState(null);
+  const [movingVertex, setMovingVertex] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const [mapStyleReady, setMapStyleReady] = useState(false);
@@ -244,12 +246,30 @@ export default function MapViewScreen({ route }) {
   }, [mapMounted, mapStyleReady, coordinates, currentLocation]);
 
   const handleMapPress = (event) => {
-    if (!isDrawing || gpsCaptureStatus === 'RECORDING') return;
+    if (gpsCaptureStatus === 'RECORDING') return;
     const lngLat = getPressedLngLat(event);
     if (!lngLat || !lngLat.every(Number.isFinite)) return;
     const [longitude, latitude] = lngLat;
     if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return;
+    if (movingVertex && selectedVertex != null) {
+      setCoordinates(previous => previous.map((point, index) =>
+        index === selectedVertex ? [longitude, latitude] : point));
+      setMovingVertex(false);
+      setSelectedVertex(null);
+      return;
+    }
+    if (!isDrawing) return;
     setCoordinates((previous) => [...previous, [longitude, latitude]]);
+  };
+
+  const removeSelectedVertex = () => {
+    if (selectedVertex == null || gpsTrace.length) return;
+    if (coordinates.length <= 3) {
+      Alert.alert('Boundary needs three points', 'A polygon must keep at least three distinct vertices.');
+      return;
+    }
+    setCoordinates(previous => previous.filter((_, index) => index !== selectedVertex));
+    setSelectedVertex(null);
   };
 
   const handleUndo = () => {
@@ -354,7 +374,7 @@ export default function MapViewScreen({ route }) {
           setMapStyleReady(false);
           setMapStyleError('Map tiles or style could not load. Check connectivity; your boundary controls remain available.');
         }}
-        onPress={isDrawing && gpsCaptureStatus !== 'RECORDING' ? handleMapPress : undefined}
+        onPress={(isDrawing || movingVertex) && gpsCaptureStatus !== 'RECORDING' ? handleMapPress : undefined}
       >
         <Camera
           ref={cameraRef}
@@ -376,19 +396,21 @@ export default function MapViewScreen({ route }) {
           />
         </GeoJSONSource>
 
-        <GeoJSONSource id="plot-vertices-source" data={vertexData}>
-          <Layer
-            id="plot-vertices-circles"
-            type="circle"
-            source="plot-vertices-source"
-            paint={{
-              'circle-radius': 6,
-              'circle-color': '#2e7d32',
-              'circle-stroke-color': '#ffffff',
-              'circle-stroke-width': 2,
+        {coordinates.map(([longitude, latitude], index) => (
+          <Marker
+            key={`boundary-vertex-${index}`}
+            id={`boundary-vertex-${index}`}
+            lngLat={[longitude, latitude]}
+            onPress={() => {
+              if (!gpsTrace.length && !movingVertex) setSelectedVertex(index);
             }}
-          />
-        </GeoJSONSource>
+          >
+            <View style={[
+              styles.vertexMarker,
+              selectedVertex === index && styles.vertexMarkerSelected,
+            ]} />
+          </Marker>
+        ))}
 
         {currentLocation ? (
           <Marker lngLat={[currentLocation.longitude, currentLocation.latitude]}>
@@ -455,6 +477,19 @@ export default function MapViewScreen({ route }) {
           <TouchableOpacity testID="field-boundary-undo" style={styles.buttonUndo} onPress={handleUndo}>
             <Text style={styles.buttonText}>↩️ Undo</Text>
           </TouchableOpacity>
+        ) : null}
+        {selectedVertex != null && !gpsTrace.length ? (
+          <>
+            <TouchableOpacity testID="field-boundary-vertex-move" style={styles.gpsButton} onPress={() => {
+              setIsDrawing(false);
+              setMovingVertex(true);
+            }}>
+              <Text style={styles.buttonText}>Move point {selectedVertex + 1}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity testID="field-boundary-vertex-remove" style={styles.buttonUndo} onPress={removeSelectedVertex}>
+              <Text style={styles.buttonText}>Remove point {selectedVertex + 1}</Text>
+            </TouchableOpacity>
+          </>
         ) : null}
 
         {coordinates.length >= 3 && gpsCaptureStatus !== 'RECORDING' && gpsCaptureStatus !== 'PAUSED' ? (
@@ -526,4 +561,9 @@ const styles = StyleSheet.create({
     width: 16, height: 16, borderRadius: 8, backgroundColor: '#1976d2',
     borderWidth: 3, borderColor: '#fff',
   },
+  vertexMarker: {
+    width: 14, height: 14, borderRadius: 7, backgroundColor: '#2e7d32',
+    borderWidth: 2, borderColor: '#fff',
+  },
+  vertexMarkerSelected: { backgroundColor: '#f57c00', width: 18, height: 18, borderRadius: 9 },
 });
