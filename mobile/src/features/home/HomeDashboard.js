@@ -1,16 +1,17 @@
 import React from 'react';
 import { SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-const modules = [
-  { title: 'Farmers', detail: 'Register, search and update farmer profiles', route: 'FarmerList', icon: '👩🏽‍🌾' },
-  { title: 'Field mapping', detail: 'Browse saved plots and map a farmer’s field boundary', route: 'PlotWorkspace', icon: '🗺️' },
-  { title: 'Surveys', detail: 'Open saved surveys or start one from a farmer profile', route: 'SurveyList', icon: '📝' },
-  { title: 'Evidence capture', detail: 'Capture photos from a farmer, plot or survey', route: 'FarmerList', icon: '📷' },
-  { title: 'Sync review', detail: demoMode ? 'Inspect local-only queued work' : 'Review server conflicts and queued changes', route: demoMode ? 'LocalQueue' : 'SyncConflicts', icon: '🔄' },
-  { title: 'Settings', detail: 'Device, project and demo information', route: 'Settings', icon: '⚙️' },
-];
+
 
 export default function HomeDashboard({ navigation, demoMode = false }) {
+  const modules = [
+    { title: 'Farmers', detail: 'Register, search and update farmer profiles', route: 'FarmerList', icon: '👩🏽‍🌾' },
+    { title: 'Field mapping', detail: 'Browse saved plots and map a farmer’s field boundary', route: 'PlotWorkspace', icon: '🗺️' },
+    { title: 'Surveys', detail: 'Open saved surveys or start one from a farmer profile', route: 'SurveyList', icon: '📝' },
+    { title: 'Evidence capture', detail: 'Capture photos from a farmer, plot or survey', route: 'FarmerList', icon: '📷' },
+    { title: 'Sync review', detail: demoMode ? 'Inspect local-only queued work' : 'Review server conflicts and queued changes', route: demoMode ? 'LocalQueue' : 'SyncConflicts', icon: '🔄' },
+    { title: 'Settings', detail: 'Device, project and demo information', route: 'Settings', icon: '⚙️' },
+  ];
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
