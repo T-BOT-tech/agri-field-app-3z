@@ -1,0 +1,34 @@
+name: Temporary MapLibre lockfile refresh
+
+on:
+  push:
+    branches:
+      - fix/p0-01-d1-migration-harness-20261201
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout authorized branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/p0-01-d1-migration-harness-20261201
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - name: Generate workspace lockfile
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+      - name: Upload generated lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: maplibre-pnpm-lockfile
+          path: pnpm-lock.yaml
+          retention-days: 1

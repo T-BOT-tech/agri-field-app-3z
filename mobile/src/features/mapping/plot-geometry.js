@@ -1,8 +1,10 @@
 /**
- * Convert a saved GeoJSON Polygon boundary into react-native-maps coordinates.
- * Invalid or unsupported saved geometry is rejected before reaching the native map.
+ * Parse saved plot geometry into renderer-independent GeoJSON.
+ * Canonical coordinates stay in GeoJSON order: [longitude, latitude].
+ * This feature currently edits a single exterior ring; polygons with holes
+ * are rejected rather than silently dropping interior rings.
  */
-export function parsePlotBoundaryCoordinates(value) {
+export function parsePlotBoundaryGeoJSON(value) {
   let parsed = value;
   if (typeof parsed === 'string') {
     try {
@@ -12,11 +14,14 @@ export function parsePlotBoundaryCoordinates(value) {
     }
   }
 
-  const geometry = parsed?.type === 'Feature' ? parsed.geometry : parsed;
+  const feature = parsed?.type === 'Feature' ? parsed : null;
+  const geometry = feature ? feature.geometry : parsed;
   if (!geometry || geometry.type !== 'Polygon' || !Array.isArray(geometry.coordinates)) {
     return null;
   }
 
+  // Do not lose interior rings when a saved plot is reopened for editing.
+  if (geometry.coordinates.length !== 1) return null;
   const ring = geometry.coordinates[0];
   if (!Array.isArray(ring) || ring.length < 4) return null;
 
@@ -36,9 +41,29 @@ export function parsePlotBoundaryCoordinates(value) {
   const last = ring[ring.length - 1];
   const closed = first[0] === last[0] && first[1] === last[1];
   if (!closed) return null;
+
   const vertices = ring.slice(0, -1);
   const unique = new Set(vertices.map(([longitude, latitude]) => `${longitude},${latitude}`));
   if (unique.size < 3) return null;
 
-  return vertices.map(([longitude, latitude]) => ({ latitude, longitude }));
+  return {
+    type: 'Feature',
+    properties: feature?.properties && typeof feature.properties === 'object' ? feature.properties : {},
+    geometry: {
+      type: 'Polygon',
+      coordinates: [vertices.map(([longitude, latitude]) => [longitude, latitude]).concat([[first[0], first[1]]])],
+    },
+  };
+}
+
+/**
+ * Compatibility adapter for existing consumers that still need React Native
+ * coordinate objects. New map renderers should consume parsePlotBoundaryGeoJSON.
+ */
+export function parsePlotBoundaryCoordinates(value) {
+  const feature = parsePlotBoundaryGeoJSON(value);
+  if (!feature) return null;
+  return feature.geometry.coordinates[0]
+    .slice(0, -1)
+    .map(([longitude, latitude]) => ({ latitude, longitude }));
 }

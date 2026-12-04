@@ -10,6 +10,7 @@
       "web"
     ],
     "scheme": "agrifield",
+    "newArchEnabled": true,
     "android": {
       "package": "com.africhain.agrifieldapp"
     },
@@ -17,6 +18,7 @@
       "bundleIdentifier": "com.africhain.agrifieldapp"
     },
     "plugins": [
+      "@maplibre/maplibre-react-native",
       [
         "expo-camera",
         {

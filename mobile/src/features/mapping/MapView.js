@@ -1,5 +1,5 @@
-// src/features/mapping/MapView.js
-import React, { useState, useRef, useEffect } from 'react';
+// Native field-boundary capture using MapLibre; GeoJSON remains renderer-independent.
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -8,44 +8,118 @@ import {
   Alert,
   SafeAreaView,
 } from 'react-native';
-import MapView, { Marker, Polygon, PROVIDER_GOOGLE } from 'react-native-maps';
+import {
+  Map,
+  Camera,
+  GeoJSONSource,
+  Layer,
+  Marker,
+} from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
-import { parsePlotBoundaryCoordinates } from './plot-geometry';
+import { parsePlotBoundaryGeoJSON } from './plot-geometry';
 
-// ─── MapView Component ──────────────────────────────────────────────
+// Temporary development style only. Select and validate a production style/tile
+// provider, attribution and offline rights before a production release.
+const DEVELOPMENT_MAP_STYLE = 'https://demotiles.maplibre.org/style.json';
+const DEFAULT_CENTER = [38.74, 9.03];
+
+function closeRing(coordinates) {
+  if (coordinates.length < 3) return [];
+  const first = coordinates[0];
+  const last = coordinates[coordinates.length - 1];
+  return last && first[0] === last[0] && first[1] === last[1]
+    ? coordinates
+    : [...coordinates, first];
+}
+
+function centerOf(coordinates) {
+  if (!coordinates.length) return null;
+  const points = coordinates.length > 1 &&
+    coordinates[0][0] === coordinates[coordinates.length - 1][0] &&
+    coordinates[0][1] === coordinates[coordinates.length - 1][1]
+    ? coordinates.slice(0, -1)
+    : coordinates;
+  if (!points.length) return null;
+  const total = points.reduce((sum, point) => [sum[0] + point[0], sum[1] + point[1]], [0, 0]);
+  return [total[0] / points.length, total[1] / points.length];
+}
+
+function getPressedLngLat(event) {
+  const value = event?.nativeEvent?.lngLat;
+  if (Array.isArray(value)) return value;
+  if (value && Number.isFinite(value.lng) && Number.isFinite(value.lat)) return [value.lng, value.lat];
+  if (value && Number.isFinite(value.longitude) && Number.isFinite(value.latitude)) return [value.longitude, value.latitude];
+  return null;
+}
 
 export default function MapViewScreen({ route }) {
   const navigation = useNavigation();
   const { farmerId, plotId } = route.params || {};
 
-  const mapRef = useRef(null);
+  const cameraRef = useRef(null);
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [mapReady, setMapReady] = useState(false);
+  const [mapMounted, setMapMounted] = useState(false);
+  const [mapStyleReady, setMapStyleReady] = useState(false);
+  const [mapStyleError, setMapStyleError] = useState('');
   const [locationError, setLocationError] = useState('');
-  const [region, setRegion] = useState({ latitude: 9.03, longitude: 38.74, latitudeDelta: 0.08, longitudeDelta: 0.08 });
+
+  const boundaryData = useMemo(() => {
+    let geometry = null;
+    if (coordinates.length >= 3) {
+      geometry = { type: 'Polygon', coordinates: [closeRing(coordinates)] };
+    } else if (coordinates.length >= 2) {
+      geometry = { type: 'LineString', coordinates };
+    }
+    return {
+      type: 'FeatureCollection',
+      features: geometry ? [{ type: 'Feature', properties: { kind: 'boundary' }, geometry }] : [],
+    };
+  }, [coordinates]);
+
+  const vertexData = useMemo(() => ({
+    type: 'FeatureCollection',
+    features: coordinates.map(([longitude, latitude], index) => ({
+      type: 'Feature',
+      properties: { index },
+      geometry: { type: 'Point', coordinates: [longitude, latitude] },
+    })),
+  }), [coordinates]);
+
+  const requestCurrentLocation = async () => {
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+      return;
+    }
+    const location = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+      timeInterval: 10000,
+    });
+    const { latitude, longitude } = location.coords;
+    setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
+    setLocationError('');
+  };
 
   useEffect(() => {
     let active = true;
 
-    // Saved geometry and GPS are independent capabilities. A slow or failed
-    // local plot read must not block the map screen or prevent GPS startup.
     async function loadSavedPlot() {
       if (!plotId) return;
       try {
         const plot = await db.query('plots').findOne({ plot_id: plotId });
         if (!active || !plot?.geojson_data) return;
-        const parsedCoordinates = parsePlotBoundaryCoordinates(plot.geojson_data);
-        if (!parsedCoordinates) {
-          setLocationError('This saved boundary is invalid or unsupported. You can redraw it on the map.');
+        const feature = parsePlotBoundaryGeoJSON(plot.geojson_data);
+        if (!feature) {
+          setLocationError('This saved boundary is invalid or contains unsupported interior rings. You can redraw it without changing the saved record.');
           return;
         }
-        setCoordinates(parsedCoordinates);
+        setCoordinates(feature.geometry.coordinates[0].slice(0, -1));
       } catch (error) {
         if (active) {
           console.error('[MapView] Saved plot load failed:', error);
@@ -56,9 +130,9 @@ export default function MapViewScreen({ route }) {
 
     async function loadCurrentLocation() {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        const permission = await Location.requestForegroundPermissionsAsync();
         if (!active) return;
-        if (status !== 'granted') {
+        if (permission.status !== 'granted') {
           setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
           return;
         }
@@ -67,9 +141,11 @@ export default function MapViewScreen({ route }) {
           timeInterval: 10000,
         });
         if (!active) return;
-        const { latitude, longitude } = location.coords;
-        setCurrentLocation({ latitude, longitude });
-        setRegion({ latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+        setCurrentLocation({
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          accuracy: location.coords.accuracy ?? null,
+        });
       } catch (error) {
         if (active) {
           console.warn('[MapView] GPS initialization unavailable:', error);
@@ -83,48 +159,36 @@ export default function MapViewScreen({ route }) {
     return () => { active = false; };
   }, [plotId]);
 
-  // Wait for the native map to be ready before issuing camera commands.
-  // A GPS fix can arrive before the native view mounts; in that case the
-  // initialRegion prop will not recenter an already-mounted map.
+  // Camera changes are independent of GPS acquisition and only run after the
+  // native map view has mounted and its style has become available.
   useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
+    if (!mapMounted || !mapStyleReady || !cameraRef.current) return;
 
-    if (coordinates.length >= 3) {
-      try {
-        mapRef.current.fitToCoordinates(coordinates, {
-          edgePadding: { top: 48, right: 48, bottom: 210, left: 48 },
-          animated: true,
-        });
-      } catch (error) {
-        console.error('[MapView] Unable to fit saved boundary:', error);
-        setLocationError('The saved boundary loaded, but the map could not zoom to it. You can move the map manually.');
-      }
+    const savedCenter = centerOf(coordinates);
+    if (savedCenter) {
+      cameraRef.current.easeTo({ center: savedCenter, zoom: 16, duration: 500, easing: 'ease' });
       return;
     }
-
     if (currentLocation) {
-      try {
-        mapRef.current.animateToRegion({
-          latitude: currentLocation.latitude,
-          longitude: currentLocation.longitude,
-          latitudeDelta: 0.01,
-          longitudeDelta: 0.01,
-        }, 500);
-      } catch (error) {
-        console.error('[MapView] Unable to center on GPS fix:', error);
-      }
+      cameraRef.current.easeTo({
+        center: [currentLocation.longitude, currentLocation.latitude],
+        zoom: 15,
+        duration: 500,
+        easing: 'ease',
+      });
     }
-  }, [mapReady, coordinates, currentLocation]);
+  }, [mapMounted, mapStyleReady, coordinates, currentLocation]);
 
-  const handleMapPress = (e) => {
+  const handleMapPress = (event) => {
     if (!isDrawing) return;
-    const { latitude, longitude } = e.nativeEvent.coordinate;
-    setCoordinates((prev) => [...prev, { latitude, longitude }]);
+    const lngLat = getPressedLngLat(event);
+    if (!lngLat || !lngLat.every(Number.isFinite)) return;
+    const [longitude, latitude] = lngLat;
+    if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return;
+    setCoordinates((previous) => [...previous, [longitude, latitude]]);
   };
 
-  const handleUndo = () => {
-    setCoordinates((prev) => prev.slice(0, -1));
-  };
+  const handleUndo = () => setCoordinates((previous) => previous.slice(0, -1));
 
   const handleFinishDrawing = async () => {
     if (coordinates.length < 3) {
@@ -134,40 +198,31 @@ export default function MapViewScreen({ route }) {
 
     setSaving(true);
     try {
-      const geoJsonCoords = coordinates.map((c) => [c.longitude, c.latitude]);
-      const closedCoords = [...geoJsonCoords, geoJsonCoords[0]];
-
+      const closedCoords = closeRing(coordinates);
       const validation = validatePolygon(closedCoords);
       if (!validation.isValid) {
         Alert.alert('Invalid Polygon', validation.errors.join('\n'));
-        setSaving(false);
         return;
       }
 
       const areaHa = calculateArea(closedCoords);
       const eudr = checkEUDRArea(areaHa);
-
-      const geojson = {
-        type: 'Polygon',
-        coordinates: [closedCoords],
-      };
-
-      const result = {
-        geojson,
-        areaHectares: areaHa,
-        eudrStatus: eudr.status,
-        requiresFullPolygon: eudr.requiresFullPolygon,
-        vertices: coordinates.length,
-      };
+      const geojson = { type: 'Polygon', coordinates: [closedCoords] };
 
       navigation.navigate('FarmerForm', {
-        plotData: result,
+        plotData: {
+          geojson,
+          areaHectares: areaHa,
+          eudrStatus: eudr.status,
+          requiresFullPolygon: eudr.requiresFullPolygon,
+          vertices: coordinates.length,
+        },
         farmerId,
         plotId,
       });
-    } catch (err) {
-      console.error('Map save error:', err);
-      Alert.alert('Error', 'Failed to save polygon. Please try again.');
+    } catch (error) {
+      console.error('[MapView] Boundary validation failed:', error);
+      Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -175,118 +230,157 @@ export default function MapViewScreen({ route }) {
 
   const captureExistingPlotEvidence = async () => {
     if (!plotId) return;
-    const plot = await db.query('plots').findOne({ plot_id: plotId });
-    if (!plot) {
-      Alert.alert('Plot', 'Plot record was not found offline.');
-      return;
+    try {
+      const plot = await db.query('plots').findOne({ plot_id: plotId });
+      if (!plot) {
+        Alert.alert('Plot', 'Plot record was not found offline.');
+        return;
+      }
+      navigation.navigate('EvidenceCapture', {
+        entityType: 'PLOT',
+        entityId: plotId,
+        evidenceType: 'PHOTO',
+      });
+    } catch (error) {
+      Alert.alert('Plot', 'The saved plot could not be opened on this device.');
     }
-    navigation.navigate('EvidenceCapture', {
-      entityType: 'PLOT',
-      entityId: plotId,
-      evidenceType: 'PHOTO',
-    });
   };
+
+  const areaHa = coordinates.length >= 3
+    ? calculateArea(closeRing(coordinates))
+    : 0;
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          {plotId ? 'Edit Plot' : 'New Plot Boundary'}
-        </Text>
+        <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
         <Text style={styles.headerSub}>
-          {isDrawing
-            ? `Tap map to add points (${coordinates.length} vertices)`
-            : 'Press "Start Drawing" to begin'}
+          {isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Press "Start Drawing" to begin'}
         </Text>
       </View>
 
-      <MapView
-        ref={mapRef}
-        onMapReady={() => setMapReady(true)}
-        provider={PROVIDER_GOOGLE}
+      <Map
         style={styles.map}
-        initialRegion={{
-          ...region,
+        mapStyle={DEVELOPMENT_MAP_STYLE}
+        onLayout={() => setMapMounted(true)}
+        onDidFinishLoadingMap={() => {
+          setMapStyleReady(true);
+          setMapStyleError('');
+        }}
+        onDidFailLoadingMap={() => {
+          setMapStyleReady(false);
+          setMapStyleError('Map tiles or style could not load. Check connectivity; your boundary controls remain available.');
         }}
         onPress={isDrawing ? handleMapPress : undefined}
-        showsUserLocation={Boolean(currentLocation)}
-        showsMyLocationButton={Boolean(currentLocation)}
       >
-        {coordinates.length > 2 && (
-          <Polygon
-            coordinates={coordinates}
-            strokeColor="#2e7d32"
-            fillColor="rgba(46, 125, 50, 0.3)"
-            strokeWidth={2}
-          />
-        )}
-        {coordinates.map((coord, idx) => (
-          <Marker
-            key={idx}
-            coordinate={coord}
-            pinColor="#2e7d32"
-            title={`Point ${idx + 1}`}
-          />
-        ))}
-      </MapView>
+        <Camera
+          ref={cameraRef}
+          initialViewState={{ center: DEFAULT_CENTER, zoom: 7 }}
+        />
 
-      {locationError ? <View style={styles.locationNotice}><Text style={styles.locationNoticeText}>{locationError}</Text><TouchableOpacity onPress={async () => { try { const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); const r = { latitude: p.coords.latitude, longitude: p.coords.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }; setCurrentLocation(p.coords); setRegion(r); setLocationError(''); } catch (e) { setLocationError('Could not get GPS. You can continue by moving the map manually.'); } }}><Text style={styles.locationRetry}>Retry GPS</Text></TouchableOpacity></View> : null}
+        <GeoJSONSource id="plot-boundary-source" data={boundaryData}>
+          <Layer
+            id="plot-boundary-fill"
+            type="fill"
+            paint={{ 'fill-color': '#2e7d32', 'fill-opacity': 0.24 }}
+          />
+          <Layer
+            id="plot-boundary-line"
+            type="line"
+            paint={{ 'line-color': '#2e7d32', 'line-width': 3 }}
+          />
+        </GeoJSONSource>
+
+        <GeoJSONSource id="plot-vertices-source" data={vertexData}>
+          <Layer
+            id="plot-vertices-circles"
+            type="circle"
+            paint={{
+              'circle-radius': 6,
+              'circle-color': '#2e7d32',
+              'circle-stroke-color': '#ffffff',
+              'circle-stroke-width': 2,
+            }}
+          />
+        </GeoJSONSource>
+
+        {currentLocation ? (
+          <Marker lngLat={[currentLocation.longitude, currentLocation.latitude]}>
+            <View style={styles.currentLocationMarker} />
+          </Marker>
+        ) : null}
+      </Map>
+
+      {mapStyleError ? (
+        <View style={styles.locationNotice}>
+          <Text style={styles.locationNoticeText}>{mapStyleError}</Text>
+        </View>
+      ) : null}
+
+      {locationError ? (
+        <View style={styles.locationNotice}>
+          <Text style={styles.locationNoticeText}>{locationError}</Text>
+          <TouchableOpacity onPress={() => {
+            requestCurrentLocation().catch(() => {
+              setLocationError('Could not get GPS. You can continue by moving the map manually.');
+            });
+          }}>
+            <Text style={styles.locationRetry}>Retry GPS</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       <View style={styles.controls}>
         <TouchableOpacity
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
-          onPress={() => setIsDrawing(!isDrawing)}
+          onPress={() => setIsDrawing((value) => !value)}
         >
-          <Text style={styles.buttonText}>
-            {isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}
-          </Text>
+          <Text style={styles.buttonText}>{isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}</Text>
         </TouchableOpacity>
 
-        {coordinates.length > 0 && (
+        {coordinates.length > 0 ? (
           <TouchableOpacity style={styles.buttonUndo} onPress={handleUndo}>
             <Text style={styles.buttonText}>↩️ Undo</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
-        {coordinates.length >= 3 && (
+        {coordinates.length >= 3 ? (
           <TouchableOpacity
             style={[styles.buttonSave, saving && styles.buttonDisabled]}
             onPress={handleFinishDrawing}
             disabled={saving}
           >
-            <Text style={styles.buttonText}>
-              {saving ? 'Saving…' : '✅ Save Plot'}
-            </Text>
+            <Text style={styles.buttonText}>{saving ? 'Saving…' : '✅ Save Plot'}</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
-        {plotId && (
+        {plotId ? (
           <TouchableOpacity style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
             <Text style={styles.buttonText}>📸 Plot Evidence</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
-        <TouchableOpacity
-          style={styles.buttonCancel}
-          onPress={() => navigation.goBack()}
-        >
+        <TouchableOpacity style={styles.buttonCancel} onPress={() => navigation.goBack()}>
           <Text style={styles.buttonText}>✖️ Cancel</Text>
         </TouchableOpacity>
       </View>
 
-      {coordinates.length >= 2 && (
+      {coordinates.length >= 2 ? (
         <View style={styles.areaBanner}>
           <Text style={styles.areaText}>
-            Points: {coordinates.length} | Area: {calculateArea(coordinates.map(c => [c.longitude, c.latitude])).toFixed(4)} ha
+            Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
           </Text>
+          {currentLocation?.accuracy != null ? (
+            <Text style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
+          ) : null}
         </View>
-      )}
+      ) : null}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f5f5' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: { padding: 16, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
   headerTitle: { fontSize: 20, fontWeight: '700', color: '#1e3a2f' },
   headerSub: { fontSize: 14, color: '#666', marginTop: 4 },
@@ -312,4 +406,9 @@ const styles = StyleSheet.create({
     padding: 12, borderRadius: 8, alignItems: 'center',
   },
   areaText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  areaAccuracy: { color: '#fff', fontSize: 11, marginTop: 4 },
+  currentLocationMarker: {
+    width: 16, height: 16, borderRadius: 8, backgroundColor: '#1976d2',
+    borderWidth: 3, borderColor: '#fff',
+  },
 });
