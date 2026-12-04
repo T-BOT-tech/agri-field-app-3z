@@ -282,11 +282,13 @@ export default function MapViewScreen({ route }) {
           <Layer
             id="plot-boundary-fill"
             type="fill"
+            source="plot-boundary-source"
             paint={{ 'fill-color': '#2e7d32', 'fill-opacity': 0.24 }}
           />
           <Layer
             id="plot-boundary-line"
             type="line"
+            source="plot-boundary-source"
             paint={{ 'line-color': '#2e7d32', 'line-width': 3 }}
           />
         </GeoJSONSource>
@@ -295,6 +297,7 @@ export default function MapViewScreen({ route }) {
           <Layer
             id="plot-vertices-circles"
             type="circle"
+            source="plot-vertices-source"
             paint={{
               'circle-radius': 6,
               'circle-color': '#2e7d32',
