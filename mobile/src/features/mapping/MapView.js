@@ -192,7 +192,7 @@ export default function MapViewScreen({ route }) {
     async function loadSavedPlot() {
       try {
         if (draftId) {
-          const draft = await db.loadMappingDraft(draftId);
+          const draft = await db.loadMappingDraft(draftId, farmerId);
           if (!active) return;
           if (draft?.payload) {
             const payload = draft.payload;
