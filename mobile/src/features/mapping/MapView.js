@@ -89,15 +89,6 @@ export default function MapViewScreen({ route }) {
     };
   }, [coordinates]);
 
-  const vertexData = useMemo(() => ({
-    type: 'FeatureCollection',
-    features: coordinates.map(([longitude, latitude], index) => ({
-      type: 'Feature',
-      properties: { index },
-      geometry: { type: 'Point', coordinates: [longitude, latitude] },
-    })),
-  }), [coordinates]);
-
   const stopGpsSubscription = () => {
     gpsSubscriptionRef.current?.remove();
     gpsSubscriptionRef.current = null;
@@ -281,6 +272,7 @@ export default function MapViewScreen({ route }) {
       return;
     }
     setCoordinates((previous) => previous.slice(0, -1));
+    setSelectedVertex(null);
   };
 
   const handleFinishDrawing = async () => {
