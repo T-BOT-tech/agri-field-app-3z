@@ -225,6 +225,53 @@ class MobileDatabase {
     return new SQLiteQuery(this, tableName);
   }
 
+  async saveMappingDraft(draftId, farmerId, plotId, payload) {
+    if (!draftId || !farmerId || !payload || typeof payload !== 'object') {
+      throw new Error('mapping_draft_invalid');
+    }
+    const now = new Date().toISOString();
+    const serialized = JSON.stringify(payload);
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync(
+        `INSERT INTO mapping_drafts (draft_id, farmer_id, plot_id, payload_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(draft_id) DO UPDATE SET
+           farmer_id = excluded.farmer_id,
+           plot_id = excluded.plot_id,
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`,
+        String(draftId), String(farmerId), plotId == null ? null : String(plotId), serialized, now, now,
+      );
+      return { draftId: String(draftId), updatedAt: now };
+    }));
+  }
+
+  async loadMappingDraft(draftId) {
+    if (!draftId) throw new Error('mapping_draft_id_required');
+    return this._run(async (database) => {
+      const row = await database.getFirstAsync(
+        'SELECT draft_id, farmer_id, plot_id, payload_json, created_at, updated_at FROM mapping_drafts WHERE draft_id = ? LIMIT 1',
+        String(draftId),
+      );
+      if (!row) return null;
+      let payload;
+      try {
+        payload = JSON.parse(row.payload_json);
+      } catch {
+        throw new Error('mapping_draft_corrupt');
+      }
+      return { ...row, payload };
+    });
+  }
+
+  async deleteMappingDraft(draftId) {
+    if (!draftId) throw new Error('mapping_draft_id_required');
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const result = await txn.runAsync('DELETE FROM mapping_drafts WHERE draft_id = ?', String(draftId));
+      return result.changes;
+    }));
+  }
+
   async initialize() {
     await this._run(async () => true);
   }
@@ -250,6 +297,7 @@ class MobileDatabase {
         const database = await SQLite.openDatabaseAsync(this._databaseName);
         await database.execAsync('PRAGMA foreign_keys = ON;');
         for (const definition of Object.values(TABLES)) await database.execAsync(definition.sql);
+        await database.execAsync(`CREATE TABLE IF NOT EXISTS mapping_drafts (draft_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL, plot_id TEXT, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
         // Upgrade databases created by earlier app versions without discarding
         // local records. The version is server-owned after the first sync.
         for (const tableName of ['farmers', 'plots', 'surveys']) {
