@@ -59,6 +59,7 @@ function getPressedLngLat(event) {
 export default function MapViewScreen({ route }) {
   const navigation = useNavigation();
   const { farmerId, plotId } = route.params || {};
+  const draftId = farmerId ? `${farmerId}:${plotId || 'new'}` : null;
 
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
@@ -76,6 +77,7 @@ export default function MapViewScreen({ route }) {
   const [mapStyleReady, setMapStyleReady] = useState(false);
   const [mapStyleError, setMapStyleError] = useState('');
   const [locationError, setLocationError] = useState('');
+  const [draftReady, setDraftReady] = useState(false);
 
   const boundaryData = useMemo(() => {
     let geometry = null;
@@ -149,6 +151,26 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => () => stopGpsSubscription(), []);
 
+  // Persist the working geometry and GPS provenance in the active user's/project's
+  // SQLite database. Drafts are local-only and never enter the sync queue.
+  useEffect(() => {
+    if (!draftReady || !draftId) return;
+    const payload = {
+      coordinates,
+      gpsTrace,
+      gpsCaptureStatus,
+      savedCaptureMetadata,
+      isDrawing,
+      selectedVertex,
+      movingVertex,
+      savedAt: new Date().toISOString(),
+    };
+    db.saveMappingDraft(draftId, farmerId, plotId || null, payload).catch((error) => {
+      console.warn('[MapView] Mapping draft autosave failed:', error);
+      setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
+    });
+  }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
+
   const requestCurrentLocation = async () => {
     const permission = await Location.requestForegroundPermissionsAsync();
     if (permission.status !== 'granted') {
@@ -168,25 +190,49 @@ export default function MapViewScreen({ route }) {
     let active = true;
 
     async function loadSavedPlot() {
-      if (!plotId) return;
       try {
-        const plot = await db.query('plots').findOne({ plot_id: plotId });
-        if (!active || !plot?.geojson_data) return;
-        const feature = parsePlotBoundaryGeoJSON(plot.geojson_data);
-        if (!feature) {
-          setLocationError('This saved boundary is invalid or contains unsupported interior rings. You can redraw it without changing the saved record.');
-          return;
+        if (draftId) {
+          const draft = await db.loadMappingDraft(draftId);
+          if (!active) return;
+          if (draft?.payload) {
+            const payload = draft.payload;
+            const restoredTrace = Array.isArray(payload.gpsTrace) ? payload.gpsTrace : [];
+            gpsTraceRef.current = restoredTrace;
+            setGpsTrace(restoredTrace);
+            setCoordinates(Array.isArray(payload.coordinates) ? payload.coordinates : []);
+            setSavedCaptureMetadata(payload.savedCaptureMetadata || null);
+            setIsDrawing(Boolean(payload.isDrawing));
+            setSelectedVertex(Number.isInteger(payload.selectedVertex) ? payload.selectedVertex : null);
+            setMovingVertex(Boolean(payload.movingVertex));
+            // A process restart must never silently resume location tracking.
+            setGpsCaptureStatus(payload.gpsCaptureStatus === 'RECORDING' ? 'PAUSED' : (payload.gpsCaptureStatus || 'IDLE'));
+            setDraftReady(true);
+            return;
+          }
         }
-        setCoordinates(feature.geometry.coordinates[0].slice(0, -1));
-        setSavedCaptureMetadata(
-          feature.properties?.capture && typeof feature.properties.capture === 'object'
-            ? feature.properties.capture
-            : null,
-        );
+        if (plotId) {
+          const plot = await db.query('plots').findOne({ plot_id: plotId });
+          if (!active) return;
+          if (plot?.geojson_data) {
+            const feature = parsePlotBoundaryGeoJSON(plot.geojson_data);
+            if (!feature) {
+              setLocationError('This saved boundary is invalid or contains unsupported interior rings. You can redraw it without changing the saved record.');
+            } else {
+              setCoordinates(feature.geometry.coordinates[0].slice(0, -1));
+              setSavedCaptureMetadata(
+                feature.properties?.capture && typeof feature.properties.capture === 'object'
+                  ? feature.properties.capture
+                  : null,
+              );
+            }
+          }
+        }
+        if (active) setDraftReady(true);
       } catch (error) {
         if (active) {
-          console.error('[MapView] Saved plot load failed:', error);
-          setLocationError('The saved boundary could not be loaded. You can still draw a new boundary.');
+          console.error('[MapView] Mapping draft or plot load failed:', error);
+          setLocationError('A saved mapping draft could not be restored. Your existing plot remains unchanged.');
+          setDraftReady(true);
         }
       }
     }
@@ -323,6 +369,7 @@ export default function MapViewScreen({ route }) {
         },
         farmerId,
         plotId,
+        mappingDraftId: draftId,
       });
     } catch (error) {
       console.error('[MapView] Boundary validation failed:', error);
