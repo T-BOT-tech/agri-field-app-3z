@@ -27,6 +27,7 @@ export default function MapViewScreen({ route }) {
   const [loadingLocation, setLoadingLocation] = useState(true);
   const [isDrawing, setIsDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +56,14 @@ export default function MapViewScreen({ route }) {
     })();
     return () => { active = false; };
   }, [farmerId, plotId]);
+
+  useEffect(() => {
+    if (!mapReady || coordinates.length < 3 || !mapRef.current) return;
+    mapRef.current.fitToCoordinates(coordinates, {
+      edgePadding: { top: 48, right: 48, bottom: 210, left: 48 },
+      animated: true,
+    });
+  }, [mapReady, coordinates]);
 
   const handleMapPress = (e) => {
     if (!isDrawing) return;
@@ -151,6 +160,7 @@ export default function MapViewScreen({ route }) {
 
       <MapView
         ref={mapRef}
+        onMapReady={() => setMapReady(true)}
         provider={PROVIDER_GOOGLE}
         style={styles.map}
         initialRegion={{

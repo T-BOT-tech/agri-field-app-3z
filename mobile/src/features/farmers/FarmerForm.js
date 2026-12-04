@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ export default function FarmerForm() {
   const navigation = useNavigation();
   const route = useRoute();
   const { farmerId, qrCodeHash, plotData, plotId } = route.params || {};
+  const plotSaveStarted = useRef(false);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -36,12 +37,25 @@ export default function FarmerForm() {
   }, [farmerId]);
 
   useEffect(() => {
-    if (plotData && farmerId) {
+    if (!plotData || !farmerId || plotSaveStarted.current) return;
+    plotSaveStarted.current = true;
+    (async () => {
       const now = new Date().toISOString();
-      const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: plotData.eudrStatus === 'REQUIRES_POLYGON' ? 'PASS' : 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
-      const save = plotId ? db.query('plots').update({ plot_id: plotId }, values) : db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, created_at: now });
-      save.then(() => Alert.alert('Plot Saved', `Area: ${plotData.areaHectares.toFixed(4)} ha`)).catch(err => Alert.alert('Plot save failed', String(err?.message || err)));
-    }
+      // Geometry capture alone is not a deforestation assessment. Keep the
+      // regulatory risk UNKNOWN until a trusted assessment supplies evidence.
+      const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
+      if (plotId) {
+        const existing = await db.query('plots').findOne({ plot_id: plotId });
+        if (!existing) throw new Error('The plot no longer exists on this device.');
+        await db.query('plots').update({ plot_id: plotId }, { ...values, version: (existing.version || 1) + 1 });
+      } else {
+        await db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, version: 1, created_at: now });
+      }
+      Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
+    })().catch(err => {
+      plotSaveStarted.current = false;
+      Alert.alert('Plot save failed', String(err?.message || err));
+    });
   }, [plotData, farmerId, plotId]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
