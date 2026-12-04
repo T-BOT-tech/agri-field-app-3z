@@ -4,14 +4,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { db } from '../../core/database';
 import { enqueueEvidence } from '../../core/field-workflow';
+import { sha256Bytes } from '@agri-field/shared';
 
-async function sha256Hex(bytes) {
-  if (!globalThis.crypto?.subtle) throw new Error('crypto_subtle_unavailable');
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-export default function EvidenceCaptureScreen() {
+export default function EvidenceCaptureScreen({ demoMode = false }) {
   const navigation = useNavigation();
   const route = useRoute();
   const { entityType, entityId, evidenceType = 'PHOTO' } = route.params || {};
@@ -39,7 +34,7 @@ export default function EvidenceCaptureScreen() {
       if (result.canceled || !result.assets?.[0]?.uri) return;
 
       const uri = result.assets[0].uri;
-      const FileSystem = await import('expo-file-system');
+      const FileSystem = await import('expo-file-system/legacy');
       const info = await FileSystem.getInfoAsync(uri, { size: true });
       if (!info.exists || !Number.isSafeInteger(info.size) || info.size < 1) throw new Error('evidence_file_invalid');
       const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
@@ -48,7 +43,7 @@ export default function EvidenceCaptureScreen() {
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       if (bytes.byteLength !== info.size) throw new Error('evidence_size_mismatch');
 
-      const contentHash = await sha256Hex(bytes);
+      const contentHash = await sha256Bytes(bytes);
       await enqueueEvidence(db, {
         entityType,
         entityId,
@@ -62,7 +57,7 @@ export default function EvidenceCaptureScreen() {
         fileName: result.assets[0].fileName || `evidence-${contentHash.slice(0, 12)}.jpg`,
       });
 
-      Alert.alert('Saved offline', 'Evidence is safely queued and will upload after authentication and connectivity are available.');
+      Alert.alert(demoMode ? 'Saved in demo' : 'Saved offline', demoMode ? 'This evidence remains on this device in the local demo and will never upload.' : 'Evidence is safely queued and will upload after authentication and connectivity are available.');
       navigation.goBack();
     } catch (error) {
       console.error('Evidence capture error:', error);
@@ -77,7 +72,8 @@ export default function EvidenceCaptureScreen() {
       <View style={styles.content}>
         <Text style={styles.title}>Capture Evidence</Text>
         <Text style={styles.subtitle}>{entityType || 'ENTITY'} · {entityId || 'Missing record'}</Text>
-        <Text style={styles.help}>Photos are stored locally first. Upload happens through the authenticated evidence queue.</Text>
+        {demoMode && <Text style={{ color: '#805b12', backgroundColor: '#fff1cc', padding: 10, borderRadius: 8, marginBottom: 16, fontWeight: '700' }}>DEMO MODE · LOCAL ONLY · NO UPLOAD</Text>}
+        <Text style={styles.help}>{demoMode ? 'Photos stay on this device in the demo. They are not uploaded or synchronized.' : 'Photos are stored locally first. Upload happens through the authenticated evidence queue.'}</Text>
         <TouchableOpacity style={styles.captureButton} onPress={capture} disabled={saving}>
           <Text style={styles.captureText}>{saving ? 'Saving…' : '📸 Take Photo'}</Text>
         </TouchableOpacity>

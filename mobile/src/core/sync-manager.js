@@ -3,17 +3,22 @@
 // conflict preservation, exponential backoff, and optional durable binary evidence retry.
 
 import { idFieldForEntity, tableForEntity } from '@agri-field/shared';
+import { getSyncEndpoint } from './api-config';
 
 const MAX_RETRIES = 6;
 const BASE_DELAY_MS = 2000;
 const MAX_DELAY_MS = 5 * 60 * 1000;
+const RECEIVED_RETRY_AFTER_MS = 60 * 1000;
+const PROCESSING_RECOVERY_AFTER_MS = 2 * 60 * 1000;
 
 function legacyIdempotencyKey(queueId) { return `legacy-sync-${queueId}`; }
 
 export class OfflineSyncManager {
-  constructor(db, { pollIntervalMs = 15000, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict, processEvidenceQueue: evidenceQueueProcessor = null } = {}) {
+  constructor(db, { pollIntervalMs = 15000, receivedRetryAfterMs = RECEIVED_RETRY_AFTER_MS, processingRecoveryAfterMs = PROCESSING_RECOVERY_AFTER_MS, getAuthToken, getProjectId, getDeviceId, onAuthRequired, onConflict, processEvidenceQueue: evidenceQueueProcessor = null } = {}) {
     this.db = db;
     this.pollIntervalMs = pollIntervalMs;
+    this.receivedRetryAfterMs = receivedRetryAfterMs;
+    this.processingRecoveryAfterMs = processingRecoveryAfterMs;
     this.getAuthToken = getAuthToken;
     this.getProjectId = getProjectId;
     this.getDeviceId = getDeviceId;
@@ -21,24 +26,41 @@ export class OfflineSyncManager {
     this.onConflict = onConflict;
     this.evidenceQueueProcessor = evidenceQueueProcessor;
     this._timer = null;
+    this._backgroundEnabled = false;
+    this._stopping = false;
     this._isSyncing = false;
+    this._retryTimers = new Set();
+    this._idleWaiters = [];
   }
 
   startBackgroundSync() {
+    this._stopping = false;
+    this._backgroundEnabled = true;
     if (this._timer) return;
     this._timer = setInterval(() => this.runSyncCycle(), this.pollIntervalMs);
     this.runSyncCycle();
   }
 
   stopBackgroundSync() {
+    this._stopping = true;
+    this._backgroundEnabled = false;
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
+    for (const timer of this._retryTimers) clearTimeout(timer);
+    this._retryTimers.clear();
+  }
+
+  async stopAndWait() {
+    this.stopBackgroundSync();
+    if (!this._isSyncing) return;
+    await new Promise(resolve => this._idleWaiters.push(resolve));
   }
 
   async runSyncCycle() {
-    if (this._isSyncing) return;
+    if (this._stopping || this._isSyncing) return;
     this._isSyncing = true;
     try {
+      await this.recoverInterruptedQueue();
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
       for (const item of pending.sort((a, b) => a.priority - b.priority)) await this._processItem(item);
       if (this.evidenceQueueProcessor) await this.evidenceQueueProcessor(this.db, process.env);
@@ -46,7 +68,40 @@ export class OfflineSyncManager {
       console.error('[SyncManager] cycle failed', err);
     } finally {
       this._isSyncing = false;
+      const waiters = this._idleWaiters.splice(0);
+      for (const resolve of waiters) resolve();
     }
+  }
+
+  async recoverInterruptedQueue(now = Date.now()) {
+    const processing = await this.db.query('sync_queue').find({ status: 'PROCESSING' });
+    const received = await this.db.query('sync_queue').find({ status: 'RECEIVED' });
+    for (const item of processing) {
+      const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+      if (Number.isFinite(updatedAt) && now - updatedAt < this.processingRecoveryAfterMs) continue;
+      await this.db.query('sync_queue').update(
+        { queue_id: item.queue_id },
+        { status: 'PENDING', last_error: 'recovered_after_interruption', updated_at: new Date(now).toISOString() },
+      );
+    }
+    for (const item of received) {
+      const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+      if (!Number.isFinite(updatedAt) || now - updatedAt < this.receivedRetryAfterMs) continue;
+      await this.db.query('sync_queue').update(
+        { queue_id: item.queue_id },
+        { status: 'PENDING', last_error: item.last_error || 'received_replay_due', updated_at: new Date(now).toISOString() },
+      );
+    }
+    return {
+      processingRecovered: processing.filter(item => {
+        const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+        return !Number.isFinite(updatedAt) || now - updatedAt >= this.processingRecoveryAfterMs;
+      }).length,
+      receivedRequeued: received.filter(item => {
+        const updatedAt = Date.parse(item.updated_at || item.created_at || '');
+        return !Number.isFinite(updatedAt) || now - updatedAt >= this.receivedRetryAfterMs;
+      }).length,
+    };
   }
 
   async _getContext() {
@@ -68,22 +123,49 @@ export class OfflineSyncManager {
     await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PROCESSING', updated_at: new Date().toISOString() });
     try {
       const context = await this._getContext();
-      const endpoint = this.db.syncEndpoint || process.env.SYNC_URL;
+      const endpoint = this.db.syncEndpoint || getSyncEndpoint();
       if (!endpoint) throw new Error('sync_endpoint_missing');
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${context.token}`, 'X-Entity-Type': item.entity_type, 'X-Project-ID': context.projectId, 'Idempotency-Key': idempotencyKey };
       if (context.deviceId) headers['X-Device-ID'] = context.deviceId;
       const res = await fetch(endpoint, { method: 'POST', headers, body: item.payload_json });
+      const details = await this._safeJson(res);
       if (res.status === 401 || res.status === 403) { await this._markFailed(item.queue_id, `auth_required_${res.status}`); if (this.onAuthRequired) await this.onAuthRequired(res.status); return; }
-      if (res.status === 409) { const details = await this._safeJson(res); const conflictId = details?.conflict_id || details?.conflictId || null; await this._markFailed(item.queue_id, conflictId ? `conflict:${conflictId}` : 'conflict:409'); if (this.onConflict) await this.onConflict({ item, conflictId, details }); return; }
+      if (details?.status === 'CONFLICT' || (res.status === 409 && details?.conflict_id)) {
+        const conflictId = details?.conflict_id || details?.conflictId || null;
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'CONFLICT', last_error: conflictId ? `conflict:${conflictId}` : 'conflict:409', updated_at: new Date().toISOString() });
+        if (this.onConflict) await this.onConflict({ item, conflictId, details });
+        return;
+      }
+      if (details?.status === 'REJECTED' || res.status === 400 || res.status === 422) {
+        const reason = details?.reason || `sync_rejected_${res.status}`;
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'REJECTED', last_error: reason, updated_at: new Date().toISOString() });
+        return;
+      }
+      if (details?.status === 'RECEIVED' || res.status === 202) {
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'RECEIVED', last_error: details?.event_id ? `event:${details.event_id}` : 'server_received_not_applied', updated_at: new Date().toISOString() });
+        return;
+      }
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
+      if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
-      await this.db.query(this._tableForEntity(item.entity_type)).update({ [this._idFieldForEntity(item.entity_type)]: item.entity_id }, { sync_status: 'SYNCED' });
+      const entityChanges = { sync_status: 'SYNCED' };
+      if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
+      await this.db.query(this._tableForEntity(item.entity_type)).update(
+        { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
+        entityChanges,
+      );
     } catch (err) {
       const message = String(err?.message || err);
       if (err instanceof SyncAuthError) { await this._markFailed(item.queue_id, message); if (this.onAuthRequired) await this.onAuthRequired(0); return; }
       const delay = Math.min(BASE_DELAY_MS * 2 ** item.retry_count, MAX_DELAY_MS);
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PENDING', retry_count: item.retry_count + 1, last_error: message, updated_at: new Date().toISOString() });
-      setTimeout(() => this.runSyncCycle(), delay);
+      if (this._backgroundEnabled) {
+        const retryTimer = setTimeout(() => {
+          this._retryTimers.delete(retryTimer);
+          this.runSyncCycle();
+        }, delay);
+        this._retryTimers.add(retryTimer);
+      }
     }
   }
 

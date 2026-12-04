@@ -36,9 +36,9 @@ export default function FormRenderer({
 
   const handlePhotoCapture = async (fieldId) => {
     try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Camera access is required for photos.');
+        Alert.alert('Permission Denied', 'Camera permission is required to capture survey photos.');
         return;
       }
 

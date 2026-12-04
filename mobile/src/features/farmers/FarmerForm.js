@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,7 +16,8 @@ import { db } from '../../core/database';
 export default function FarmerForm() {
   const navigation = useNavigation();
   const route = useRoute();
-  const { farmerId, qrCodeHash, plotData } = route.params || {};
+  const { farmerId, qrCodeHash, plotData, plotId, mappingDraftId } = route.params || {};
+  const plotSaveStarted = useRef(false);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -36,13 +37,26 @@ export default function FarmerForm() {
   }, [farmerId]);
 
   useEffect(() => {
-    if (plotData && farmerId) {
-      const plotId = `plot_${Date.now()}`;
-      db.query('plots').insert({ plot_id: plotId, farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: plotData.eudrStatus === 'REQUIRES_POLYGON' ? 'PASS' : 'UNKNOWN', sync_status: 'PENDING', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-        .then(() => Alert.alert('Plot Saved', `Area: ${plotData.areaHectares.toFixed(4)} ha`))
-        .catch((err) => console.error('Plot save error:', err));
-    }
-  }, [plotData, farmerId]);
+    if (!plotData || !farmerId || plotSaveStarted.current) return;
+    plotSaveStarted.current = true;
+    (async () => {
+      const now = new Date().toISOString();
+      // Geometry capture alone is not a deforestation assessment. Keep the
+      // regulatory risk UNKNOWN until a trusted assessment supplies evidence.
+      const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
+      const stablePlotId = plotId || `plot_${mappingDraftId || `new-${Date.now()}`}`;
+      await db.savePlotAndDeleteMappingDraft({
+        ...values,
+        plot_id: stablePlotId,
+        version: 1,
+        created_at: now,
+      }, mappingDraftId, farmerId, Boolean(plotId));
+      Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
+    })().catch(err => {
+      plotSaveStarted.current = false;
+      Alert.alert('Plot save failed', String(err?.message || err));
+    });
+  }, [plotData, farmerId, plotId]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 

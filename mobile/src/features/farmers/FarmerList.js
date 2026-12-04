@@ -58,7 +58,7 @@ function FarmerRow({ item, onPress }) {
   );
 }
 
-export default function FarmerList({ navigation }) {
+export default function FarmerList({ navigation, demoMode = false }) {
   const [farmers, setFarmers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -120,15 +120,32 @@ export default function FarmerList({ navigation }) {
               {pendingCount > 0 ? ` · ${pendingCount} awaiting sync` : ' · all synced'}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.scanButton}
-            onPress={() => navigation.navigate('QRScanner')}
-            accessibilityLabel="Scan QR code to find a farmer"
-          >
-            <Text style={styles.scanButtonText}>Scan QR</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.conflictButton}
+              onPress={() => navigation.navigate('SyncConflicts')}
+              accessibilityLabel="Review open sync conflicts"
+            >
+              <Text style={styles.conflictButtonText}>Sync issues</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.settingsButton}
+              onPress={() => navigation.navigate('Settings')}
+              accessibilityLabel="Open app settings"
+            >
+              <Text style={styles.settingsButtonText}>Settings</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.scanButton}
+              onPress={() => navigation.navigate('QRScanner')}
+              accessibilityLabel="Scan QR code to find a farmer"
+            >
+              <Text style={styles.scanButtonText}>Scan QR</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
+        {demoMode && <View style={styles.demoBanner}><Text style={styles.demoBannerText}>DEMO MODE · SAMPLE DATA ONLY · OFFLINE</Text></View>}
         <TextInput
           style={styles.search}
           value={query}
@@ -202,6 +219,11 @@ const styles = StyleSheet.create({
     borderBottomColor: '#eee',
   },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  conflictButton: { backgroundColor: '#fff2d8', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 20 },
+  conflictButtonText: { color: '#805000', fontWeight: '600', fontSize: 13 },
+  settingsButton: { backgroundColor: '#edf0ed', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 20 },
+  settingsButtonText: { color: '#34483a', fontWeight: '600', fontSize: 13 },
   title: { fontSize: 26, fontWeight: '700', color: '#1e3a2f' },
   subtitle: { fontSize: 13, color: '#666', marginTop: 2 },
   scanButton: {
@@ -211,6 +233,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   scanButtonText: { color: '#2e7d32', fontWeight: '600', fontSize: 14 },
+  demoBanner: { backgroundColor: '#fff4d6', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12, marginTop: 12 },
+  demoBannerText: { color: '#805b12', fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textAlign: 'center' },
   search: {
     marginTop: 14,
     backgroundColor: '#f0f2f0',

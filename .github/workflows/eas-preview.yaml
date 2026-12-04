@@ -1,24 +1,32 @@
-name: EAS Preview Build
+name: EAS Demo APK Build
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   preview:
+    # This migration workflow must never run against main or another branch.
+    if: github.ref == 'refs/heads/fix/p0-01-d1-migration-harness-20261201'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Checkout code
+      - name: Checkout authorized feature branch
         uses: actions/checkout@v4
+        with:
+          ref: fix/p0-01-d1-migration-harness-20261201
 
       - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 24.22.1
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 10.34.5
 
       - name: Restore pnpm cache
         uses: actions/cache@v4
@@ -28,31 +36,35 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
-      - name: Install dependencies
+      - name: Install dependencies from the committed lockfile
         run: pnpm install --frozen-lockfile
 
+      - name: Run mobile tests
+        run: pnpm --filter=@agri-field/mobile test
+
+      - name: Run mobile typecheck
+        run: pnpm --filter=@agri-field/mobile typecheck
+
+      - name: Run Expo Doctor
+        working-directory: mobile
+        run: npx --yes expo-doctor@latest
+
       - name: Install EAS CLI
-        run: npm install -g eas-cli
+        run: npm install --global eas-cli
 
       - name: Verify EXPO token and account
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          echo "expo whoami:"
-          eas whoami || (echo "EXPO_TOKEN invalid or not set" && exit 1)
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "EXPO_TOKEN is not configured"
+            exit 1
+          fi
+          eas whoami
 
-      - name: Start EAS build (preview)
+      - name: Start EAS Android demo APK build
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          eas build --platform android --profile preview --non-interactive 2>&1 | tee eas-build.log
-          echo "---- last 40 lines of eas build log ----"
-          tail -n 40 eas-build.log
+        run: eas build --platform android --profile demo --non-interactive
 
-      - name: Upload build log artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: eas-build-log
-          path: mobile/eas-build.log

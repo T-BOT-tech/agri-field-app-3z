@@ -3,7 +3,7 @@ import { handleOperationalApi } from '../operational-api.js';
 
 const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
 
-function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true } = {}) {
+function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: null }, project = true, memberRole = 'MANAGER', plotDependents = { surveys: 0, evidence: 0 } } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -14,16 +14,26 @@ function mockEnv({ farmer = { farmer_id: 'farmer-1', version: 2, deleted_at: nul
             return {
               async first() {
                 if (sql.includes('FROM projects')) return project ? { id: args[0], organization_id: 'org-1', status: 'ACTIVE' } : null;
-                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: 'MANAGER' };
+                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
                 if (sql.includes('FROM farmers') && sql.includes('farmer_id')) return farmer;
-                if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2 };
+                if (sql.includes('FROM surveys') && sql.includes('COUNT(*)')) return { count: plotDependents.surveys };
+                if (sql.includes('FROM evidence') && sql.includes('COUNT(*)')) return { count: plotDependents.evidence };
+                if (sql.includes('FROM plots')) return { plot_id: 'plot-1', farmer_id: 'farmer-1', version: 2, geometry_type: 'Point', geojson_data: '{"type":"Point","coordinates":[38.7,9.0]}', area_hectares: 0.2, eudr_deforestation_risk: 'UNKNOWN' };
                 return null;
               },
               async all() { return { results: [] }; },
+              sql,
+              args,
               async run() { return { meta: { changes: 1 } }; },
             };
           },
         };
+      },
+      async batch(statements) {
+        return statements.map((statement, index) => {
+          calls.push({ sql: statement.sql, args: statement.args, batch: true });
+          return { meta: { changes: index === 0 ? 1 : 1 } };
+        });
       },
     },
     _calls: calls,
@@ -72,13 +82,59 @@ describe('operational API boundaries', () => {
     expect(await response.json()).toEqual({ error: 'farmer_not_found' });
   });
 
+  it('blocks field agents from deleting project records', async () => {
+    const env = mockEnv({ memberRole: 'FIELD_AGENT' });
+    const fieldAgent = { ...context, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, fieldAgent, target);
+    expect(response.status).toBe(403);
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at') || call.sql.startsWith('DELETE FROM plots'))).toBe(false);
+  });
+
+  it('allows a project manager to soft-delete a farmer', async () => {
+    const env = mockEnv({ memberRole: 'MANAGER' });
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true, id: 'farmer-1' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET deleted_at'))).toBe(true);
+  });
+
+
+
+
+
+  it('enforces plot dependency checks inside the DELETE statement to close races', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    const deletion = env._calls.find(call => call.sql.startsWith('DELETE FROM plots'));
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM surveys');
+    expect(deletion.sql).toContain('NOT EXISTS (SELECT 1 FROM evidence');
+  });
+
+  it('prevents hard-deleting plots that still have surveys or evidence', async () => {
+    const env = mockEnv({ plotDependents: { surveys: 2, evidence: 1 } });
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('DELETE', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: 'resource_has_dependents',
+      dependencies: { surveys: 2, evidence: 1 },
+    });
+    expect(env._calls.some(call => call.sql.startsWith('DELETE FROM plots'))).toBe(false);
+  });
+
   it('forces tenant and actor fields on farmer creation', async () => {
     const env = mockEnv();
     const target = url('/api/v1/farmers?project_id=project-1');
     const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
       farmer_id: 'farmer-new', first_name: 'A', last_name: 'B', village_name: 'Village',
-      organization_id: 'attacker-org', project_id: 'attacker-project', created_by: 'attacker-user', updated_by: 'attacker-user', version: 99,
-    }), env, context, target);
+      organization_id: 'attacker-org', project_id: 'attacker-project', created_by: 'attacker-user', updated_by: 'attacker-user',
+      created_at: '2000-01-01T00:00:00.000Z', deleted_at: '2000-01-01T00:00:00.000Z',
+      sync_status: 'SYNCED', device_id: 'attacker-device', version: 99,
+    }, { 'X-Device-ID': 'device-verified' }), env, context, target);
     expect(response.status).toBe(201);
     const body = await response.json();
     expect(body.organization_id).toBe('org-1');
@@ -86,5 +142,99 @@ describe('operational API boundaries', () => {
     expect(body.created_by).toBe('user-1');
     expect(body.updated_by).toBe('user-1');
     expect(body.version).toBe(1);
+    expect(body.deleted_at).toBeNull();
+    expect(body.sync_status).toBe('PENDING');
+    expect(body.device_id).toBe('device-verified');
+    expect(body.created_at).not.toBe('2000-01-01T00:00:00.000Z');
+    const createAudit = env._calls.find(call => call.sql.includes('INSERT INTO audit_log') && call.args[2] === 'CREATE');
+    expect(createAudit.args[6]).toBe('device-verified');
   });
+
+  it('prevents ordinary write permission from soft-deleting a farmer through PUT', async () => {
+    const env = mockEnv({ memberRole: 'FIELD_AGENT' });
+    const fieldAgent = { ...context, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      deleted_at: '2026-12-01T00:00:00.000Z', version: 2,
+    }), env, fieldAgent, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'deleted_at' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
+  });
+
+  it('prevents clients from spoofing update actor and sync metadata', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/farmers/farmer-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      first_name: 'Changed', updated_by: 'attacker-user', version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'updated_by' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farmers SET'))).toBe(false);
+  });
+
+  it('rejects client-supplied EUDR risk on plot create', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-new', geometry_type: 'Point',
+      geojson_data: { type: 'Point', coordinates: [38.7, 9.0] },
+      area_hectares: 0.2, eudr_deforestation_risk: 'FAIL',
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'eudr_deforestation_risk' });
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO plots'))).toBe(false);
+  });
+  it('validates operational plot geometry and derives area and risk on create', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-new', geometry_type: 'Point',
+      geojson_data: { type: 'Point', coordinates: [38.7, 9.0] },
+      area_hectares: 0.2,
+    }), env, context, target);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.area_hectares).toBe(0.2);
+    expect(body.eudr_deforestation_risk).toBe('UNKNOWN');
+    expect(body.geojson_data).toBe('{"type":"Point","coordinates":[38.7,9]}');
+  });
+
+  it('rejects invalid operational plot geometry before insert', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      plot_id: 'plot-invalid', geometry_type: 'Polygon',
+      geojson_data: { type: 'Polygon', coordinates: [[[0,0],[1,1],[0,1],[1,0],[0,0]]] },
+      area_hectares: 1,
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('self_intersecting_polygon');
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO plots'))).toBe(false);
+  });
+
+  it('rejects client-supplied plot risk on update', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      eudr_deforestation_risk: 'FAIL', version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_managed_by_server', field: 'eudr_deforestation_risk' });
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE plots SET'))).toBe(false);
+  });
+
+  it('rejects invalid plot geometry on update before writing', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/plots/plot-1?project_id=project-1');
+    const response = await handleOperationalApi(request('PUT', target.pathname + target.search, {
+      geometry_type: 'Polygon',
+      geojson_data: { type: 'Polygon', coordinates: [[[0,0],[1,1],[0,1],[1,0],[0,0]]] },
+      area_hectares: 1, version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('self_intersecting_polygon');
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE plots SET'))).toBe(false);
+  });
+
 });

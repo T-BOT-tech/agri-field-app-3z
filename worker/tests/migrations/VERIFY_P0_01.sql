@@ -64,3 +64,36 @@ SELECT organization_id, content_hash, COUNT(*) AS duplicate_count
 FROM evidence
 GROUP BY organization_id, content_hash
 HAVING COUNT(*) > 1;
+
+
+-- 9. The server-side sync event ledger must use tenant/project-scoped keys.
+SELECT name
+FROM sqlite_master
+WHERE type = 'index'
+  AND name = 'idx_sync_events_tenant_idempotency';
+
+-- 10. Plot ownership must agree with its farmer when a farmer is assigned.
+SELECT COUNT(*) AS plots_with_farmer_scope_mismatch
+FROM plots p
+LEFT JOIN farmers f ON f.farmer_id = p.farmer_id
+WHERE p.farmer_id IS NOT NULL
+  AND (
+    f.farmer_id IS NULL
+    OR (p.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND p.organization_id <> f.organization_id)
+    OR (p.project_id IS NOT NULL AND f.project_id IS NOT NULL AND p.project_id <> f.project_id)
+  );
+
+-- 11. Survey ownership must agree with its farmer and optional plot.
+SELECT COUNT(*) AS surveys_with_scope_mismatch
+FROM surveys s
+LEFT JOIN farmers f ON f.farmer_id = s.farmer_id
+LEFT JOIN plots p ON p.plot_id = s.plot_id
+WHERE f.farmer_id IS NULL
+   OR (s.organization_id IS NOT NULL AND f.organization_id IS NOT NULL AND s.organization_id <> f.organization_id)
+   OR (s.project_id IS NOT NULL AND f.project_id IS NOT NULL AND s.project_id <> f.project_id)
+   OR (s.plot_id IS NOT NULL AND (
+        p.plot_id IS NULL
+        OR (s.organization_id IS NOT NULL AND p.organization_id IS NOT NULL AND s.organization_id <> p.organization_id)
+        OR (s.project_id IS NOT NULL AND p.project_id IS NOT NULL AND s.project_id <> p.project_id)
+        OR (p.farmer_id IS NOT NULL AND p.farmer_id <> s.farmer_id)
+      ));
