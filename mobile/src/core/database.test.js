@@ -19,7 +19,7 @@ vi.mock('expo-sqlite', () => ({
       getFirstAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'first', sql, params });
         if (sql.includes('FROM mapping_drafts')) return state.draftRow?.farmer_id === params[1] ? state.draftRow : null;
-        if (sql.includes('FROM "plots"')) return sql.includes('farmer_id') ? state.plotRow : state.plotConflict;
+        if (sql.includes('FROM "plots"')) return sql.includes('AND "farmer_id"') ? state.plotRow : state.plotConflict;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
       }),
       runAsync: vi.fn(async (sql, ...params) => {
