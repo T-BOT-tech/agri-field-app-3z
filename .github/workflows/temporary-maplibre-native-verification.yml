@@ -1,0 +1,43 @@
+name: Temporary MapLibre native verification
+
+on:
+  push:
+    branches:
+      - fix/p0-01-d1-migration-harness-20261201
+
+permissions:
+  contents: read
+
+jobs:
+  android-native-compile:
+    if: github.ref == 'refs/heads/fix/p0-01-d1-migration-harness-20261201'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout authorized branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/p0-01-d1-migration-harness-20261201
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install frozen workspace
+        run: pnpm install --frozen-lockfile
+      - name: Confirm no legacy map packages
+        run: |
+          node -e "const p=require('./mobile/package.json'); if (p.dependencies['react-native-maps'] || p.dependencies['react-native-maps-directions']) process.exit(1)"
+          if grep -RInE "from ['\"]react-native-maps|PROVIDER_GOOGLE|react-native-maps-directions" mobile/src --include='*.js' --include='*.jsx' --include='*.ts' --include='*.tsx'; then exit 1; fi
+      - name: Generate Android native project
+        run: pnpm --filter=@agri-field/mobile exec expo prebuild --platform android --no-install --clean
+      - name: Compile Android native modules without assembling an APK
+        working-directory: mobile/android
+        run: bash ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --stacktrace
