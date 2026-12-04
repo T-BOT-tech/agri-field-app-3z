@@ -29,27 +29,32 @@ export default function MapViewScreen({ route }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
     (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Location access is required for mapping.');
-        navigation.goBack();
-        return;
+      try {
+        if (plotId) {
+          const plot = await db.query('plots').findOne({ plot_id: plotId });
+          if (plot?.geojson_data) {
+            const geometry = typeof plot.geojson_data === 'string' ? JSON.parse(plot.geojson_data) : plot.geojson_data;
+            const ring = geometry?.coordinates?.[0] || [];
+            const closed = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+            if (active) setCoordinates((closed ? ring.slice(0, -1) : ring).map(([longitude, latitude]) => ({ latitude, longitude })));
+          }
+        }
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') throw new Error('Location permission is required to map a field boundary.');
+        const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        if (!active) return;
+        const { latitude, longitude } = location.coords;
+        setCurrentLocation({ latitude, longitude });
+        setLoadingLocation(false);
+        mapRef.current?.animateToRegion({ latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+      } catch (error) {
+        if (active) { Alert.alert('Unable to open map', String(error?.message || error)); navigation.goBack(); }
       }
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      const { latitude, longitude } = location.coords;
-      setCurrentLocation({ latitude, longitude });
-      setLoadingLocation(false);
-      mapRef.current?.animateToRegion({
-        latitude,
-        longitude,
-        latitudeDelta: 0.01,
-        longitudeDelta: 0.01,
-      });
     })();
-  }, []);
+    return () => { active = false; };
+  }, [farmerId, plotId]);
 
   const handleMapPress = (e) => {
     if (!isDrawing) return;

@@ -16,7 +16,7 @@ import { db } from '../../core/database';
 export default function FarmerForm() {
   const navigation = useNavigation();
   const route = useRoute();
-  const { farmerId, qrCodeHash, plotData } = route.params || {};
+  const { farmerId, qrCodeHash, plotData, plotId } = route.params || {};
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -37,12 +37,12 @@ export default function FarmerForm() {
 
   useEffect(() => {
     if (plotData && farmerId) {
-      const plotId = `plot_${Date.now()}`;
-      db.query('plots').insert({ plot_id: plotId, farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: plotData.eudrStatus === 'REQUIRES_POLYGON' ? 'PASS' : 'UNKNOWN', sync_status: 'PENDING', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-        .then(() => Alert.alert('Plot Saved', `Area: ${plotData.areaHectares.toFixed(4)} ha`))
-        .catch((err) => console.error('Plot save error:', err));
+      const now = new Date().toISOString();
+      const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: plotData.eudrStatus === 'REQUIRES_POLYGON' ? 'PASS' : 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
+      const save = plotId ? db.query('plots').update({ plot_id: plotId }, values) : db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, created_at: now });
+      save.then(() => Alert.alert('Plot Saved', `Area: ${plotData.areaHectares.toFixed(4)} ha`)).catch(err => Alert.alert('Plot save failed', String(err?.message || err)));
     }
-  }, [plotData, farmerId]);
+  }, [plotData, farmerId, plotId]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 

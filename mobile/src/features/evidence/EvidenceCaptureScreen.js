@@ -6,7 +6,7 @@ import { db } from '../../core/database';
 import { enqueueEvidence } from '../../core/field-workflow';
 import { sha256Bytes } from '@agri-field/shared';
 
-export default function EvidenceCaptureScreen() {
+export default function EvidenceCaptureScreen({ demoMode = false }) {
   const navigation = useNavigation();
   const route = useRoute();
   const { entityType, entityId, evidenceType = 'PHOTO' } = route.params || {};
@@ -57,7 +57,7 @@ export default function EvidenceCaptureScreen() {
         fileName: result.assets[0].fileName || `evidence-${contentHash.slice(0, 12)}.jpg`,
       });
 
-      Alert.alert('Saved offline', 'Evidence is safely queued and will upload after authentication and connectivity are available.');
+      Alert.alert(demoMode ? 'Saved in demo' : 'Saved offline', demoMode ? 'This evidence remains on this device in the local demo and will never upload.' : 'Evidence is safely queued and will upload after authentication and connectivity are available.');
       navigation.goBack();
     } catch (error) {
       console.error('Evidence capture error:', error);
@@ -72,7 +72,8 @@ export default function EvidenceCaptureScreen() {
       <View style={styles.content}>
         <Text style={styles.title}>Capture Evidence</Text>
         <Text style={styles.subtitle}>{entityType || 'ENTITY'} · {entityId || 'Missing record'}</Text>
-        <Text style={styles.help}>Photos are stored locally first. Upload happens through the authenticated evidence queue.</Text>
+        {demoMode && <Text style={{ color: '#805b12', backgroundColor: '#fff1cc', padding: 10, borderRadius: 8, marginBottom: 16, fontWeight: '700' }}>DEMO MODE · LOCAL ONLY · NO UPLOAD</Text>}
+        <Text style={styles.help}>{demoMode ? 'Photos stay on this device in the demo. They are not uploaded or synchronized.' : 'Photos are stored locally first. Upload happens through the authenticated evidence queue.'}</Text>
         <TouchableOpacity style={styles.captureButton} onPress={capture} disabled={saving}>
           <Text style={styles.captureText}>{saving ? 'Saving…' : '📸 Take Photo'}</Text>
         </TouchableOpacity>

@@ -3,10 +3,10 @@ import { SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } fr
 
 const modules = [
   { title: 'Farmers', detail: 'Register, search and update farmer profiles', route: 'FarmerList', icon: '👩🏽‍🌾' },
-  { title: 'Field mapping', detail: 'Choose a farmer, then draw and save plot boundaries', route: 'FarmerList', icon: '🗺️' },
+  { title: 'Field mapping', detail: 'Browse saved plots and map a farmer’s field boundary', route: 'PlotWorkspace', icon: '🗺️' },
   { title: 'Surveys', detail: 'Open saved surveys or start one from a farmer profile', route: 'SurveyList', icon: '📝' },
   { title: 'Evidence capture', detail: 'Capture photos from a farmer, plot or survey', route: 'FarmerList', icon: '📷' },
-  { title: 'Sync review', detail: 'Review conflicts and queued changes', route: 'SyncConflicts', icon: '🔄' },
+  { title: 'Sync review', detail: demoMode ? 'Inspect local-only queued work' : 'Review server conflicts and queued changes', route: demoMode ? 'LocalQueue' : 'SyncConflicts', icon: '🔄' },
   { title: 'Settings', detail: 'Device, project and demo information', route: 'Settings', icon: '⚙️' },
 ];
 

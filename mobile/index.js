@@ -27,6 +27,8 @@ const DEMO_MODE_ENABLED = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 import LoginScreen from './src/features/auth/LoginScreen';
 import ProjectSelectionScreen from './src/features/auth/ProjectSelectionScreen';
 import HomeDashboard from './src/features/home/HomeDashboard';
+import PlotWorkspace from './src/features/mapping/PlotWorkspace';
+import LocalQueueScreen from './src/features/sync/LocalQueueScreen';
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
 import QRScanner from './src/features/farmers/QRScanner';
@@ -191,9 +193,11 @@ function App() {
           <Stack.Screen name='FarmerForm' component={FarmerForm} />
           <Stack.Screen name='QRScanner' component={QRScanner} />
           <Stack.Screen name='MapView' component={MapView} />
+          <Stack.Screen name='PlotWorkspace' component={PlotWorkspace} options={{ title: 'Field mapping' }} />
+          <Stack.Screen name='LocalQueue' component={LocalQueueScreen} options={{ title: 'Local work queue' }} />
           <Stack.Screen name='FormRenderer' options={{ title: 'Field survey' }}>{props => <SurveyFormScreen {...props} demoMode={demoSession} />}</Stack.Screen>
           <Stack.Screen name='SurveyList' component={SurveyList} options={{ title: 'Surveys' }} />
-          <Stack.Screen name='EvidenceCapture' component={EvidenceCaptureScreen} />
+          <Stack.Screen name='EvidenceCapture'>{props => <EvidenceCaptureScreen {...props} demoMode={demoSession} />}</Stack.Screen>
           <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} demoMode={demoSession} onLogout={handleLogout} onSwitchProject={demoSession ? undefined : handleSwitchProject} />}</Stack.Screen>
           <Stack.Screen name='SyncConflicts' component={ConflictReviewScreen} options={{ title: 'Sync conflicts' }} />
         </>}
