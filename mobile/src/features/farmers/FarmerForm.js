@@ -16,7 +16,7 @@ import { db } from '../../core/database';
 export default function FarmerForm() {
   const navigation = useNavigation();
   const route = useRoute();
-  const { farmerId, qrCodeHash, plotData, plotId } = route.params || {};
+  const { farmerId, qrCodeHash, plotData, plotId, mappingDraftId } = route.params || {};
   const plotSaveStarted = useRef(false);
 
   const [loading, setLoading] = useState(false);
@@ -51,6 +51,7 @@ export default function FarmerForm() {
       } else {
         await db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, version: 1, created_at: now });
       }
+      if (mappingDraftId) await db.deleteMappingDraft(mappingDraftId);
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
       plotSaveStarted.current = false;
