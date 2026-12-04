@@ -28,6 +28,8 @@ export default function MapViewScreen({ route }) {
   const [isDrawing, setIsDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const [region, setRegion] = useState({ latitude: 9.03, longitude: 38.74, latitudeDelta: 0.08, longitudeDelta: 0.08 });
 
   useEffect(() => {
     let active = true;
@@ -42,16 +44,29 @@ export default function MapViewScreen({ route }) {
             if (active) setCoordinates((closed ? ring.slice(0, -1) : ring).map(([longitude, latitude]) => ({ latitude, longitude })));
           }
         }
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') throw new Error('Location permission is required to map a field boundary.');
-        const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-        if (!active) return;
-        const { latitude, longitude } = location.coords;
-        setCurrentLocation({ latitude, longitude });
         setLoadingLocation(false);
-        mapRef.current?.animateToRegion({ latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+        try {
+          const { status } = await Location.requestForegroundPermissionsAsync();
+          if (status !== 'granted') {
+            if (active) setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+            return;
+          }
+          const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 10000 });
+          if (!active) return;
+          const { latitude, longitude } = location.coords;
+          const nextRegion = { latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 };
+          setCurrentLocation({ latitude, longitude });
+          setRegion(nextRegion);
+          mapRef.current?.animateToRegion(nextRegion, 500);
+        } catch (locationError) {
+          if (active) setLocationError('GPS is unavailable right now. Move the map to the field and add boundary points manually.');
+        }
       } catch (error) {
-        if (active) { Alert.alert('Unable to open map', String(error?.message || error)); navigation.goBack(); }
+        if (active) {
+          setLoadingLocation(false);
+          setLocationError(String(error?.message || error));
+          console.error('[MapView] Plot/location initialization failed:', error);
+        }
       }
     })();
     return () => { active = false; };
@@ -164,10 +179,7 @@ export default function MapViewScreen({ route }) {
         provider={PROVIDER_GOOGLE}
         style={styles.map}
         initialRegion={{
-          latitude: currentLocation.latitude,
-          longitude: currentLocation.longitude,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
+          ...region,
         }}
         onPress={isDrawing ? handleMapPress : undefined}
         showsUserLocation={true}
@@ -191,6 +203,7 @@ export default function MapViewScreen({ route }) {
         ))}
       </MapView>
 
+      {locationError ? <View style={styles.locationNotice}><Text style={styles.locationNoticeText}>{locationError}</Text><TouchableOpacity onPress={async () => { try { const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); const r = { latitude: p.coords.latitude, longitude: p.coords.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }; setCurrentLocation(p.coords); setRegion(r); setLocationError(''); mapRef.current?.animateToRegion(r, 500); } catch (e) { setLocationError('Could not get GPS. You can continue by moving the map manually.'); } }}><Text style={styles.locationRetry}>Retry GPS</Text></TouchableOpacity></View> : null}
       <View style={styles.controls}>
         <TouchableOpacity
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
@@ -264,6 +277,9 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.5 },
   buttonCancel: { backgroundColor: '#999', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  locationNotice: { padding: 10, backgroundColor: '#fff3cd', borderTopWidth: 1, borderColor: '#ead9a4' },
+  locationNoticeText: { color: '#725b1d', fontSize: 13 },
+  locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
   areaBanner: {
     position: 'absolute', bottom: 100, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 12, borderRadius: 8, alignItems: 'center',
