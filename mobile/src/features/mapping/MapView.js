@@ -324,7 +324,7 @@ export default function MapViewScreen({ route }) {
       {locationError ? (
         <View style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{locationError}</Text>
-          <TouchableOpacity onPress={() => {
+          <TouchableOpacity testID="field-boundary-retry-gps" onPress={() => {
             requestCurrentLocation().catch(() => {
               setLocationError('Could not get GPS. You can continue by moving the map manually.');
             });
@@ -361,7 +361,7 @@ export default function MapViewScreen({ route }) {
         ) : null}
 
         {plotId ? (
-          <TouchableOpacity style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
+          <TouchableOpacity testID="field-boundary-evidence" style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
             <Text style={styles.buttonText}>📸 Plot Evidence</Text>
           </TouchableOpacity>
         ) : null}
