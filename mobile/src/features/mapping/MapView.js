@@ -417,9 +417,14 @@ export default function MapViewScreen({ route }) {
       ) : null}
 
       <View style={styles.controls}>
-        {gpsCaptureStatus === 'IDLE' || gpsCaptureStatus === 'COMPLETE' ? (
+        {gpsCaptureStatus === 'IDLE' ? (
           <TouchableOpacity testID="field-boundary-gps-start" style={styles.gpsButton} onPress={() => startGpsCapture()}>
             <Text style={styles.buttonText}>◎ Start GPS perimeter</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'COMPLETE' ? (
+          <TouchableOpacity testID="field-boundary-gps-continue" style={styles.gpsButton} onPress={() => startGpsCapture({ resume: true })}>
+            <Text style={styles.buttonText}>▶ Continue GPS trace</Text>
           </TouchableOpacity>
         ) : null}
         {gpsCaptureStatus === 'RECORDING' ? (
@@ -452,7 +457,7 @@ export default function MapViewScreen({ route }) {
           </TouchableOpacity>
         ) : null}
 
-        {coordinates.length >= 3 ? (
+        {coordinates.length >= 3 && gpsCaptureStatus !== 'RECORDING' && gpsCaptureStatus !== 'PAUSED' ? (
           <TouchableOpacity
             testID="field-boundary-save"
             style={[styles.buttonSave, saving && styles.buttonDisabled]}
