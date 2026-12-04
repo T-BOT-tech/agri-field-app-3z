@@ -121,7 +121,7 @@ describe('mobile SQLite adapter', () => {
       draft_id: 'farmer-1:new', payload: { status: 'PAUSED' },
     });
     state.draftRow.payload_json = '{broken';
-    await expect(db.loadMappingDraft('farmer-1:new')).rejects.toThrow('mapping_draft_corrupt');
+    await expect(db.loadMappingDraft('farmer-1:new', 'farmer-1')).rejects.toThrow('mapping_draft_corrupt');
   });
 
   it('does not expose a mapping draft belonging to another farmer', async () => {
