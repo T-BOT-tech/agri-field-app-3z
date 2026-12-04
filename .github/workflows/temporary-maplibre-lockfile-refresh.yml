@@ -50,6 +50,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add pnpm-lock.yaml
             git commit -m "chore(mobile): refresh pnpm lockfile for MapLibre"
+            git fetch origin fix/p0-01-d1-migration-harness-20261201
+            git rebase origin/fix/p0-01-d1-migration-harness-20261201
             git push origin HEAD:fix/p0-01-d1-migration-harness-20261201
           else
             echo "Lockfile already current."
