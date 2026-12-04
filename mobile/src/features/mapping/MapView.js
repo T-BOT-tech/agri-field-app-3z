@@ -260,6 +260,7 @@ export default function MapViewScreen({ route }) {
       </View>
 
       <Map
+        testID="field-boundary-map"
         style={styles.map}
         mapStyle={DEVELOPMENT_MAP_STYLE}
         onLayout={() => setMapMounted(true)}
@@ -335,6 +336,7 @@ export default function MapViewScreen({ route }) {
 
       <View style={styles.controls}>
         <TouchableOpacity
+          testID="field-boundary-drawing-toggle"
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
           onPress={() => setIsDrawing((value) => !value)}
         >
@@ -342,13 +344,14 @@ export default function MapViewScreen({ route }) {
         </TouchableOpacity>
 
         {coordinates.length > 0 ? (
-          <TouchableOpacity style={styles.buttonUndo} onPress={handleUndo}>
+          <TouchableOpacity testID="field-boundary-undo" style={styles.buttonUndo} onPress={handleUndo}>
             <Text style={styles.buttonText}>↩️ Undo</Text>
           </TouchableOpacity>
         ) : null}
 
         {coordinates.length >= 3 ? (
           <TouchableOpacity
+            testID="field-boundary-save"
             style={[styles.buttonSave, saving && styles.buttonDisabled]}
             onPress={handleFinishDrawing}
             disabled={saving}
@@ -363,7 +366,7 @@ export default function MapViewScreen({ route }) {
           </TouchableOpacity>
         ) : null}
 
-        <TouchableOpacity style={styles.buttonCancel} onPress={() => navigation.goBack()}>
+        <TouchableOpacity testID="field-boundary-cancel" style={styles.buttonCancel} onPress={() => navigation.goBack()}>
           <Text style={styles.buttonText}>✖️ Cancel</Text>
         </TouchableOpacity>
       </View>
