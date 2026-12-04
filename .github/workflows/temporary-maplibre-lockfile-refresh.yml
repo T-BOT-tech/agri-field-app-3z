@@ -6,10 +6,11 @@ on:
       - fix/p0-01-d1-migration-harness-20261201
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   refresh-lockfile:
+    if: github.ref == 'refs/heads/fix/p0-01-d1-migration-harness-20261201'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout authorized branch
@@ -32,3 +33,24 @@ jobs:
           name: maplibre-pnpm-lockfile
           path: pnpm-lock.yaml
           retention-days: 1
+      - name: Install from generated frozen lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Run mobile unit tests
+        run: pnpm --filter=@agri-field/mobile test
+      - name: Resolve Expo prebuild config
+        run: pnpm --filter=@agri-field/mobile exec expo config --type prebuild --json > /tmp/expo-config.json
+      - name: Verify MapLibre plugin is configured
+        run: node -e "const c=require('/tmp/expo-config.json'); if (!c.plugins?.includes('@maplibre/maplibre-react-native')) process.exit(1)"
+      - name: Generate Android native project without building APK
+        run: pnpm --filter=@agri-field/mobile exec expo prebuild --platform android --no-install --clean
+      - name: Commit generated lockfile to this branch
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore(mobile): refresh pnpm lockfile for MapLibre"
+            git push origin HEAD:fix/p0-01-d1-migration-harness-20261201
+          else
+            echo "Lockfile already current."
+          fi
