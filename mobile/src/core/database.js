@@ -246,6 +246,71 @@ class MobileDatabase {
     }));
   }
 
+  async savePlotAndDeleteMappingDraft(plot, mappingDraftId, farmerId) {
+    if (!plot || typeof plot !== 'object' || !plot.plot_id || !farmerId || !plot.farmer_id || String(plot.farmer_id) !== String(farmerId)) {
+      throw new Error('mapping_plot_scope_required');
+    }
+    if (mappingDraftId != null && !String(mappingDraftId).trim()) throw new Error('mapping_draft_scope_required');
+
+    const plotQuery = new SQLiteQuery(this, 'plots');
+    plotQuery._assertColumns(plot);
+    const plotId = String(plot.plot_id);
+    const ownerId = String(farmerId);
+    const now = new Date().toISOString();
+
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const current = await txn.getFirstAsync(
+        'SELECT * FROM "plots" WHERE "plot_id" = ? AND "farmer_id" = ? LIMIT 1',
+        plotId,
+        ownerId,
+      );
+      if (!current) {
+        const conflicting = await txn.getFirstAsync(
+          'SELECT farmer_id FROM "plots" WHERE "plot_id" = ? LIMIT 1',
+          plotId,
+        );
+        if (conflicting) throw new Error('mapping_plot_scope_mismatch');
+
+        const row = {
+          ...plot,
+          plot_id: plotId,
+          farmer_id: ownerId,
+          version: plot.version || 1,
+          created_at: plot.created_at || now,
+          updated_at: plot.updated_at || now,
+        };
+        const keys = Object.keys(row);
+        const sql = `INSERT INTO "plots" (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+        await txn.runAsync(sql, ...keys.map((key) => row[key]));
+        await plotQuery._enqueue(txn, row, 'CREATE');
+      } else {
+        const row = {
+          ...current,
+          ...plot,
+          plot_id: plotId,
+          farmer_id: ownerId,
+          version: (current.version || 1) + 1,
+          created_at: current.created_at,
+          updated_at: plot.updated_at || now,
+        };
+        const keys = Object.keys(row).filter((key) => key !== 'plot_id');
+        const sql = `UPDATE "plots" SET ${keys.map((key) => `${quote(key)} = ?`).join(', ')} WHERE "plot_id" = ? AND "farmer_id" = ?`;
+        const result = await txn.runAsync(sql, ...keys.map((key) => row[key]), plotId, ownerId);
+        if (result.changes !== 1) throw new Error('mapping_plot_save_conflict');
+        await plotQuery._enqueue(txn, row, 'UPDATE');
+      }
+
+      if (mappingDraftId) {
+        await txn.runAsync(
+          'DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?',
+          String(mappingDraftId),
+          ownerId,
+        );
+      }
+      return { plotId, farmerId: ownerId, action: current ? 'UPDATE' : 'CREATE' };
+    }));
+  }
+
   async loadMappingDraft(draftId, farmerId) {
     if (!draftId || !farmerId) throw new Error('mapping_draft_scope_required');
     return this._run(async (database) => {
