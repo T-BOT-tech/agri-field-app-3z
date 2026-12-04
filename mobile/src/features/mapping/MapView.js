@@ -72,13 +72,38 @@ export default function MapViewScreen({ route }) {
     return () => { active = false; };
   }, [farmerId, plotId]);
 
+  // Wait for the native map to be ready before issuing camera commands.
+  // A GPS fix can arrive before the native view mounts; in that case the
+  // initialRegion prop will not recenter an already-mounted map.
   useEffect(() => {
-    if (!mapReady || coordinates.length < 3 || !mapRef.current) return;
-    mapRef.current.fitToCoordinates(coordinates, {
-      edgePadding: { top: 48, right: 48, bottom: 210, left: 48 },
-      animated: true,
-    });
-  }, [mapReady, coordinates]);
+    if (!mapReady || !mapRef.current) return;
+
+    if (coordinates.length >= 3) {
+      try {
+        mapRef.current.fitToCoordinates(coordinates, {
+          edgePadding: { top: 48, right: 48, bottom: 210, left: 48 },
+          animated: true,
+        });
+      } catch (error) {
+        console.error('[MapView] Unable to fit saved boundary:', error);
+        setLocationError('The saved boundary loaded, but the map could not zoom to it. You can move the map manually.');
+      }
+      return;
+    }
+
+    if (currentLocation) {
+      try {
+        mapRef.current.animateToRegion({
+          latitude: currentLocation.latitude,
+          longitude: currentLocation.longitude,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        }, 500);
+      } catch (error) {
+        console.error('[MapView] Unable to center on GPS fix:', error);
+      }
+    }
+  }, [mapReady, coordinates, currentLocation]);
 
   const handleMapPress = (e) => {
     if (!isDrawing) return;
@@ -182,8 +207,8 @@ export default function MapViewScreen({ route }) {
           ...region,
         }}
         onPress={isDrawing ? handleMapPress : undefined}
-        showsUserLocation={true}
-        showsMyLocationButton={true}
+        showsUserLocation={Boolean(currentLocation)}
+        showsMyLocationButton={Boolean(currentLocation)}
       >
         {coordinates.length > 2 && (
           <Polygon
@@ -203,7 +228,7 @@ export default function MapViewScreen({ route }) {
         ))}
       </MapView>
 
-      {locationError ? <View style={styles.locationNotice}><Text style={styles.locationNoticeText}>{locationError}</Text><TouchableOpacity onPress={async () => { try { const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); const r = { latitude: p.coords.latitude, longitude: p.coords.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }; setCurrentLocation(p.coords); setRegion(r); setLocationError(''); mapRef.current?.animateToRegion(r, 500); } catch (e) { setLocationError('Could not get GPS. You can continue by moving the map manually.'); } }}><Text style={styles.locationRetry}>Retry GPS</Text></TouchableOpacity></View> : null}
+      {locationError ? <View style={styles.locationNotice}><Text style={styles.locationNoticeText}>{locationError}</Text><TouchableOpacity onPress={async () => { try { const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); const r = { latitude: p.coords.latitude, longitude: p.coords.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }; setCurrentLocation(p.coords); setRegion(r); setLocationError(''); } catch (e) { setLocationError('Could not get GPS. You can continue by moving the map manually.'); } }}><Text style={styles.locationRetry}>Retry GPS</Text></TouchableOpacity></View> : null}
       <View style={styles.controls}>
         <TouchableOpacity
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
