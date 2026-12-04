@@ -50,7 +50,7 @@ export default function FarmerForm() {
         plot_id: stablePlotId,
         version: 1,
         created_at: now,
-      }, mappingDraftId, farmerId);
+      }, mappingDraftId, farmerId, Boolean(plotId));
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
       plotSaveStarted.current = false;
