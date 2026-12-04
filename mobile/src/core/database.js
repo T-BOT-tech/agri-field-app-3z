@@ -246,12 +246,12 @@ class MobileDatabase {
     }));
   }
 
-  async loadMappingDraft(draftId) {
-    if (!draftId) throw new Error('mapping_draft_id_required');
+  async loadMappingDraft(draftId, farmerId) {
+    if (!draftId || !farmerId) throw new Error('mapping_draft_scope_required');
     return this._run(async (database) => {
       const row = await database.getFirstAsync(
-        'SELECT draft_id, farmer_id, plot_id, payload_json, created_at, updated_at FROM mapping_drafts WHERE draft_id = ? LIMIT 1',
-        String(draftId),
+        'SELECT draft_id, farmer_id, plot_id, payload_json, created_at, updated_at FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ? LIMIT 1',
+        String(draftId), String(farmerId),
       );
       if (!row) return null;
       let payload;
@@ -264,10 +264,10 @@ class MobileDatabase {
     });
   }
 
-  async deleteMappingDraft(draftId) {
-    if (!draftId) throw new Error('mapping_draft_id_required');
+  async deleteMappingDraft(draftId, farmerId) {
+    if (!draftId || !farmerId) throw new Error('mapping_draft_scope_required');
     return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
-      const result = await txn.runAsync('DELETE FROM mapping_drafts WHERE draft_id = ?', String(draftId));
+      const result = await txn.runAsync('DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?', String(draftId), String(farmerId));
       return result.changes;
     }));
   }
