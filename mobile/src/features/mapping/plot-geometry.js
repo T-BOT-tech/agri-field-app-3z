@@ -35,7 +35,8 @@ export function parsePlotBoundaryCoordinates(value) {
   const first = ring[0];
   const last = ring[ring.length - 1];
   const closed = first[0] === last[0] && first[1] === last[1];
-  const vertices = closed ? ring.slice(0, -1) : ring;
+  if (!closed) return null;
+  const vertices = ring.slice(0, -1);
   const unique = new Set(vertices.map(([longitude, latitude]) => `${longitude},${latitude}`));
   if (unique.size < 3) return null;
 
