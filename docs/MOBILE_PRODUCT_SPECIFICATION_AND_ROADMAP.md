@@ -252,3 +252,106 @@ Do not treat a screen that opens as a completed workflow. Each flow must be test
 - Data-quality correction rate after supervisor review.
 
 Collect these measures with privacy-aware, purpose-limited telemetry and avoid exposing farmer personal data unnecessarily.
+
+
+## 15. Mapping architecture decision — field-first and offline-capable
+
+This section adopts the relevant parts of the supplied mapping reference while preserving the existing Agri Field architecture. It is an architecture direction and validation plan, not a claim that the native map or offline downloads are already implemented.
+
+### 15.1 Mobile map renderer
+
+- Evaluate **MapLibre React Native** as the preferred mobile map renderer, replacing the current Google Maps-specific implementation if the compatibility spike passes.
+- The current app baseline is Expo SDK 57 / React Native 0.86. Current MapLibre React Native documentation specifies React Native 0.80+ and New Architecture support, so the version family appears compatible. Pin and test an exact package version; verify Expo config-plugin prebuild, Android release build, iOS implications and runtime behavior before merging.
+- MapLibre is a rendering engine, not a free map-data or tile-hosting service. Production styles, vector tiles, glyphs, sprites and offline distribution require an identified source with appropriate usage and redistribution rights.
+- Do not depend on MapLibre demo tiles or an unverified public tile endpoint in production.
+- The map screen must have independent states for renderer initialization, style/tile loading, location permission, GPS fix and geometry editing. A failure in one must not crash or silently exit the others.
+- Keep map attribution visible and accessible.
+
+### 15.2 Offline basemaps and regional downloads
+
+- Offline map regions are a product requirement, but ship them in stages: first prove online rendering and geometry workflows; then add managed offline regional packs.
+- Prefer compact vector map packages for roads, settlements, waterways and labels. PMTiles/MBTiles are candidate distribution formats, not a decision to adopt a specific provider or format before native compatibility and licensing are tested.
+- A regional pack must include or resolve all required style resources, vector sources, glyphs and sprites; downloading only vector tile data is insufficient for a complete offline style.
+- Provide a Region Manager showing region name/boundary, pack version, source, size estimate, download progress, last update, integrity/completeness and delete/update actions. Allow Wi-Fi-only downloads and explicit user confirmation for large downloads.
+- Keep map-pack storage separate from the SQLite business-data database and evidence queue. Enforce storage quotas and safe cleanup; never delete unsynced field records or evidence as a side effect of map-cache cleanup.
+- Public OpenStreetMap standard raster and vector tile servers must not be used for bulk prefetching or offline-region downloads. Use self-hosted tiles or a provider whose terms explicitly permit offline downloads and redistribution. Display required attribution and retain source/license metadata for every pack.
+- Design a source adapter so tile hosting can change without changing plot records or business logic. Do not make a commercial provider or paid subscription a prerequisite until costs and regional coverage are evaluated.
+
+### 15.3 Boundary capture modes
+
+Support two complementary workflows:
+
+1. **Walk the perimeter:** record GPS vertices while an agent walks the boundary. Show recording state, elapsed time, point count, current accuracy, distance and a clear pause/resume/finish control. Filter obviously poor or duplicate points conservatively; retain capture metadata and never silently claim survey-grade accuracy.
+2. **Tap on map:** add, move and remove vertices manually. This must work when GPS is denied/unavailable and when the map is available offline. Provide undo/redo, close polygon, vertex count and clear save/cancel actions.
+
+Both modes must support reviewing and editing a saved boundary. A plot can have a draft geometry before it is accepted as a verified boundary.
+
+### 15.4 GPS quality and provenance
+
+- Store per-fix latitude, longitude, horizontal accuracy in metres, timestamp and available provider metadata; record device/app capture context where appropriate.
+- Use configurable quality bands rather than a universal hard-coded 5 m or 10 m block. Show a warning when accuracy is worse than the project threshold, let the agent wait for a better fix, and allow a reasoned override where policy permits.
+- Do not fabricate precision, interpolate missing GPS points as measured facts, or silently discard the original capture trace.
+- Distinguish GPS-derived vertices from manually placed vertices in the capture metadata.
+- A map's approximate fallback camera center is only a viewing aid and must never be saved as a measured farm coordinate.
+
+### 15.5 Geometry calculations and validation
+
+- Use a tested GeoJSON geometry library suitable for React Native (Turf modules are candidates) for immediate client-side preview of area and perimeter. Validate package size, runtime performance and supported geometry types before adoption.
+- Display area in hectares and optionally acres, with an explicit approximate/preview label until server validation. Keep canonical geometry in WGS84 longitude/latitude GeoJSON.
+- Validate coordinate ranges, ring closure, minimum distinct vertices, polygon/multipolygon structure, self-intersections and complexity limits. Test antimeridian and unusually large geometry cases where relevant.
+- A local overlap check may warn about possible duplicates or intersections with already-downloaded plots. It must not make a final cross-agent or project-wide decision because the device may have stale or incomplete data.
+- Treat containment, partial intersection, shared edges/touching and duplicate geometries as separate outcomes. A single boolean-overlap predicate is not sufficient for all these cases.
+- The Worker API must repeat authoritative validation, enforce project scope and version preconditions, and record audit evidence before accepting shared geometry.
+- The current backend is Cloudflare Worker + D1, not PostgreSQL/PostGIS. Do not introduce PostgreSQL or a second backend solely to follow the reference. Implement the first authoritative geometry checks within the existing Worker architecture using tested geospatial code and bounded queries. Re-evaluate a spatial database only when scale/query requirements justify a deliberate backend architecture change.
+
+### 15.6 Plot and evidence persistence
+
+- Save geometry drafts and GPS capture traces transactionally in local SQLite, linked to stable farmer and plot IDs and the current organization/project scope.
+- Persist edits and outbox events atomically so app termination cannot leave a plot changed without a corresponding sync event.
+- Keep geometry version, local edit status, source mode, capture timestamps, GPS quality summary and validation state.
+- Photos should retain original evidence where required; create a compressed upload derivative rather than destructively replacing the original. Store capture metadata separately from rendered overlays.
+- Any visible photo watermark must be an optional derivative and must not replace original evidence or alter its hash. Do not expose agent identity or sensitive coordinates in a shared image unless the project's policy authorizes it.
+- Upload evidence through the existing Worker/R2 flow with resumable/retry-safe behavior. Do not add a separate media backend.
+
+### 15.7 Navigation to field sites
+
+- First release: offer safe coordinate deep links to installed Organic Maps or OsmAnd where supported, with a clear fallback to the device's available map application.
+- Do not claim turn-by-turn routing is embedded in Agri Field. The external navigation app owns route guidance.
+- Embedded offline routing with GraphHopper or Valhalla is a later evaluation only if user research shows external navigation is insufficient and the operational cost of distributing/running routing data is justified.
+
+### 15.8 Web mapping boundary
+
+- Keep the web map independent of the native mobile renderer. Leaflet is a reasonable lightweight candidate for basic web viewing and editing; OpenLayers can be evaluated if advanced GIS formats/projections become real requirements.
+- Reuse the same GeoJSON contract, plot IDs, validation rules and Worker authorization boundary across mobile and web.
+- Satellite imagery (including Esri or other sources) is an optional online layer subject to provider terms, attribution, coverage, caching and offline rights. Do not assume it is free to redistribute or download offline.
+- Sentinel-2/NDVI, deforestation and crop-health layers belong to a later remote-sensing capability, not the initial boundary-capture release. Any derived result must include source, acquisition date, resolution, processing method and uncertainty.
+
+### 15.9 Mapping delivery gates
+
+**Gate M0 — Renderer and screen reliability**
+- Map screen opens on the supported Android demo APK without crash.
+- Basemap loads online with attribution.
+- Renderer failure, missing style, denied permission and GPS-off states are recoverable and independently explained.
+- Manual map interactions do not require a GPS fix.
+
+**Gate M1 — Plot capture**
+- Tap-to-map and walk-the-perimeter capture both create valid draft GeoJSON.
+- Accuracy and source metadata are retained.
+- Undo, edit, close, save, reopen and app-restart persistence work.
+- Area/perimeter preview is clearly approximate and test fixtures verify calculations.
+
+**Gate M2 — Offline field map**
+- A licensed regional pack can be downloaded, resumed, verified, updated and deleted.
+- The same region renders after force-close/restart with all network access disabled.
+- Plot capture and SQLite persistence continue offline.
+- Storage cleanup cannot remove unsynced records or evidence.
+
+**Gate M3 — Shared spatial integrity**
+- Worker validates geometry and project scope.
+- Server detects duplicate/overlap/containment/touching cases according to documented policy.
+- Concurrent edits and stale versions return explicit conflict states.
+- Sync retry is idempotent and no false synchronized state is shown.
+
+**Gate M4 — Navigation and advanced layers**
+- External offline navigation links are tested on supported installed apps.
+- Satellite/remote-sensing layers are separately licensed and validated before release.
