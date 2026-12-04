@@ -51,7 +51,7 @@ export default function FarmerForm() {
       } else {
         await db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, version: 1, created_at: now });
       }
-      if (mappingDraftId) await db.deleteMappingDraft(mappingDraftId);
+      if (mappingDraftId) await db.deleteMappingDraft(mappingDraftId, farmerId);
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
       plotSaveStarted.current = false;
