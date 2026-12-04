@@ -65,6 +65,7 @@ export default function MapViewScreen({ route }) {
   const gpsTraceRef = useRef([]);
   const [gpsTrace, setGpsTrace] = useState([]);
   const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
+  const [savedCaptureMetadata, setSavedCaptureMetadata] = useState(null);
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -177,6 +178,11 @@ export default function MapViewScreen({ route }) {
           return;
         }
         setCoordinates(feature.geometry.coordinates[0].slice(0, -1));
+        setSavedCaptureMetadata(
+          feature.properties?.capture && typeof feature.properties.capture === 'object'
+            ? feature.properties.capture
+            : null,
+        );
       } catch (error) {
         if (active) {
           console.error('[MapView] Saved plot load failed:', error);
@@ -294,7 +300,13 @@ export default function MapViewScreen({ route }) {
       const eudr = checkEUDRArea(areaHa);
       const capture = gpsTrace.length
         ? { ...summarizeGpsTrace(gpsTrace), trace: gpsTrace }
-        : { mode: 'MANUAL_MAP', capturedAt: new Date().toISOString() };
+        : savedCaptureMetadata
+          ? {
+            ...savedCaptureMetadata,
+            lastEditedAt: new Date().toISOString(),
+            editMode: 'MANUAL_VERTEX_EDIT',
+          }
+          : { mode: 'MANUAL_MAP', capturedAt: new Date().toISOString() };
       const geojson = {
         type: 'Feature',
         properties: { capture },
