@@ -254,7 +254,7 @@ export default function MapViewScreen({ route }) {
     <SafeAreaView style={styles.container}>
       <View testID="field-boundary-header" style={styles.header}>
         <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
-        <Text style={styles.headerSub}>
+        <Text testID="field-boundary-instruction" style={styles.headerSub}>
           {isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Press "Start Drawing" to begin'}
         </Text>
       </View>
