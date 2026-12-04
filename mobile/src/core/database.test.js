@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null, plotRow: null, plotConflict: null }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -19,6 +19,7 @@ vi.mock('expo-sqlite', () => ({
       getFirstAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'first', sql, params });
         if (sql.includes('FROM mapping_drafts')) return state.draftRow?.farmer_id === params[1] ? state.draftRow : null;
+        if (sql.includes('FROM "plots"')) return sql.includes('farmer_id') ? state.plotRow : state.plotConflict;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
       }),
       runAsync: vi.fn(async (sql, ...params) => {
@@ -43,6 +44,8 @@ describe('mobile SQLite adapter', () => {
     state.hasVersion = false;
     state.database = null;
     state.draftRow = null;
+    state.plotRow = null;
+    state.plotConflict = null;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -109,6 +112,52 @@ describe('mobile SQLite adapter', () => {
     expect(write.sql).toContain('ON CONFLICT(draft_id) DO UPDATE');
     expect(write.params[0]).toBe('farmer-1:new');
     expect(JSON.parse(write.params[3]).status).toBe('PAUSED');
+  });
+
+  it('saves a new plot, enqueues sync, and deletes its draft in one transaction', async () => {
+    const result = await db.savePlotAndDeleteMappingDraft({
+      plot_id: 'plot_farmer-1:new',
+      farmer_id: 'farmer-1',
+      area_hectares: 1.25,
+      geometry_type: 'Polygon',
+      geojson_data: JSON.stringify({ type: 'Polygon', coordinates: [] }),
+      eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING',
+      version: 1,
+      created_at: '2026-12-04T10:00:00.000Z',
+      updated_at: '2026-12-04T10:00:00.000Z',
+    }, 'farmer-1:new', 'farmer-1');
+
+    expect(result).toMatchObject({ plotId: 'plot_farmer-1:new', farmerId: 'farmer-1', action: 'CREATE' });
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes).toHaveLength(3);
+    expect(writes[0].sql).toContain('INSERT INTO "plots"');
+    expect(writes[1].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[1].params[0]).toBe('PLOT');
+    expect(writes[1].params[1]).toBe('plot_farmer-1:new');
+    expect(writes[2].sql).toBe('DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?');
+    expect(writes[2].params).toEqual(['farmer-1:new', 'farmer-1']);
+  });
+
+  it('updates only a plot owned by the supplied farmer before clearing the draft', async () => {
+    state.plotRow = {
+      plot_id: 'plot-existing', farmer_id: 'farmer-1', area_hectares: 1,
+      geometry_type: 'Polygon', geojson_data: '{}', eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING', version: 3, created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    };
+    const result = await db.savePlotAndDeleteMappingDraft({
+      plot_id: 'plot-existing', farmer_id: 'farmer-1', area_hectares: 2,
+      geometry_type: 'Polygon', geojson_data: '{}', eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING', version: 1, updated_at: '2026-12-04T10:00:00.000Z',
+    }, 'farmer-1:plot-existing', 'farmer-1');
+
+    expect(result.action).toBe('UPDATE');
+    const update = state.calls.find((call) => call.kind === 'run' && call.sql.startsWith('UPDATE "plots"'));
+    expect(update.sql).toContain('WHERE "plot_id" = ? AND "farmer_id" = ?');
+    expect(update.params.slice(-2)).toEqual(['plot-existing', 'farmer-1']);
+    expect(JSON.parse(state.calls.find((call) => call.kind === 'run' && call.sql.includes('INSERT INTO sync_queue')).params[3]).version).toBe(4);
   });
 
   it('restores a mapping draft and reports corrupt JSON without deleting it', async () => {
