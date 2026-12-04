@@ -55,7 +55,7 @@ describe('mobile SQLite adapter', () => {
 
     const createStatements = state.calls.filter((call) => call.kind === 'exec' && call.sql.startsWith('CREATE TABLE'));
     const versionMigrations = state.calls.filter((call) => call.kind === 'exec' && call.sql.includes('ADD COLUMN version'));
-    expect(createStatements).toHaveLength(6);
+    expect(createStatements).toHaveLength(7);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('CREATE TABLE IF NOT EXISTS mapping_drafts'))).toBe(true);
     expect(versionMigrations).toHaveLength(3);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('DROP TABLE'))).toBe(false);
