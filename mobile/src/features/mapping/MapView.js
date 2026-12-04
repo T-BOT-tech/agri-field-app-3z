@@ -377,7 +377,7 @@ export default function MapViewScreen({ route }) {
             Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
           </Text>
           {currentLocation?.accuracy != null ? (
-            <Text style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
+            <Text testID="field-boundary-gps-accuracy" style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
           ) : null}
         </View>
       ) : null}
