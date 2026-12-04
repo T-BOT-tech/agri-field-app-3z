@@ -252,7 +252,7 @@ export default function MapViewScreen({ route }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+      <View testID="field-boundary-header" style={styles.header}>
         <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
         <Text style={styles.headerSub}>
           {isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Press "Start Drawing" to begin'}
@@ -372,7 +372,7 @@ export default function MapViewScreen({ route }) {
       </View>
 
       {coordinates.length >= 2 ? (
-        <View style={styles.areaBanner}>
+        <View testID="field-boundary-area-summary" style={styles.areaBanner}>
           <Text style={styles.areaText}>
             Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
           </Text>
