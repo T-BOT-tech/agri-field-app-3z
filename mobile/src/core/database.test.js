@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -18,6 +18,7 @@ vi.mock('expo-sqlite', () => ({
       }),
       getFirstAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'first', sql, params });
+        if (sql.includes('FROM mapping_drafts')) return state.draftRow;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
       }),
       runAsync: vi.fn(async (sql, ...params) => {
@@ -41,6 +42,7 @@ describe('mobile SQLite adapter', () => {
     state.opened = 0;
     state.hasVersion = false;
     state.database = null;
+    state.draftRow = null;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -54,6 +56,7 @@ describe('mobile SQLite adapter', () => {
     const createStatements = state.calls.filter((call) => call.kind === 'exec' && call.sql.startsWith('CREATE TABLE'));
     const versionMigrations = state.calls.filter((call) => call.kind === 'exec' && call.sql.includes('ADD COLUMN version'));
     expect(createStatements).toHaveLength(6);
+    expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('CREATE TABLE IF NOT EXISTS mapping_drafts'))).toBe(true);
     expect(versionMigrations).toHaveLength(3);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('DROP TABLE'))).toBe(false);
   });
@@ -91,6 +94,41 @@ describe('mobile SQLite adapter', () => {
     expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
     expect(state.calls.filter((call) => call.kind === 'run')).toHaveLength(1);
     expect(state.calls.find((call) => call.kind === 'run').sql).toContain('UPDATE "farmers"');
+  });
+
+  it('saves mapping drafts transactionally without adding them to the sync queue', async () => {
+    const result = await db.saveMappingDraft('farmer-1:new', 'farmer-1', null, {
+      coordinates: [[38.7, 9.0]],
+      gpsTrace: [{ coordinate: [38.7, 9.0], capturedAt: '2026-12-04T10:00:00.000Z' }],
+      status: 'PAUSED',
+    });
+    expect(result.draftId).toBe('farmer-1:new');
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const write = state.calls.find((call) => call.kind === 'run');
+    expect(write.sql).toContain('INSERT INTO mapping_drafts');
+    expect(write.sql).toContain('ON CONFLICT(draft_id) DO UPDATE');
+    expect(write.params[0]).toBe('farmer-1:new');
+    expect(JSON.parse(write.params[3]).status).toBe('PAUSED');
+  });
+
+  it('restores a mapping draft and reports corrupt JSON without deleting it', async () => {
+    state.draftRow = {
+      draft_id: 'farmer-1:new', farmer_id: 'farmer-1', plot_id: null,
+      payload_json: JSON.stringify({ coordinates: [[38.7, 9.0]], status: 'PAUSED' }),
+      created_at: '2026-12-04T10:00:00.000Z', updated_at: '2026-12-04T10:01:00.000Z',
+    };
+    await expect(db.loadMappingDraft('farmer-1:new')).resolves.toMatchObject({
+      draft_id: 'farmer-1:new', payload: { status: 'PAUSED' },
+    });
+    state.draftRow.payload_json = '{broken';
+    await expect(db.loadMappingDraft('farmer-1:new')).rejects.toThrow('mapping_draft_corrupt');
+  });
+
+  it('deletes a mapping draft by its scoped draft identifier', async () => {
+    await db.deleteMappingDraft('farmer-1:new');
+    const write = state.calls.find((call) => call.kind === 'run');
+    expect(write.sql).toBe('DELETE FROM mapping_drafts WHERE draft_id = ?');
+    expect(write.params).toEqual(['farmer-1:new']);
   });
 
   it('rejects unfiltered updates and unknown tables before issuing SQL', async () => {
