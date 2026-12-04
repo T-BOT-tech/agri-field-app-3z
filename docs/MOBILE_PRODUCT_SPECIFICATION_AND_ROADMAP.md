@@ -355,3 +355,28 @@ Both modes must support reviewing and editing a saved boundary. A plot can have 
 **Gate M4 — Navigation and advanced layers**
 - External offline navigation links are tested on supported installed apps.
 - Satellite/remote-sensing layers are separately licensed and validated before release.
+
+
+### 15.10 Mobile renderer decision — MapLibre primary, Google optional
+
+**Decision (2026-12-04):** MapLibre React Native is the primary native mobile map renderer for Agri Field. Google Maps may be supported later as an optional, separately configured provider; it is not the default renderer and is not a prerequisite for field capture.
+
+- Keep the application mapping contract renderer-neutral: WGS84 GeoJSON, stable plot IDs, capture provenance, GPS accuracy/timestamps, geometry validation and Worker authorization must not depend on MapLibre or Google-specific objects.
+- Implement MapLibre behind a small native-map adapter. Keep map camera, rendered geometry, user-location display and map readiness separate from GPS acquisition, local SQLite reads, geometry editing and sync.
+- Pin and validate the exact `@maplibre/maplibre-react-native` release with the repository's Expo SDK 57 / React Native 0.86.3 / New Architecture combination before adopting it. Current upstream setup documentation states React Native >=0.80 and requires the New Architecture; Expo requires the config plugin and a native rebuild. Expo Go is not a valid runtime for this native module.
+- Do not treat MapLibre as a map-data provider. The initial development style is a smoke-test resource only. Before release, select a provider/style with documented coverage, attribution, terms, reliability, regional performance, costs and explicit offline-download/redistribution rights.
+- Never bulk-download the public OpenStreetMap standard tile service. Offline regional packs must use a self-hosted or explicitly licensed provider and be validated for complete style dependencies (tiles, glyphs, sprites and referenced sources).
+- Keep Google Maps out of the default mobile dependency/configuration while MapLibre is primary. If Google support is later justified, add it as a separate native adapter/build configuration and use a Google Cloud key restricted to the Android package name, signing certificate and required Maps SDK APIs. A client-side Maps SDK key is embedded in the native app by design; it is not a server secret. The supplied demo key must not be treated as a production credential or committed to source control.
+- Do not implement a runtime provider switch until both native providers are included, tested and supported by an explicit product/configuration policy. A build-time provider selection is safer for the first optional Google implementation.
+- Preserve graceful manual-map operation when GPS is denied/unavailable. A map style/network failure must be visible and recoverable, and must not crash the field-capture screen or discard the local geometry workflow.
+
+**Migration gates before replacing the current renderer:**
+1. Confirm package peer requirements, New Architecture, Expo config plugin resolution and clean Android prebuild.
+2. Render a licensed online style on a supported Android build; verify attribution and failure states.
+3. Render saved Polygon geometry and markers; verify tap-to-add, undo, camera fit and map readiness.
+4. Verify GPS permission denial, GPS unavailable, GPS retry and map use without GPS.
+5. Verify local SQLite save/reopen/edit and restart persistence; verify no renderer-specific data enters GeoJSON or the sync payload.
+6. Only after the above, add offline-pack support and validate a complete licensed regional pack with network disabled.
+7. Remove `react-native-maps` and `react-native-maps-directions` only after a repository-wide import/reference scan proves no other mobile feature depends on them.
+
+**Status:** Direction accepted; migration not yet implemented or runtime-validated. The current `MapView.js` still imports `react-native-maps` and forces `PROVIDER_GOOGLE`. The previous Google provider configuration gap therefore remains until the MapLibre implementation replaces that path. This decision does not prove the earlier Android force-close root cause.
