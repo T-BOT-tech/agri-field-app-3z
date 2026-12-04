@@ -46,6 +46,13 @@ describe('parsePlotBoundaryCoordinates', () => {
     })).toBeNull();
   });
 
+  it('rejects polygon rings that are not closed', () => {
+    expect(parsePlotBoundaryCoordinates({
+      type: 'Polygon',
+      coordinates: [[[38.7, 9], [38.71, 9], [38.71, 9.01], [38.7, 9.01]]],
+    })).toBeNull();
+  });
+
   it('rejects rings with fewer than three distinct vertices', () => {
     expect(parsePlotBoundaryCoordinates({
       type: 'Polygon',
