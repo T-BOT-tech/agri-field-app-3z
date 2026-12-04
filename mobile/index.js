@@ -26,6 +26,7 @@ const DEMO_MODE_ENABLED = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
 import LoginScreen from './src/features/auth/LoginScreen';
 import ProjectSelectionScreen from './src/features/auth/ProjectSelectionScreen';
+import HomeDashboard from './src/features/home/HomeDashboard';
 import FarmerList from './src/features/farmers/FarmerList';
 import FarmerForm from './src/features/farmers/FarmerForm';
 import QRScanner from './src/features/farmers/QRScanner';
@@ -181,18 +182,19 @@ function App() {
   if (authPhase === 'loading') return null;
   return (
     <NavigationContainer>
-      <Stack.Navigator key={authPhase} initialRouteName={authPhase === 'signedOut' ? 'Login' : authPhase === 'selectProject' ? 'ProjectSelection' : 'FarmerList'}>
+      <Stack.Navigator key={authPhase} initialRouteName={authPhase === 'signedOut' ? 'Login' : authPhase === 'selectProject' ? 'ProjectSelection' : 'Home'}>
         {authPhase === 'signedOut' && <Stack.Screen name='Login' options={{ headerShown: false }}>{props => <LoginScreen {...props} initialError={authError} onLoginStart={() => db.clearScope()} onDemoStart={DEMO_MODE_ENABLED ? handleStartDemo : undefined} />}</Stack.Screen>}
         {authPhase === 'selectProject' && <Stack.Screen name='ProjectSelection' options={{ title: 'Choose project' }}>{props => <ProjectSelectionScreen {...props} projects={projects} error={authError} loading={selectingProject} onSelectProject={handleProjectSelection} onLogout={handleLogout} />}</Stack.Screen>}
         {authPhase === 'ready' && <>
-          <Stack.Screen name='FarmerList'>{props => <FarmerList {...props} demoMode={demoSession} />}</Stack.Screen>
+          <Stack.Screen name='Home' options={{ headerShown: false }}>{props => <HomeDashboard {...props} demoMode={demoSession} />}</Stack.Screen>
+          <Stack.Screen name='FarmerList' options={{ title: 'Farmers' }}>{props => <FarmerList {...props} demoMode={demoSession} />}</Stack.Screen>
           <Stack.Screen name='FarmerForm' component={FarmerForm} />
           <Stack.Screen name='QRScanner' component={QRScanner} />
           <Stack.Screen name='MapView' component={MapView} />
-          <Stack.Screen name='FormRenderer' component={SurveyFormScreen} />
-          <Stack.Screen name='SurveyList' component={SurveyList} />
+          <Stack.Screen name='FormRenderer' options={{ title: 'Field survey' }}>{props => <SurveyFormScreen {...props} demoMode={demoSession} />}</Stack.Screen>
+          <Stack.Screen name='SurveyList' component={SurveyList} options={{ title: 'Surveys' }} />
           <Stack.Screen name='EvidenceCapture' component={EvidenceCaptureScreen} />
-          <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} onLogout={handleLogout} onSwitchProject={demoSession ? undefined : handleSwitchProject} />}</Stack.Screen>
+          <Stack.Screen name='Settings'>{props => <SettingsScreen {...props} demoMode={demoSession} onLogout={handleLogout} onSwitchProject={demoSession ? undefined : handleSwitchProject} />}</Stack.Screen>
           <Stack.Screen name='SyncConflicts' component={ConflictReviewScreen} options={{ title: 'Sync conflicts' }} />
         </>}
       </Stack.Navigator>
