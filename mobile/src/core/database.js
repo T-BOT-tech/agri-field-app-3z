@@ -246,7 +246,7 @@ class MobileDatabase {
     }));
   }
 
-  async savePlotAndDeleteMappingDraft(plot, mappingDraftId, farmerId) {
+  async savePlotAndDeleteMappingDraft(plot, mappingDraftId, farmerId, expectExisting = false) {
     if (!plot || typeof plot !== 'object' || !plot.plot_id || !farmerId || !plot.farmer_id || String(plot.farmer_id) !== String(farmerId)) {
       throw new Error('mapping_plot_scope_required');
     }
@@ -270,6 +270,7 @@ class MobileDatabase {
           plotId,
         );
         if (conflicting) throw new Error('mapping_plot_scope_mismatch');
+        if (expectExisting) throw new Error('mapping_plot_not_found');
 
         const row = {
           ...plot,
