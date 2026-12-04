@@ -44,14 +44,13 @@ export default function FarmerForm() {
       // Geometry capture alone is not a deforestation assessment. Keep the
       // regulatory risk UNKNOWN until a trusted assessment supplies evidence.
       const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
-      if (plotId) {
-        const existing = await db.query('plots').findOne({ plot_id: plotId });
-        if (!existing) throw new Error('The plot no longer exists on this device.');
-        await db.query('plots').update({ plot_id: plotId }, { ...values, version: (existing.version || 1) + 1 });
-      } else {
-        await db.query('plots').insert({ ...values, plot_id: `plot_${Date.now()}`, version: 1, created_at: now });
-      }
-      if (mappingDraftId) await db.deleteMappingDraft(mappingDraftId, farmerId);
+      const stablePlotId = plotId || `plot_${mappingDraftId || `new-${Date.now()}`}`;
+      await db.savePlotAndDeleteMappingDraft({
+        ...values,
+        plot_id: stablePlotId,
+        version: 1,
+        created_at: now,
+      }, mappingDraftId, farmerId);
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
       plotSaveStarted.current = false;
