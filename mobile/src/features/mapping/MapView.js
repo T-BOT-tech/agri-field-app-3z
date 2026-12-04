@@ -20,6 +20,7 @@ import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
 import { parsePlotBoundaryGeoJSON } from './plot-geometry';
+import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
 
 // Temporary development style only. Select and validate a production style/tile
 // provider, attribution and offline rights before a production release.
@@ -60,6 +61,10 @@ export default function MapViewScreen({ route }) {
   const { farmerId, plotId } = route.params || {};
 
   const cameraRef = useRef(null);
+  const gpsSubscriptionRef = useRef(null);
+  const gpsTraceRef = useRef([]);
+  const [gpsTrace, setGpsTrace] = useState([]);
+  const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -90,6 +95,65 @@ export default function MapViewScreen({ route }) {
       geometry: { type: 'Point', coordinates: [longitude, latitude] },
     })),
   }), [coordinates]);
+
+  const stopGpsSubscription = () => {
+    gpsSubscriptionRef.current?.remove();
+    gpsSubscriptionRef.current = null;
+  };
+
+  const startGpsCapture = async ({ resume = false } = {}) => {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        setLocationError('Location permission is off. GPS perimeter recording is unavailable; manual map drawing still works.');
+        return;
+      }
+      if (!resume && coordinates.length > 0) {
+        Alert.alert('Existing boundary', 'Save or clear the current boundary before starting a new GPS perimeter trace.');
+        return;
+      }
+      if (!resume) {
+        gpsTraceRef.current = [];
+        setGpsTrace([]);
+        setCoordinates([]);
+      }
+      setIsDrawing(false);
+      setLocationError('');
+      setGpsCaptureStatus('RECORDING');
+      gpsSubscriptionRef.current = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 1, timeInterval: 2000 },
+        (location) => {
+          const fix = normalizeGpsFix(location);
+          if (!fix) return;
+          const previous = gpsTraceRef.current;
+          const next = appendGpsFix(previous, fix);
+          if (next.length === previous.length) return;
+          gpsTraceRef.current = next;
+          setGpsTrace(next);
+          setCoordinates(next.map(point => point.coordinate));
+          setCurrentLocation({
+            longitude: fix.coordinate[0], latitude: fix.coordinate[1], accuracy: fix.accuracyMeters,
+          });
+        },
+      );
+    } catch (error) {
+      stopGpsSubscription();
+      setGpsCaptureStatus(resume && gpsTraceRef.current.length ? 'PAUSED' : 'IDLE');
+      setLocationError(`GPS recording could not start: ${String(error?.message || error)}. Manual drawing remains available.`);
+    }
+  };
+
+  const pauseGpsCapture = () => {
+    stopGpsSubscription();
+    setGpsCaptureStatus('PAUSED');
+  };
+
+  const finishGpsCapture = () => {
+    stopGpsSubscription();
+    setGpsCaptureStatus('COMPLETE');
+  };
+
+  useEffect(() => () => stopGpsSubscription(), []);
 
   const requestCurrentLocation = async () => {
     const permission = await Location.requestForegroundPermissionsAsync();
@@ -180,7 +244,7 @@ export default function MapViewScreen({ route }) {
   }, [mapMounted, mapStyleReady, coordinates, currentLocation]);
 
   const handleMapPress = (event) => {
-    if (!isDrawing) return;
+    if (!isDrawing || gpsCaptureStatus === 'RECORDING') return;
     const lngLat = getPressedLngLat(event);
     if (!lngLat || !lngLat.every(Number.isFinite)) return;
     const [longitude, latitude] = lngLat;
@@ -188,7 +252,16 @@ export default function MapViewScreen({ route }) {
     setCoordinates((previous) => [...previous, [longitude, latitude]]);
   };
 
-  const handleUndo = () => setCoordinates((previous) => previous.slice(0, -1));
+  const handleUndo = () => {
+    if (gpsTraceRef.current.length) {
+      const next = gpsTraceRef.current.slice(0, -1);
+      gpsTraceRef.current = next;
+      setGpsTrace(next);
+      setCoordinates(next.map(point => point.coordinate));
+      return;
+    }
+    setCoordinates((previous) => previous.slice(0, -1));
+  };
 
   const handleFinishDrawing = async () => {
     if (coordinates.length < 3) {
@@ -207,7 +280,14 @@ export default function MapViewScreen({ route }) {
 
       const areaHa = calculateArea(closedCoords);
       const eudr = checkEUDRArea(areaHa);
-      const geojson = { type: 'Polygon', coordinates: [closedCoords] };
+      const capture = gpsTrace.length
+        ? { ...summarizeGpsTrace(gpsTrace), trace: gpsTrace }
+        : { mode: 'MANUAL_MAP', capturedAt: new Date().toISOString() };
+      const geojson = {
+        type: 'Feature',
+        properties: { capture },
+        geometry: { type: 'Polygon', coordinates: [closedCoords] },
+      };
 
       navigation.navigate('FarmerForm', {
         plotData: {
@@ -255,7 +335,9 @@ export default function MapViewScreen({ route }) {
       <View testID="field-boundary-header" style={styles.header}>
         <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
         <Text testID="field-boundary-instruction" style={styles.headerSub}>
-          {isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Press "Start Drawing" to begin'}
+          {gpsCaptureStatus === 'RECORDING' ? `GPS perimeter recording · ${coordinates.length} fixes`
+            : gpsCaptureStatus === 'PAUSED' ? `GPS trace paused · ${coordinates.length} fixes`
+              : isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Choose GPS perimeter or manual drawing'}
         </Text>
       </View>
 
@@ -272,7 +354,7 @@ export default function MapViewScreen({ route }) {
           setMapStyleReady(false);
           setMapStyleError('Map tiles or style could not load. Check connectivity; your boundary controls remain available.');
         }}
-        onPress={isDrawing ? handleMapPress : undefined}
+        onPress={isDrawing && gpsCaptureStatus !== 'RECORDING' ? handleMapPress : undefined}
       >
         <Camera
           ref={cameraRef}
@@ -335,9 +417,30 @@ export default function MapViewScreen({ route }) {
       ) : null}
 
       <View style={styles.controls}>
+        {gpsCaptureStatus === 'IDLE' || gpsCaptureStatus === 'COMPLETE' ? (
+          <TouchableOpacity testID="field-boundary-gps-start" style={styles.gpsButton} onPress={() => startGpsCapture()}>
+            <Text style={styles.buttonText}>◎ Start GPS perimeter</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'RECORDING' ? (
+          <TouchableOpacity testID="field-boundary-gps-pause" style={styles.buttonUndo} onPress={pauseGpsCapture}>
+            <Text style={styles.buttonText}>Ⅱ Pause GPS</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'PAUSED' ? (
+          <TouchableOpacity testID="field-boundary-gps-resume" style={styles.gpsButton} onPress={() => startGpsCapture({ resume: true })}>
+            <Text style={styles.buttonText}>▶ Resume GPS</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'RECORDING' || gpsCaptureStatus === 'PAUSED' ? (
+          <TouchableOpacity testID="field-boundary-gps-finish" style={styles.buttonSave} onPress={finishGpsCapture}>
+            <Text style={styles.buttonText}>✓ Finish GPS trace</Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           testID="field-boundary-drawing-toggle"
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
+          disabled={gpsCaptureStatus === 'RECORDING' || gpsTrace.length > 0}
           onPress={() => setIsDrawing((value) => !value)}
         >
           <Text style={styles.buttonText}>{isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}</Text>
@@ -397,6 +500,7 @@ const styles = StyleSheet.create({
   },
   button: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, minWidth: 100, alignItems: 'center' },
   buttonActive: { backgroundColor: '#d32f2f' },
+  gpsButton: { backgroundColor: '#1565c0', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonInactive: { backgroundColor: '#2e7d32' },
   buttonUndo: { backgroundColor: '#f57c00', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonSave: { backgroundColor: '#2e7d32', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
