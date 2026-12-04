@@ -26,8 +26,8 @@ export default function SettingsScreen({ onLogout, onSwitchProject, demoMode = f
     return () => { mounted = false; };
   }, [demoMode]);
   function confirmLogout() {
-    Alert.alert('Exit demo?', 'Your sample records remain in the local demo database on this device.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Exit', style: 'destructive', onPress: () => { void onLogout?.(); } },
+    Alert.alert(demoMode ? 'Exit demo?' : 'Sign out?', demoMode ? 'Your sample records remain in the local demo database on this device.' : 'Pending local records remain isolated on this device and can be resumed when the same account and project sign in again.', [
+      { text: 'Cancel', style: 'cancel' }, { text: demoMode ? 'Exit' : 'Sign out', style: 'destructive', onPress: () => { void onLogout?.(); } },
     ]);
   }
   function confirmSwitchProject() {
