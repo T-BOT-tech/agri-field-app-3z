@@ -316,13 +316,13 @@ export default function MapViewScreen({ route }) {
       </Map>
 
       {mapStyleError ? (
-        <View style={styles.locationNotice}>
+        <View testID="field-boundary-map-error" style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{mapStyleError}</Text>
         </View>
       ) : null}
 
       {locationError ? (
-        <View style={styles.locationNotice}>
+        <View testID="field-boundary-location-notice" style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{locationError}</Text>
           <TouchableOpacity testID="field-boundary-retry-gps" onPress={() => {
             requestCurrentLocation().catch(() => {
