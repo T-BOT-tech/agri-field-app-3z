@@ -160,6 +160,25 @@ describe('mobile SQLite adapter', () => {
     expect(JSON.parse(state.calls.find((call) => call.kind === 'run' && call.sql.includes('INSERT INTO sync_queue')).params[3]).version).toBe(4);
   });
 
+  it('does not recreate a missing plot when the route represents an edit', async () => {
+    await expect(db.savePlotAndDeleteMappingDraft({
+      plot_id: 'plot-missing', farmer_id: 'farmer-1', area_hectares: 1,
+      geometry_type: 'Polygon', geojson_data: '{}', eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING', version: 1,
+    }, 'farmer-1:plot-missing', 'farmer-1', true)).rejects.toThrow('mapping_plot_not_found');
+    expect(state.calls.filter((call) => call.kind === 'run')).toHaveLength(0);
+  });
+
+  it('rejects a plot ID already owned by another farmer without clearing the draft', async () => {
+    state.plotConflict = { farmer_id: 'farmer-2' };
+    await expect(db.savePlotAndDeleteMappingDraft({
+      plot_id: 'plot-shared', farmer_id: 'farmer-1', area_hectares: 1,
+      geometry_type: 'Polygon', geojson_data: '{}', eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING', version: 1,
+    }, 'farmer-1:plot-shared', 'farmer-1')).rejects.toThrow('mapping_plot_scope_mismatch');
+    expect(state.calls.filter((call) => call.kind === 'run')).toHaveLength(0);
+  });
+
   it('restores a mapping draft and reports corrupt JSON without deleting it', async () => {
     state.draftRow = {
       draft_id: 'farmer-1:new', farmer_id: 'farmer-1', plot_id: null,
