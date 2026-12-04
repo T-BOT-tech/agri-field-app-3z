@@ -329,3 +329,18 @@ Confidence: **High** = strong rationale and adequate evidence for current scope;
 - [Repository README](../README.md)
 
 **Current conclusion:** The field-first/offline-first direction and separation of client, identity, authorization, data and evidence responsibilities are coherent. Highest-impact uncertainties are identity provider fit, native map rendering and licensed offline map supply, regional data governance, and actual buyer demand. Reduce these uncertainties while stabilizing the core field workflow; do not broaden the feature surface prematurely.
+
+
+## 10. Mapping renderer decision — 2026-12-04
+
+**AF-021 — MapLibre primary, Google Maps optional**
+
+- **Decision:** Use MapLibre React Native as the primary native mobile renderer. Google Maps remains a possible optional provider for a later separately configured build; it is not the default and does not block field capture.
+- **Rationale:** Avoid making core field capture depend on Google Maps API provisioning/billing while preserving a future provider option. Keep GeoJSON, geometry lifecycle, GPS provenance, local persistence, validation and Worker authorization renderer-independent.
+- **Technical fit:** Current MapLibre React Native documentation states React Native >=0.80 and New Architecture support; Expo integration requires the MapLibre config plugin and a native rebuild. This is version-compatible in principle with the app's Expo SDK 57 / React Native 0.86.3 baseline, but exact package, plugin, prebuild and Android runtime compatibility remain to be tested.
+- **Map data boundary:** MapLibre is a renderer, not a tile/style service or offline data license. Provider selection, attribution, regional coverage, glyphs/sprites, caching and offline redistribution rights are separate decisions.
+- **Google key handling:** Android Maps SDK client keys are embedded in the native app and must be restricted by package name, signing certificate and enabled APIs. The supplied demo key is not a production credential and must not be committed. A future Google adapter should be build-time optional until both native implementations are proven.
+- **Current status:** Direction adopted; implementation pending. Current mobile source still imports `react-native-maps` and forces `PROVIDER_GOOGLE`. No MapLibre native build or Android device test has yet been performed.
+- **Validation required:** Package peer/version audit; New Architecture check; Expo config-plugin resolution; clean prebuild; Android native build; online style and attribution; geometry rendering/editing; GPS-denied/manual capture; save/reopen/restart; then licensed offline pack completeness with network disabled.
+- **Risks / revisit triggers:** Native build incompatibility, unacceptable memory/performance on target devices, poor offline provider coverage/terms, or a customer requirement for Google-specific functionality.
+- **Related:** [Mobile mapping specification, section 15](./MOBILE_PRODUCT_SPECIFICATION_AND_ROADMAP.md#1510-mobile-renderer-decision--maplibre-primary-google-optional).
