@@ -4,6 +4,8 @@
 **Primary client:** Expo / React Native Android, retaining iOS compatibility  
 **Primary users:** Field agents first; supervisors second; farmer-facing accounts optional and later-stage.
 
+> **Roadmap authority:** The consolidated product, capability and repository execution roadmap is [MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md](./MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md). This file remains the detailed mobile specification and mobile delivery plan; its mobile requirements must stay aligned with the master plan. Architecture decisions remain governed by [ARCHITECTURE_DECISION_AND_VALIDATION_REGISTER.md](./ARCHITECTURE_DECISION_AND_VALIDATION_REGISTER.md).
+
 ## 1. Product promise
 
 Agri Field Mobile helps agricultural field teams plan and complete fieldwork, collect trustworthy farm data, document observations and evidence, and continue working when connectivity is unavailable.
