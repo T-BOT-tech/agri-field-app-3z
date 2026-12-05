@@ -207,6 +207,18 @@ export default function MapViewScreen({ route }) {
   useEffect(() => {
     let active = true;
     loadedDraftIdRef.current = null;
+    draftSavePausedRef.current = false;
+    stopGpsSubscription();
+    gpsTraceRef.current = [];
+    setGpsTrace([]);
+    setCoordinates([]);
+    setSavedCaptureMetadata(null);
+    setCurrentLocation(null);
+    setGpsCaptureStatus('IDLE');
+    setIsDrawing(false);
+    setSelectedVertex(null);
+    setMovingVertex(false);
+    setLocationError('');
     setDraftReady(false);
 
     async function loadSavedPlot() {
