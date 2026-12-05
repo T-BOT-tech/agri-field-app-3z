@@ -17,7 +17,7 @@
 
 | PR | Branch | Base | Status | Recommendation |
 |---|---|---|---|---|
-| #25 | `fix/p0-map-draft-lifecycle-20261205` | `main` | Open, draft; 22 ahead / 9 behind; seven-file diff; GitHub reports clean/mergeable | Keep open and draft. Automated tests pass, but native MapLibre, GPS/manual mapping and full offline field workflow still require Android validation. |
+| #25 | `fix/p0-map-draft-lifecycle-20261205` | `main` | Open, draft; 22 ahead / 12 behind; seven-file diff; GitHub reports clean/mergeable | Keep open and draft. Automated tests pass, but native MapLibre, GPS/manual mapping and full offline field workflow still require Android validation. |
 
 
 ## Merged delivery branches
