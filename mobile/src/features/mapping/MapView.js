@@ -354,7 +354,7 @@ export default function MapViewScreen({ route }) {
       routeGenerationGuardRef.current.invalidate(routeGeneration);
       stopGpsSubscription();
     };
-  }, [draftId, farmerId, plotId, draftLoadAttempt];
+  }, [draftId, farmerId, plotId, draftLoadAttempt]);
 
   // Camera changes are independent of GPS acquisition and only run after the
   // native map view has mounted and its style has become available.
