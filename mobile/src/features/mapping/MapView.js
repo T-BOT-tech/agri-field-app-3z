@@ -223,20 +223,26 @@ export default function MapViewScreen({ route }) {
 
   const requestCurrentLocation = async () => {
     const routeGeneration = routeGenerationGuardRef.current.current();
-    const permission = await Location.requestForegroundPermissionsAsync();
-    if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-    if (permission.status !== 'granted') {
-      setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
-      return;
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
+      if (permission.status !== 'granted') {
+        setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+        return;
+      }
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        timeInterval: 10000,
+      });
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
+      const { latitude, longitude } = location.coords;
+      setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
+      setLocationError('');
+    } catch (error) {
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
+      console.warn('[MapView] Current location request failed:', error);
+      setLocationError('Current location is unavailable right now. You can still move the map and add boundary points manually.');
     }
-    const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-      timeInterval: 10000,
-    });
-    if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-    const { latitude, longitude } = location.coords;
-    setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
-    setLocationError('');
   };
 
   useEffect(() => {
