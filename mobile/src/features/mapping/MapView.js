@@ -186,7 +186,7 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => () => stopGpsSubscription(), []);
 
-  const enqueueDraftSave = (payload, routeGeneration) => {
+  const enqueueDraftSave = (payload, routeGeneration, retryOf = null) => {
     const targetDraftId = draftId;
     const targetFarmerId = farmerId;
     const targetPlotId = plotId || null;
@@ -197,6 +197,10 @@ export default function MapViewScreen({ route }) {
       .catch(() => {})
       .then(async () => {
         if (!isCurrent() || draftSavePausedRef.current) return;
+        // A retry is valid only while the exact failed snapshot is still current.
+        // Newer queued saves may have succeeded or replaced the failure while
+        // this retry waited in the serialized queue; never write stale geometry.
+        if (retryOf && failedDraftSaveRef.current !== retryOf) return;
         await db.saveMappingDraft(targetDraftId, targetFarmerId, targetPlotId, payload);
         if (!isCurrent()) return;
         const failed = failedDraftSaveRef.current;
@@ -219,7 +223,7 @@ export default function MapViewScreen({ route }) {
     if (!failed || draftSavePausedRef.current || loadedDraftIdRef.current !== failed.draftId ||
       !routeGenerationGuardRef.current.isCurrent(failed.routeGeneration)) return;
     setDraftSaveError('');
-    void enqueueDraftSave(failed.payload, failed.routeGeneration);
+    void enqueueDraftSave(failed.payload, failed.routeGeneration, failed);
   };
 
   // Persist the working geometry and GPS provenance in the active user's/project's
