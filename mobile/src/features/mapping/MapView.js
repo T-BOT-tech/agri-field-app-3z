@@ -1,64 +1,336 @@
-// src/features/mapping/MapView.js
-import React, { useState, useRef, useEffect } from 'react';
+// Native field-boundary capture using MapLibre; GeoJSON remains renderer-independent.
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Alert,
-  ActivityIndicator,
   SafeAreaView,
 } from 'react-native';
-import MapView, { Marker, Polygon, PROVIDER_GOOGLE } from 'react-native-maps';
+import {
+  Map,
+  Camera,
+  GeoJSONSource,
+  Layer,
+  Marker,
+} from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
+import { parsePlotBoundaryGeoJSON } from './plot-geometry';
+import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
 
-// ─── MapView Component ──────────────────────────────────────────────
+// Temporary development style only. Select and validate a production style/tile
+// provider, attribution and offline rights before a production release.
+const DEVELOPMENT_MAP_STYLE = 'https://demotiles.maplibre.org/style.json';
+const DEFAULT_CENTER = [38.74, 9.03];
+
+function closeRing(coordinates) {
+  if (coordinates.length < 3) return [];
+  const first = coordinates[0];
+  const last = coordinates[coordinates.length - 1];
+  return last && first[0] === last[0] && first[1] === last[1]
+    ? coordinates
+    : [...coordinates, first];
+}
+
+function centerOf(coordinates) {
+  if (!coordinates.length) return null;
+  const points = coordinates.length > 1 &&
+    coordinates[0][0] === coordinates[coordinates.length - 1][0] &&
+    coordinates[0][1] === coordinates[coordinates.length - 1][1]
+    ? coordinates.slice(0, -1)
+    : coordinates;
+  if (!points.length) return null;
+  const total = points.reduce((sum, point) => [sum[0] + point[0], sum[1] + point[1]], [0, 0]);
+  return [total[0] / points.length, total[1] / points.length];
+}
+
+function getPressedLngLat(event) {
+  const value = event?.nativeEvent?.lngLat;
+  if (Array.isArray(value)) return value;
+  if (value && Number.isFinite(value.lng) && Number.isFinite(value.lat)) return [value.lng, value.lat];
+  if (value && Number.isFinite(value.longitude) && Number.isFinite(value.latitude)) return [value.longitude, value.latitude];
+  return null;
+}
 
 export default function MapViewScreen({ route }) {
   const navigation = useNavigation();
   const { farmerId, plotId } = route.params || {};
+  const draftId = farmerId ? `${farmerId}:${plotId || 'new'}` : null;
 
-  const mapRef = useRef(null);
+  const cameraRef = useRef(null);
+  const gpsSubscriptionRef = useRef(null);
+  const draftSaveQueueRef = useRef(Promise.resolve());
+  const gpsTraceRef = useRef([]);
+  const [gpsTrace, setGpsTrace] = useState([]);
+  const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
+  const [savedCaptureMetadata, setSavedCaptureMetadata] = useState(null);
   const [coordinates, setCoordinates] = useState([]);
   const [currentLocation, setCurrentLocation] = useState(null);
-  const [loadingLocation, setLoadingLocation] = useState(true);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [selectedVertex, setSelectedVertex] = useState(null);
+  const [movingVertex, setMovingVertex] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mapMounted, setMapMounted] = useState(false);
+  const [mapStyleReady, setMapStyleReady] = useState(false);
+  const [mapStyleError, setMapStyleError] = useState('');
+  const [locationError, setLocationError] = useState('');
+  const [draftReady, setDraftReady] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Location access is required for mapping.');
-        navigation.goBack();
+  const boundaryData = useMemo(() => {
+    let geometry = null;
+    if (coordinates.length >= 3) {
+      geometry = { type: 'Polygon', coordinates: [closeRing(coordinates)] };
+    } else if (coordinates.length >= 2) {
+      geometry = { type: 'LineString', coordinates };
+    }
+    return {
+      type: 'FeatureCollection',
+      features: geometry ? [{ type: 'Feature', properties: { kind: 'boundary' }, geometry }] : [],
+    };
+  }, [coordinates]);
+
+  const stopGpsSubscription = () => {
+    gpsSubscriptionRef.current?.remove();
+    gpsSubscriptionRef.current = null;
+  };
+
+  const startGpsCapture = async ({ resume = false } = {}) => {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        setLocationError('Location permission is off. GPS perimeter recording is unavailable; manual map drawing still works.');
         return;
       }
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      const { latitude, longitude } = location.coords;
-      setCurrentLocation({ latitude, longitude });
-      setLoadingLocation(false);
-      mapRef.current?.animateToRegion({
-        latitude,
-        longitude,
-        latitudeDelta: 0.01,
-        longitudeDelta: 0.01,
-      });
-    })();
-  }, []);
+      if (!resume && coordinates.length > 0) {
+        Alert.alert('Existing boundary', 'Save or clear the current boundary before starting a new GPS perimeter trace.');
+        return;
+      }
+      if (!resume) {
+        gpsTraceRef.current = [];
+        setGpsTrace([]);
+        setCoordinates([]);
+      }
+      setIsDrawing(false);
+      setLocationError('');
+      setGpsCaptureStatus('RECORDING');
+      gpsSubscriptionRef.current = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 1, timeInterval: 2000 },
+        (location) => {
+          const fix = normalizeGpsFix(location);
+          if (!fix) return;
+          const previous = gpsTraceRef.current;
+          const next = appendGpsFix(previous, fix);
+          if (next.length === previous.length) return;
+          gpsTraceRef.current = next;
+          setGpsTrace(next);
+          setCoordinates(next.map(point => point.coordinate));
+          setCurrentLocation({
+            longitude: fix.coordinate[0], latitude: fix.coordinate[1], accuracy: fix.accuracyMeters,
+          });
+        },
+      );
+    } catch (error) {
+      stopGpsSubscription();
+      setGpsCaptureStatus(resume && gpsTraceRef.current.length ? 'PAUSED' : 'IDLE');
+      setLocationError(`GPS recording could not start: ${String(error?.message || error)}. Manual drawing remains available.`);
+    }
+  };
 
-  const handleMapPress = (e) => {
+  const pauseGpsCapture = () => {
+    stopGpsSubscription();
+    setGpsCaptureStatus('PAUSED');
+  };
+
+  const finishGpsCapture = () => {
+    stopGpsSubscription();
+    setGpsCaptureStatus('COMPLETE');
+  };
+
+  useEffect(() => () => stopGpsSubscription(), []);
+
+  // Persist the working geometry and GPS provenance in the active user's/project's
+  // SQLite database. Drafts are local-only and never enter the sync queue.
+  useEffect(() => {
+    if (!draftReady || !draftId) return;
+    const payload = {
+      coordinates,
+      gpsTrace,
+      gpsCaptureStatus,
+      savedCaptureMetadata,
+      isDrawing,
+      selectedVertex,
+      movingVertex,
+      savedAt: new Date().toISOString(),
+    };
+    // Serialize writes for this screen so a slower earlier SQLite write can
+    // never finish after a newer snapshot and replace it with stale geometry.
+    draftSaveQueueRef.current = draftSaveQueueRef.current
+      .catch(() => {})
+      .then(() => db.saveMappingDraft(draftId, farmerId, plotId || null, payload))
+      .catch((error) => {
+        console.warn('[MapView] Mapping draft autosave failed:', error);
+        setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
+      });
+  }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
+
+  const requestCurrentLocation = async () => {
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+      return;
+    }
+    const location = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+      timeInterval: 10000,
+    });
+    const { latitude, longitude } = location.coords;
+    setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
+    setLocationError('');
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadSavedPlot() {
+      try {
+        if (draftId) {
+          const draft = await db.loadMappingDraft(draftId, farmerId);
+          if (!active) return;
+          if (draft?.payload) {
+            const payload = draft.payload;
+            const restoredTrace = Array.isArray(payload.gpsTrace) ? payload.gpsTrace : [];
+            gpsTraceRef.current = restoredTrace;
+            setGpsTrace(restoredTrace);
+            setCoordinates(Array.isArray(payload.coordinates) ? payload.coordinates : []);
+            setSavedCaptureMetadata(payload.savedCaptureMetadata || null);
+            setIsDrawing(Boolean(payload.isDrawing));
+            setSelectedVertex(Number.isInteger(payload.selectedVertex) ? payload.selectedVertex : null);
+            setMovingVertex(Boolean(payload.movingVertex));
+            // A process restart must never silently resume location tracking.
+            setGpsCaptureStatus(payload.gpsCaptureStatus === 'RECORDING' ? 'PAUSED' : (payload.gpsCaptureStatus || 'IDLE'));
+            setDraftReady(true);
+            return;
+          }
+        }
+        if (plotId) {
+          const plot = await db.query('plots').findOne({ plot_id: plotId });
+          if (!active) return;
+          if (plot?.geojson_data) {
+            const feature = parsePlotBoundaryGeoJSON(plot.geojson_data);
+            if (!feature) {
+              setLocationError('This saved boundary is invalid or contains unsupported interior rings. You can redraw it without changing the saved record.');
+            } else {
+              setCoordinates(feature.geometry.coordinates[0].slice(0, -1));
+              setSavedCaptureMetadata(
+                feature.properties?.capture && typeof feature.properties.capture === 'object'
+                  ? feature.properties.capture
+                  : null,
+              );
+            }
+          }
+        }
+        if (active) setDraftReady(true);
+      } catch (error) {
+        if (active) {
+          console.error('[MapView] Mapping draft or plot load failed:', error);
+          setLocationError('A saved mapping draft could not be restored. Your existing plot remains unchanged.');
+          setDraftReady(true);
+        }
+      }
+    }
+
+    async function loadCurrentLocation() {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (!active) return;
+        if (permission.status !== 'granted') {
+          setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+          return;
+        }
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000,
+        });
+        if (!active) return;
+        setCurrentLocation({
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          accuracy: location.coords.accuracy ?? null,
+        });
+      } catch (error) {
+        if (active) {
+          console.warn('[MapView] GPS initialization unavailable:', error);
+          setLocationError('GPS is unavailable right now. Move the map to the field and add boundary points manually.');
+        }
+      }
+    }
+
+    void loadSavedPlot();
+    void loadCurrentLocation();
+    return () => { active = false; };
+  }, [plotId]);
+
+  // Camera changes are independent of GPS acquisition and only run after the
+  // native map view has mounted and its style has become available.
+  useEffect(() => {
+    if (!mapMounted || !mapStyleReady || !cameraRef.current) return;
+
+    const savedCenter = centerOf(coordinates);
+    if (savedCenter) {
+      cameraRef.current.easeTo({ center: savedCenter, zoom: 16, duration: 500, easing: 'ease' });
+      return;
+    }
+    if (currentLocation) {
+      cameraRef.current.easeTo({
+        center: [currentLocation.longitude, currentLocation.latitude],
+        zoom: 15,
+        duration: 500,
+        easing: 'ease',
+      });
+    }
+  }, [mapMounted, mapStyleReady, coordinates, currentLocation]);
+
+  const handleMapPress = (event) => {
+    if (gpsCaptureStatus === 'RECORDING') return;
+    const lngLat = getPressedLngLat(event);
+    if (!lngLat || !lngLat.every(Number.isFinite)) return;
+    const [longitude, latitude] = lngLat;
+    if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return;
+    if (movingVertex && selectedVertex != null) {
+      setCoordinates(previous => previous.map((point, index) =>
+        index === selectedVertex ? [longitude, latitude] : point));
+      setMovingVertex(false);
+      setSelectedVertex(null);
+      return;
+    }
     if (!isDrawing) return;
-    const { latitude, longitude } = e.nativeEvent.coordinate;
-    setCoordinates((prev) => [...prev, { latitude, longitude }]);
+    setCoordinates((previous) => [...previous, [longitude, latitude]]);
+  };
+
+  const removeSelectedVertex = () => {
+    if (selectedVertex == null || gpsTrace.length) return;
+    if (coordinates.length <= 3) {
+      Alert.alert('Boundary needs three points', 'A polygon must keep at least three distinct vertices.');
+      return;
+    }
+    setCoordinates(previous => previous.filter((_, index) => index !== selectedVertex));
+    setSelectedVertex(null);
   };
 
   const handleUndo = () => {
-    setCoordinates((prev) => prev.slice(0, -1));
+    if (gpsTraceRef.current.length) {
+      const next = gpsTraceRef.current.slice(0, -1);
+      gpsTraceRef.current = next;
+      setGpsTrace(next);
+      setCoordinates(next.map(point => point.coordinate));
+      return;
+    }
+    setCoordinates((previous) => previous.slice(0, -1));
+    setSelectedVertex(null);
   };
 
   const handleFinishDrawing = async () => {
@@ -69,40 +341,45 @@ export default function MapViewScreen({ route }) {
 
     setSaving(true);
     try {
-      const geoJsonCoords = coordinates.map((c) => [c.longitude, c.latitude]);
-      const closedCoords = [...geoJsonCoords, geoJsonCoords[0]];
-
+      const closedCoords = closeRing(coordinates);
       const validation = validatePolygon(closedCoords);
       if (!validation.isValid) {
         Alert.alert('Invalid Polygon', validation.errors.join('\n'));
-        setSaving(false);
         return;
       }
 
       const areaHa = calculateArea(closedCoords);
       const eudr = checkEUDRArea(areaHa);
-
+      const capture = gpsTrace.length
+        ? { ...summarizeGpsTrace(gpsTrace), trace: gpsTrace }
+        : savedCaptureMetadata
+          ? {
+            ...savedCaptureMetadata,
+            lastEditedAt: new Date().toISOString(),
+            editMode: 'MANUAL_VERTEX_EDIT',
+          }
+          : { mode: 'MANUAL_MAP', capturedAt: new Date().toISOString() };
       const geojson = {
-        type: 'Polygon',
-        coordinates: [closedCoords],
-      };
-
-      const result = {
-        geojson,
-        areaHectares: areaHa,
-        eudrStatus: eudr.status,
-        requiresFullPolygon: eudr.requiresFullPolygon,
-        vertices: coordinates.length,
+        type: 'Feature',
+        properties: { capture },
+        geometry: { type: 'Polygon', coordinates: [closedCoords] },
       };
 
       navigation.navigate('FarmerForm', {
-        plotData: result,
+        plotData: {
+          geojson,
+          areaHectares: areaHa,
+          eudrStatus: eudr.status,
+          requiresFullPolygon: eudr.requiresFullPolygon,
+          vertices: coordinates.length,
+        },
         farmerId,
         plotId,
+        mappingDraftId: draftId,
       });
-    } catch (err) {
-      console.error('Map save error:', err);
-      Alert.alert('Error', 'Failed to save polygon. Please try again.');
+    } catch (error) {
+      console.error('[MapView] Boundary validation failed:', error);
+      Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -110,128 +387,206 @@ export default function MapViewScreen({ route }) {
 
   const captureExistingPlotEvidence = async () => {
     if (!plotId) return;
-    const plot = await db.query('plots').findOne({ plot_id: plotId });
-    if (!plot) {
-      Alert.alert('Plot', 'Plot record was not found offline.');
-      return;
+    try {
+      const plot = await db.query('plots').findOne({ plot_id: plotId });
+      if (!plot) {
+        Alert.alert('Plot', 'Plot record was not found offline.');
+        return;
+      }
+      navigation.navigate('EvidenceCapture', {
+        entityType: 'PLOT',
+        entityId: plotId,
+        evidenceType: 'PHOTO',
+      });
+    } catch (error) {
+      Alert.alert('Plot', 'The saved plot could not be opened on this device.');
     }
-    navigation.navigate('EvidenceCapture', {
-      entityType: 'PLOT',
-      entityId: plotId,
-      evidenceType: 'PHOTO',
-    });
   };
 
-  if (loadingLocation) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color="#2e7d32" />
-        <Text style={{ marginTop: 12 }}>Getting GPS location…</Text>
-      </SafeAreaView>
-    );
-  }
+  const areaHa = coordinates.length >= 3
+    ? calculateArea(closeRing(coordinates))
+    : 0;
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          {plotId ? 'Edit Plot' : 'New Plot Boundary'}
-        </Text>
-        <Text style={styles.headerSub}>
-          {isDrawing
-            ? `Tap map to add points (${coordinates.length} vertices)`
-            : 'Press "Start Drawing" to begin'}
+      <View testID="field-boundary-header" style={styles.header}>
+        <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
+        <Text testID="field-boundary-instruction" style={styles.headerSub}>
+          {gpsCaptureStatus === 'RECORDING' ? `GPS perimeter recording · ${coordinates.length} fixes`
+            : gpsCaptureStatus === 'PAUSED' ? `GPS trace paused · ${coordinates.length} fixes`
+              : isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Choose GPS perimeter or manual drawing'}
         </Text>
       </View>
 
-      <MapView
-        ref={mapRef}
-        provider={PROVIDER_GOOGLE}
+      <Map
+        testID="field-boundary-map"
         style={styles.map}
-        initialRegion={{
-          latitude: currentLocation.latitude,
-          longitude: currentLocation.longitude,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
+        mapStyle={DEVELOPMENT_MAP_STYLE}
+        onLayout={() => setMapMounted(true)}
+        onDidFinishLoadingMap={() => {
+          setMapStyleReady(true);
+          setMapStyleError('');
         }}
-        onPress={isDrawing ? handleMapPress : undefined}
-        showsUserLocation={true}
-        showsMyLocationButton={true}
+        onDidFailLoadingMap={() => {
+          setMapStyleReady(false);
+          setMapStyleError('Map tiles or style could not load. Check connectivity; your boundary controls remain available.');
+        }}
+        onPress={(isDrawing || movingVertex) && gpsCaptureStatus !== 'RECORDING' ? handleMapPress : undefined}
       >
-        {coordinates.length > 2 && (
-          <Polygon
-            coordinates={coordinates}
-            strokeColor="#2e7d32"
-            fillColor="rgba(46, 125, 50, 0.3)"
-            strokeWidth={2}
+        <Camera
+          ref={cameraRef}
+          initialViewState={{ center: DEFAULT_CENTER, zoom: 7 }}
+        />
+
+        <GeoJSONSource id="plot-boundary-source" data={boundaryData}>
+          <Layer
+            id="plot-boundary-fill"
+            type="fill"
+            source="plot-boundary-source"
+            paint={{ 'fill-color': '#2e7d32', 'fill-opacity': 0.24 }}
           />
-        )}
-        {coordinates.map((coord, idx) => (
+          <Layer
+            id="plot-boundary-line"
+            type="line"
+            source="plot-boundary-source"
+            paint={{ 'line-color': '#2e7d32', 'line-width': 3 }}
+          />
+        </GeoJSONSource>
+
+        {coordinates.map(([longitude, latitude], index) => (
           <Marker
-            key={idx}
-            coordinate={coord}
-            pinColor="#2e7d32"
-            title={`Point ${idx + 1}`}
-          />
+            key={`boundary-vertex-${index}`}
+            id={`boundary-vertex-${index}`}
+            lngLat={[longitude, latitude]}
+            onPress={() => {
+              if (!gpsTrace.length && !movingVertex) setSelectedVertex(index);
+            }}
+          >
+            <View style={[
+              styles.vertexMarker,
+              selectedVertex === index && styles.vertexMarkerSelected,
+            ]} />
+          </Marker>
         ))}
-      </MapView>
+
+        {currentLocation ? (
+          <Marker lngLat={[currentLocation.longitude, currentLocation.latitude]}>
+            <View style={styles.currentLocationMarker} />
+          </Marker>
+        ) : null}
+      </Map>
+
+      {mapStyleError ? (
+        <View testID="field-boundary-map-error" style={styles.locationNotice}>
+          <Text style={styles.locationNoticeText}>{mapStyleError}</Text>
+        </View>
+      ) : null}
+
+      {locationError ? (
+        <View testID="field-boundary-location-notice" style={styles.locationNotice}>
+          <Text style={styles.locationNoticeText}>{locationError}</Text>
+          <TouchableOpacity testID="field-boundary-retry-gps" onPress={() => {
+            requestCurrentLocation().catch(() => {
+              setLocationError('Could not get GPS. You can continue by moving the map manually.');
+            });
+          }}>
+            <Text style={styles.locationRetry}>Retry GPS</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={styles.controls}>
+        {gpsCaptureStatus === 'IDLE' ? (
+          <TouchableOpacity testID="field-boundary-gps-start" style={styles.gpsButton} onPress={() => startGpsCapture()}>
+            <Text style={styles.buttonText}>◎ Start GPS perimeter</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'COMPLETE' ? (
+          <TouchableOpacity testID="field-boundary-gps-continue" style={styles.gpsButton} onPress={() => startGpsCapture({ resume: true })}>
+            <Text style={styles.buttonText}>▶ Continue GPS trace</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'RECORDING' ? (
+          <TouchableOpacity testID="field-boundary-gps-pause" style={styles.buttonUndo} onPress={pauseGpsCapture}>
+            <Text style={styles.buttonText}>Ⅱ Pause GPS</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'PAUSED' ? (
+          <TouchableOpacity testID="field-boundary-gps-resume" style={styles.gpsButton} onPress={() => startGpsCapture({ resume: true })}>
+            <Text style={styles.buttonText}>▶ Resume GPS</Text>
+          </TouchableOpacity>
+        ) : null}
+        {gpsCaptureStatus === 'RECORDING' || gpsCaptureStatus === 'PAUSED' ? (
+          <TouchableOpacity testID="field-boundary-gps-finish" style={styles.buttonSave} onPress={finishGpsCapture}>
+            <Text style={styles.buttonText}>✓ Finish GPS trace</Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
+          testID="field-boundary-drawing-toggle"
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
-          onPress={() => setIsDrawing(!isDrawing)}
+          disabled={gpsCaptureStatus === 'RECORDING' || gpsTrace.length > 0}
+          onPress={() => setIsDrawing((value) => !value)}
         >
-          <Text style={styles.buttonText}>
-            {isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}
-          </Text>
+          <Text style={styles.buttonText}>{isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}</Text>
         </TouchableOpacity>
 
-        {coordinates.length > 0 && (
-          <TouchableOpacity style={styles.buttonUndo} onPress={handleUndo}>
+        {coordinates.length > 0 ? (
+          <TouchableOpacity testID="field-boundary-undo" style={styles.buttonUndo} onPress={handleUndo}>
             <Text style={styles.buttonText}>↩️ Undo</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
+        {selectedVertex != null && !gpsTrace.length ? (
+          <>
+            <TouchableOpacity testID="field-boundary-vertex-move" style={styles.gpsButton} onPress={() => {
+              setIsDrawing(false);
+              setMovingVertex(true);
+            }}>
+              <Text style={styles.buttonText}>Move point {selectedVertex + 1}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity testID="field-boundary-vertex-remove" style={styles.buttonUndo} onPress={removeSelectedVertex}>
+              <Text style={styles.buttonText}>Remove point {selectedVertex + 1}</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
 
-        {coordinates.length >= 3 && (
+        {coordinates.length >= 3 && gpsCaptureStatus !== 'RECORDING' && gpsCaptureStatus !== 'PAUSED' ? (
           <TouchableOpacity
+            testID="field-boundary-save"
             style={[styles.buttonSave, saving && styles.buttonDisabled]}
             onPress={handleFinishDrawing}
             disabled={saving}
           >
-            <Text style={styles.buttonText}>
-              {saving ? 'Saving…' : '✅ Save Plot'}
-            </Text>
+            <Text style={styles.buttonText}>{saving ? 'Saving…' : '✅ Save Plot'}</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
-        {plotId && (
-          <TouchableOpacity style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
+        {plotId ? (
+          <TouchableOpacity testID="field-boundary-evidence" style={styles.evidenceButton} onPress={captureExistingPlotEvidence}>
             <Text style={styles.buttonText}>📸 Plot Evidence</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
-        <TouchableOpacity
-          style={styles.buttonCancel}
-          onPress={() => navigation.goBack()}
-        >
+        <TouchableOpacity testID="field-boundary-cancel" style={styles.buttonCancel} onPress={() => navigation.goBack()}>
           <Text style={styles.buttonText}>✖️ Cancel</Text>
         </TouchableOpacity>
       </View>
 
-      {coordinates.length >= 2 && (
-        <View style={styles.areaBanner}>
+      {coordinates.length >= 2 ? (
+        <View testID="field-boundary-area-summary" style={styles.areaBanner}>
           <Text style={styles.areaText}>
-            Points: {coordinates.length} | Area: {calculateArea(coordinates.map(c => [c.longitude, c.latitude])).toFixed(4)} ha
+            Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
           </Text>
+          {currentLocation?.accuracy != null ? (
+            <Text testID="field-boundary-gps-accuracy" style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
+          ) : null}
         </View>
-      )}
+      ) : null}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f5f5' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: { padding: 16, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
   headerTitle: { fontSize: 20, fontWeight: '700', color: '#1e3a2f' },
   headerSub: { fontSize: 14, color: '#666', marginTop: 4 },
@@ -242,6 +597,7 @@ const styles = StyleSheet.create({
   },
   button: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, minWidth: 100, alignItems: 'center' },
   buttonActive: { backgroundColor: '#d32f2f' },
+  gpsButton: { backgroundColor: '#1565c0', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonInactive: { backgroundColor: '#2e7d32' },
   buttonUndo: { backgroundColor: '#f57c00', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonSave: { backgroundColor: '#2e7d32', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
@@ -249,9 +605,22 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.5 },
   buttonCancel: { backgroundColor: '#999', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
   buttonText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  locationNotice: { padding: 10, backgroundColor: '#fff3cd', borderTopWidth: 1, borderColor: '#ead9a4' },
+  locationNoticeText: { color: '#725b1d', fontSize: 13 },
+  locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
   areaBanner: {
     position: 'absolute', bottom: 100, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 12, borderRadius: 8, alignItems: 'center',
   },
   areaText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  areaAccuracy: { color: '#fff', fontSize: 11, marginTop: 4 },
+  currentLocationMarker: {
+    width: 16, height: 16, borderRadius: 8, backgroundColor: '#1976d2',
+    borderWidth: 3, borderColor: '#fff',
+  },
+  vertexMarker: {
+    width: 14, height: 14, borderRadius: 7, backgroundColor: '#2e7d32',
+    borderWidth: 2, borderColor: '#fff',
+  },
+  vertexMarkerSelected: { backgroundColor: '#f57c00', width: 18, height: 18, borderRadius: 9 },
 });

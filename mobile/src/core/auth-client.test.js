@@ -12,6 +12,7 @@ const session = {
   getAuthToken: vi.fn(),
   setAuthToken: vi.fn(),
   setProjectId: vi.fn(),
+  setUserId: vi.fn(),
   clearAuthSession: vi.fn(),
 };
 
@@ -25,6 +26,7 @@ describe('auth client', () => {
     session.getAuthToken.mockResolvedValue('access-token');
     session.setAuthToken.mockResolvedValue(undefined);
     session.setProjectId.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
     global.fetch = vi.fn();
   });
@@ -85,6 +87,104 @@ describe('auth client', () => {
     const { selectProject } = await import('./auth-client');
 
     await expect(selectProject(7)).rejects.toThrow('project_not_authorized');
+    expect(session.setProjectId).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('authenticated user identity persistence', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.getAuthToken.mockResolvedValue('access-token');
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setProjectId.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    global.fetch = vi.fn();
+  });
+
+  it('persists the verified user id returned by the authenticated session endpoint', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ user: { id: 'user-42' }, organization: { id: 'org-1' } }),
+    }).mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ projects: [{ id: 'project-1', name: 'Field project' }] }),
+    });
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token');
+    expect(result.user.id).toBe('user-42');
+    expect(session.setUserId).toHaveBeenCalledWith('user-42');
+    expect(result.activeProject).toBeNull();
+    expect(result.requiresProjectSelection).toBe(true);
+    expect(session.setProjectId).not.toHaveBeenCalled();
+  });
+
+  it('fails closed if the authenticated session has no user id', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ organization: { id: 'org-1' } }),
+    });
+    const { establishSession } = await import('./auth-client');
+    await expect(establishSession('access-token')).rejects.toThrow('authenticated_user_id_missing');
+    expect(session.setUserId).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('explicit project selection during session establishment', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    session.setProjectId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-1' }, organization: { id: 'org-1' } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [{ id: 'p1' }, { id: 'p2' }] }) });
+  });
+
+  it('uses only an explicitly preferred authorized project', async () => {
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token', 'p2');
+    expect(result.activeProject.id).toBe('p2');
+    expect(result.requiresProjectSelection).toBe(false);
+    expect(session.setProjectId).toHaveBeenCalledWith('p2');
+  });
+
+  it('clears credentials when session establishment fails', async () => {
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ organization: { id: 'org-1' } }) });
+    const { establishSession } = await import('./auth-client');
+    await expect(establishSession('access-token')).rejects.toThrow('authenticated_user_id_missing');
+    expect(session.clearAuthSession).toHaveBeenCalled();
+  });
+});
+
+
+describe('empty authorized project list', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.EXPO_PUBLIC_API_URL = 'https://worker.example.test';
+    session.setAuthToken.mockResolvedValue(undefined);
+    session.setUserId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-no-projects' } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }) });
+  });
+
+  it('keeps the verified identity signed in so the app can show the no-project state', async () => {
+    const { establishSession } = await import('./auth-client');
+    const result = await establishSession('access-token');
+    expect(result.projects).toEqual([]);
+    expect(result.activeProject).toBeNull();
+    expect(result.requiresProjectSelection).toBe(true);
+    expect(session.setUserId).toHaveBeenCalledWith('user-no-projects');
+    expect(session.clearAuthSession).toHaveBeenCalledTimes(1);
     expect(session.setProjectId).not.toHaveBeenCalled();
   });
 });

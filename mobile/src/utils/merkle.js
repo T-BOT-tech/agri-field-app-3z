@@ -1,2 +1,2 @@
 // mobile/src/utils/merkle.js
-export { generateMerkleProof } from '@agri-field/shared';
+export { generateMerkleProof, generateSurveyProofV2 } from '@agri-field/shared';

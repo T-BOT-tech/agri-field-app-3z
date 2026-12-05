@@ -1,31 +1,395 @@
 // src/core/database.js
-// Central Dync schema + database instance. All feature modules import `db` from here
-// instead of touching SQLite/AsyncStorage directly.
+// Native SQLite persistence for the mobile app. The public query interface is
+// intentionally small and matches the existing feature/workflow consumers.
 
-import { createDatabase, createTable, schema } from '@anfen/dync';
+import * as SQLite from 'expo-sqlite';
+import { getSyncEndpoint } from './api-config';
 
-export const farmerTable = createTable('farmers', {
-  farmer_id: schema.text().primary(), national_id: schema.text().unique(), first_name: schema.text().notNull(), last_name: schema.text().notNull(), phone_number: schema.text(), gender: schema.text().oneOf(['M', 'F', 'O']), date_of_birth: schema.text(), village_name: schema.text().notNull(), cooperative_id: schema.text(), qr_code_hash: schema.text().unique().notNull(), biometric_voice_hash: schema.text(), credit_score: schema.number().default(0), sync_status: schema.text().oneOf(['PENDING', 'SYNCED', 'FAILED']).default('PENDING'), created_at: schema.text().notNull().default(new Date().toISOString()), updated_at: schema.text().notNull().default(new Date().toISOString()), deleted_at: schema.text().nullable(),
-});
-export const plotTable = createTable('plots', {
-  plot_id: schema.text().primary(), farmer_id: schema.text().references('farmers.farmer_id').onDelete('CASCADE'), plot_code: schema.text().unique(), plot_name: schema.text().default('Main Plot'), area_hectares: schema.number().notNull(), elevation_meters: schema.number().nullable(), slope_percentage: schema.number().nullable(), geometry_type: schema.text().oneOf(['Point', 'Polygon']).notNull(), geojson_data: schema.text().notNull(), eudr_deforestation_risk: schema.text().oneOf(['PASS', 'WARNING', 'FAIL', 'UNKNOWN']).default('UNKNOWN'), primary_crop: schema.text(), planting_year: schema.number(), sync_status: schema.text().oneOf(['PENDING', 'SYNCED', 'FAILED']).default('PENDING'), created_at: schema.text().notNull().default(new Date().toISOString()), updated_at: schema.text().notNull().default(new Date().toISOString()),
-});
-export const surveyTable = createTable('surveys', {
-  survey_id: schema.text().primary(), plot_id: schema.text().references('plots.plot_id').onDelete('SET NULL'), farmer_id: schema.text().references('farmers.farmer_id').onDelete('CASCADE').notNull(), agent_id: schema.text().notNull(), schema_id: schema.text().notNull(), schema_version: schema.number().notNull(), estimated_yield_kg: schema.number(), actual_harvest_kg: schema.number(), pest_infestation_level: schema.text(), survey_duration_seconds: schema.number().notNull(), form_data_json: schema.text().notNull(), confidence_rating: schema.text().oneOf(['HIGH', 'LOW_ESTIMATE']).default('HIGH'), photo_manifest_json: schema.text(), merkle_proof_hash: schema.text().notNull(), gps_latitude: schema.number(), gps_longitude: schema.number(), gps_accuracy_meters: schema.number(), sync_status: schema.text().oneOf(['PENDING', 'SYNCED', 'FAILED']).default('PENDING'), created_at: schema.text().notNull().default(new Date().toISOString()), updated_at: schema.text().notNull().default(new Date().toISOString()),
-});
-export const syncQueueTable = createTable('sync_queue', {
-  queue_id: schema.number().autoIncrement().primary(), entity_type: schema.text().oneOf(['FARMER', 'PLOT', 'SURVEY', 'MEDIA', 'SCHEMA']).notNull(), entity_id: schema.text().notNull(), action: schema.text().oneOf(['CREATE', 'UPDATE', 'DELETE']).notNull(), priority: schema.number().oneOf([1, 2, 3]).default(2), payload_json: schema.text().notNull(), idempotency_key: schema.text(), status: schema.text().oneOf(['PENDING', 'PROCESSING', 'FAILED', 'SYNCED']).default('PENDING'), retry_count: schema.number().default(0), last_error: schema.text(), created_at: schema.text().notNull().default(new Date().toISOString()), updated_at: schema.text().notNull().default(new Date().toISOString()),
+function hashScopePart(value) {
+  let hash = 14695981039346656037n;
+  for (const character of String(value)) {
+    hash ^= BigInt(character.codePointAt(0));
+    hash = BigInt.asUintN(64, hash * 1099511628211n);
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+const SCHEMA_VERSION = 1;
+
+
+const TABLES = Object.freeze({
+  farmers: {
+    id: 'farmer_id',
+    columns: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'version', 'sync_status', 'created_at', 'updated_at', 'deleted_at'],
+    sql: `CREATE TABLE IF NOT EXISTS farmers (
+      farmer_id TEXT PRIMARY KEY, national_id TEXT UNIQUE, first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
+      date_of_birth TEXT, village_name TEXT NOT NULL, cooperative_id TEXT,
+      qr_code_hash TEXT UNIQUE NOT NULL, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
+      version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+      sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+    )`,
+  },
+  plots: {
+    id: 'plot_id',
+    columns: ['plot_id', 'farmer_id', 'plot_code', 'plot_name', 'area_hectares', 'elevation_meters', 'slope_percentage', 'geometry_type', 'geojson_data', 'eudr_deforestation_risk', 'primary_crop', 'planting_year', 'version', 'sync_status', 'created_at', 'updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS plots (
+      plot_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL REFERENCES farmers(farmer_id) ON DELETE CASCADE,
+      plot_code TEXT UNIQUE, plot_name TEXT DEFAULT 'Main Plot', area_hectares REAL NOT NULL,
+      elevation_meters REAL, slope_percentage REAL, geometry_type TEXT NOT NULL CHECK (geometry_type IN ('Point','Polygon')),
+      geojson_data TEXT NOT NULL, eudr_deforestation_risk TEXT NOT NULL DEFAULT 'UNKNOWN'
+        CHECK (eudr_deforestation_risk IN ('PASS','WARNING','FAIL','UNKNOWN')),
+      primary_crop TEXT, planting_year INTEGER, version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+      sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  surveys: {
+    id: 'survey_id',
+    columns: ['survey_id', 'plot_id', 'farmer_id', 'agent_id', 'schema_id', 'schema_version', 'estimated_yield_kg', 'actual_harvest_kg', 'pest_infestation_level', 'survey_duration_seconds', 'form_data_json', 'confidence_rating', 'photo_manifest_json', 'merkle_proof_hash', 'gps_latitude', 'gps_longitude', 'gps_accuracy_meters', 'version', 'sync_status', 'created_at', 'updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS surveys (
+      survey_id TEXT PRIMARY KEY, plot_id TEXT REFERENCES plots(plot_id) ON DELETE SET NULL,
+      farmer_id TEXT NOT NULL REFERENCES farmers(farmer_id) ON DELETE CASCADE, agent_id TEXT NOT NULL,
+      schema_id TEXT NOT NULL, schema_version INTEGER NOT NULL, estimated_yield_kg REAL,
+      actual_harvest_kg REAL, pest_infestation_level TEXT, survey_duration_seconds INTEGER NOT NULL,
+      form_data_json TEXT NOT NULL, confidence_rating TEXT NOT NULL DEFAULT 'HIGH' CHECK (confidence_rating IN ('HIGH','LOW_ESTIMATE')),
+      photo_manifest_json TEXT, merkle_proof_hash TEXT NOT NULL, gps_latitude REAL, gps_longitude REAL,
+      gps_accuracy_meters REAL, version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+      sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  sync_queue: {
+    id: 'queue_id',
+    columns: ['queue_id', 'entity_type', 'entity_id', 'action', 'priority', 'payload_json', 'idempotency_key', 'status', 'retry_count', 'last_error', 'created_at', 'updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS sync_queue (
+      queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_type TEXT NOT NULL CHECK (entity_type IN ('FARMER','PLOT','SURVEY','MEDIA','SCHEMA')),
+      entity_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('CREATE','UPDATE','DELETE')),
+      priority INTEGER NOT NULL DEFAULT 2 CHECK (priority IN (1,2,3)), payload_json TEXT NOT NULL,
+      idempotency_key TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING','PROCESSING','RECEIVED','CONFLICT','REJECTED','FAILED','SYNCED')),
+      retry_count INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  evidence_queue: {
+    id: 'evidence_id',
+    columns: ['evidence_id', 'entity_type', 'entity_id', 'evidence_type', 'local_uri', 'content_hash', 'content_length', 'content_type', 'captured_at', 'latitude', 'longitude', 'accuracy_meters', 'metadata_json', 'file_name', 'status', 'retry_count', 'last_error', 'created_at', 'updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS evidence_queue (
+      evidence_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('FARMER','PLOT','SURVEY')),
+      entity_id TEXT NOT NULL, evidence_type TEXT NOT NULL CHECK (evidence_type IN ('PHOTO','VIDEO','DOCUMENT','GPS','SIGNATURE','OTHER')),
+      local_uri TEXT NOT NULL, content_hash TEXT NOT NULL, content_length INTEGER NOT NULL CHECK (content_length > 0),
+      content_type TEXT NOT NULL, captured_at TEXT NOT NULL, latitude REAL, longitude REAL, accuracy_meters REAL,
+      metadata_json TEXT NOT NULL, file_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING','UPLOADING','UPLOADED','FAILED')),
+      retry_count INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  audit_log: {
+    id: 'log_id',
+    columns: ['log_id', 'entity_type', 'entity_id', 'action', 'actor_id', 'detail_json', 'created_at'],
+    sql: `CREATE TABLE IF NOT EXISTS audit_log (
+      log_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+      action TEXT NOT NULL, actor_id TEXT, detail_json TEXT, created_at TEXT NOT NULL
+    )`,
+  },
 });
 
-// Binary evidence has its own durable queue. Only a local URI and immutable
-// metadata are persisted; binary bytes never enter JSON/SQLite payloads.
-export const evidenceQueueTable = createTable('evidence_queue', {
-  evidence_id: schema.text().primary(), entity_type: schema.text().oneOf(['FARMER', 'PLOT', 'SURVEY']).notNull(), entity_id: schema.text().notNull(), evidence_type: schema.text().oneOf(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']).notNull(), local_uri: schema.text().notNull(), content_hash: schema.text().notNull(), content_length: schema.number().notNull(), content_type: schema.text().notNull(), captured_at: schema.text().notNull(), latitude: schema.number().nullable(), longitude: schema.number().nullable(), accuracy_meters: schema.number().nullable(), metadata_json: schema.text().notNull(), file_name: schema.text().notNull(), status: schema.text().oneOf(['PENDING', 'UPLOADING', 'UPLOADED', 'FAILED']).default('PENDING'), retry_count: schema.number().default(0), last_error: schema.text(), created_at: schema.text().notNull(), updated_at: schema.text().notNull(),
-});
-export const auditLogTable = createTable('audit_log', {
-  log_id: schema.number().autoIncrement().primary(), entity_type: schema.text().notNull(), entity_id: schema.text().notNull(), action: schema.text().notNull(), actor_id: schema.text(), detail_json: schema.text(), created_at: schema.text().notNull().default(new Date().toISOString()),
-});
-export const db = createDatabase({
-  tables: [farmerTable, plotTable, surveyTable, syncQueueTable, evidenceQueueTable, auditLogTable],
-  sync: { endpoint: process.env.SYNC_URL || 'https://agri-sync-worker.africhain-solutions.workers.dev/api/sync/ingest' },
-});
+const ENTITY_TYPES = Object.freeze({ farmers: 'FARMER', plots: 'PLOT', surveys: 'SURVEY' });
+const quote = (identifier) => `"${identifier}"`;
+
+class SQLiteQuery {
+  constructor(database, tableName) {
+    if (!TABLES[tableName]) throw new Error(`unknown_database_table:${tableName}`);
+    this.database = database;
+    this.tableName = tableName;
+    this.definition = TABLES[tableName];
+  }
+
+  async find(where = {}) {
+    const { clause, values } = this._where(where);
+    const sql = `SELECT * FROM ${quote(this.tableName)}${clause} ORDER BY rowid`;
+    return this.database._run(async (db) => db.getAllAsync(sql, ...values));
+  }
+
+  async findOne(where = {}) {
+    const { clause, values } = this._where(where);
+    const sql = `SELECT * FROM ${quote(this.tableName)}${clause} LIMIT 1`;
+    return this.database._run(async (db) => db.getFirstAsync(sql, ...values));
+  }
+
+  async insert(record) {
+    this._assertColumns(record);
+    const now = new Date().toISOString();
+    const row = { ...record };
+    if (this.definition.columns.includes('created_at') && row.created_at == null) row.created_at = now;
+    if (this.definition.columns.includes('updated_at') && row.updated_at == null) row.updated_at = now;
+    if (this.definition.columns.includes('version') && row.version == null) row.version = 1;
+    const keys = Object.keys(row);
+    if (!keys.length) throw new Error('database_insert_empty');
+    const sql = `INSERT INTO ${quote(this.tableName)} (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+    return this.database._run(async (db) => {
+      await db.withExclusiveTransactionAsync(async (txn) => {
+        await txn.runAsync(sql, ...keys.map((key) => row[key]));
+        if (ENTITY_TYPES[this.tableName]) await this._enqueue(txn, row, 'CREATE');
+      });
+      return row;
+    });
+  }
+
+  async update(where, changes) {
+    this._assertColumns(changes);
+    const keys = Object.keys(changes || {});
+    if (!keys.length) return 0;
+    const condition = this._where(where);
+    if (!condition.clause) throw new Error('database_update_requires_filter');
+    return this.database._run(async (db) => {
+      let affected = 0;
+      await db.withExclusiveTransactionAsync(async (txn) => {
+        const current = await txn.getFirstAsync(
+          `SELECT * FROM ${quote(this.tableName)}${condition.clause} LIMIT 1`, ...condition.values,
+        );
+        if (!current) return;
+        const assignments = keys.map((key) => `${quote(key)} = ?`).join(', ');
+        const result = await txn.runAsync(
+          `UPDATE ${quote(this.tableName)} SET ${assignments}${condition.clause}`,
+          ...keys.map((key) => changes[key]), ...condition.values,
+        );
+        affected = result.changes;
+        const businessChanges = keys.filter((key) => key !== 'sync_status' && key !== 'version');
+        if (affected && businessChanges.length && ENTITY_TYPES[this.tableName]) {
+          const updated = { ...current, ...changes };
+          await this._enqueue(txn, updated, 'UPDATE');
+        }
+      });
+      return affected;
+    });
+  }
+
+  async _enqueue(txn, row, action) {
+    const now = new Date().toISOString();
+    const entityType = ENTITY_TYPES[this.tableName];
+    const id = row[this.definition.id];
+    const payload = { ...row, version: row.version || 1 };
+    const idempotencyKey = `mobile-${entityType.toLowerCase()}-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    await txn.runAsync(
+      `INSERT INTO sync_queue (entity_type, entity_id, action, priority, payload_json, idempotency_key, status, retry_count, created_at, updated_at)
+       VALUES (?, ?, ?, 2, ?, ?, 'PENDING', 0, ?, ?)`,
+      entityType, id, action, JSON.stringify(payload), idempotencyKey, now, now,
+    );
+  }
+
+  _where(where = {}) {
+    const entries = Object.entries(where || {});
+    for (const [key] of entries) {
+      if (!this.definition.columns.includes(key)) throw new Error(`unknown_database_column:${this.tableName}.${key}`);
+    }
+    if (!entries.length) return { clause: '', values: [] };
+    return {
+      clause: ` WHERE ${entries.map(([key, value]) => value === null ? `${quote(key)} IS NULL` : `${quote(key)} = ?`).join(' AND ')}`,
+      values: entries.filter(([, value]) => value !== null).map(([, value]) => value),
+    };
+  }
+
+  _assertColumns(record = {}) {
+    for (const key of Object.keys(record || {})) {
+      if (!this.definition.columns.includes(key)) throw new Error(`unknown_database_column:${this.tableName}.${key}`);
+    }
+  }
+}
+
+class MobileDatabase {
+  constructor() {
+    this._databasePromise = null;
+    this._databaseName = null;
+  }
+
+  async setScope(userId, projectId) {
+    if (userId == null || String(userId).trim() === '' || projectId == null || String(projectId).trim() === '') throw new Error('database_scope_required');
+    const nextName = `agri-field-${hashScopePart(userId)}-${hashScopePart(projectId)}.db`;
+    if (this._databasePromise && this._databaseName !== nextName) await this.close();
+    this._databaseName = nextName;
+    return nextName;
+  }
+
+  async clearScope() {
+    await this.close();
+    this._databaseName = null;
+  }
+
+  get syncEndpoint() {
+    return getSyncEndpoint();
+  }
+
+  query(tableName) {
+    return new SQLiteQuery(this, tableName);
+  }
+
+  async saveMappingDraft(draftId, farmerId, plotId, payload) {
+    if (!draftId || !farmerId || !payload || typeof payload !== 'object') {
+      throw new Error('mapping_draft_invalid');
+    }
+    const now = new Date().toISOString();
+    const serialized = JSON.stringify(payload);
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync(
+        `INSERT INTO mapping_drafts (draft_id, farmer_id, plot_id, payload_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(draft_id) DO UPDATE SET
+           farmer_id = excluded.farmer_id,
+           plot_id = excluded.plot_id,
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`,
+        String(draftId), String(farmerId), plotId == null ? null : String(plotId), serialized, now, now,
+      );
+      return { draftId: String(draftId), updatedAt: now };
+    }));
+  }
+
+  async savePlotAndDeleteMappingDraft(plot, mappingDraftId, farmerId, expectExisting = false) {
+    if (!plot || typeof plot !== 'object' || !plot.plot_id || !farmerId || !plot.farmer_id || String(plot.farmer_id) !== String(farmerId)) {
+      throw new Error('mapping_plot_scope_required');
+    }
+    if (mappingDraftId != null && !String(mappingDraftId).trim()) throw new Error('mapping_draft_scope_required');
+
+    const plotQuery = new SQLiteQuery(this, 'plots');
+    plotQuery._assertColumns(plot);
+    const plotId = String(plot.plot_id);
+    const ownerId = String(farmerId);
+    const now = new Date().toISOString();
+
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const current = await txn.getFirstAsync(
+        'SELECT * FROM "plots" WHERE "plot_id" = ? AND "farmer_id" = ? LIMIT 1',
+        plotId,
+        ownerId,
+      );
+      if (!current) {
+        const conflicting = await txn.getFirstAsync(
+          'SELECT farmer_id FROM "plots" WHERE "plot_id" = ? LIMIT 1',
+          plotId,
+        );
+        if (conflicting) throw new Error('mapping_plot_scope_mismatch');
+        if (expectExisting) throw new Error('mapping_plot_not_found');
+
+        const row = {
+          ...plot,
+          plot_id: plotId,
+          farmer_id: ownerId,
+          version: plot.version || 1,
+          created_at: plot.created_at || now,
+          updated_at: plot.updated_at || now,
+        };
+        const keys = Object.keys(row);
+        const sql = `INSERT INTO "plots" (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+        await txn.runAsync(sql, ...keys.map((key) => row[key]));
+        await plotQuery._enqueue(txn, row, 'CREATE');
+      } else {
+        const row = {
+          ...current,
+          ...plot,
+          plot_id: plotId,
+          farmer_id: ownerId,
+          version: (current.version || 1) + 1,
+          created_at: current.created_at,
+          updated_at: plot.updated_at || now,
+        };
+        const keys = Object.keys(row).filter((key) => key !== 'plot_id');
+        const sql = `UPDATE "plots" SET ${keys.map((key) => `${quote(key)} = ?`).join(', ')} WHERE "plot_id" = ? AND "farmer_id" = ?`;
+        const result = await txn.runAsync(sql, ...keys.map((key) => row[key]), plotId, ownerId);
+        if (result.changes !== 1) throw new Error('mapping_plot_save_conflict');
+        await plotQuery._enqueue(txn, row, 'UPDATE');
+      }
+
+      if (mappingDraftId) {
+        await txn.runAsync(
+          'DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?',
+          String(mappingDraftId),
+          ownerId,
+        );
+      }
+      return { plotId, farmerId: ownerId, action: current ? 'UPDATE' : 'CREATE' };
+    }));
+  }
+
+  async loadMappingDraft(draftId, farmerId) {
+    if (!draftId || !farmerId) throw new Error('mapping_draft_scope_required');
+    return this._run(async (database) => {
+      const row = await database.getFirstAsync(
+        'SELECT draft_id, farmer_id, plot_id, payload_json, created_at, updated_at FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ? LIMIT 1',
+        String(draftId), String(farmerId),
+      );
+      if (!row) return null;
+      let payload;
+      try {
+        payload = JSON.parse(row.payload_json);
+      } catch {
+        throw new Error('mapping_draft_corrupt');
+      }
+      return { ...row, payload };
+    });
+  }
+
+  async deleteMappingDraft(draftId, farmerId) {
+    if (!draftId || !farmerId) throw new Error('mapping_draft_scope_required');
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const result = await txn.runAsync('DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?', String(draftId), String(farmerId));
+      return result.changes;
+    }));
+  }
+
+  async initialize() {
+    await this._run(async () => true);
+  }
+
+  async close() {
+    const pending = this._databasePromise;
+    this._databasePromise = null;
+    if (pending) {
+      const database = await pending;
+      await database.closeAsync();
+    }
+  }
+
+  async _run(operation) {
+    const database = await this._open();
+    return operation(database);
+  }
+
+  async _open() {
+    if (!this._databaseName) throw new Error('database_scope_required');
+    if (!this._databasePromise) {
+      this._databasePromise = (async () => {
+        const database = await SQLite.openDatabaseAsync(this._databaseName);
+        await database.execAsync('PRAGMA foreign_keys = ON;');
+        for (const definition of Object.values(TABLES)) await database.execAsync(definition.sql);
+        await database.execAsync(`CREATE TABLE IF NOT EXISTS mapping_drafts (draft_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL, plot_id TEXT, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+        // Upgrade databases created by earlier app versions without discarding
+        // local records. The version is server-owned after the first sync.
+        for (const tableName of ['farmers', 'plots', 'surveys']) {
+          const columns = await database.getAllAsync(`PRAGMA table_info(\"${tableName}\")`);
+          if (!columns.some((column) => column.name === 'version')) {
+            await database.execAsync(`ALTER TABLE \"${tableName}\" ADD COLUMN version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`);
+          }
+        }
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_sync_queue_status_priority ON sync_queue(status, priority, created_at);')
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_evidence_queue_status_created ON evidence_queue(status, created_at);');
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_surveys_farmer ON surveys(farmer_id);');
+        await database.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+        return database;
+      })().catch((error) => {
+        this._databasePromise = null;
+        throw error;
+      });
+    }
+    return this._databasePromise;
+  }
+}
+
+export const db = new MobileDatabase();
+export const farmerTable = TABLES.farmers;
+export const plotTable = TABLES.plots;
+export const surveyTable = TABLES.surveys;
+export const syncQueueTable = TABLES.sync_queue;
+export const evidenceQueueTable = TABLES.evidence_queue;
+export const auditLogTable = TABLES.audit_log;

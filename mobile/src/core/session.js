@@ -8,6 +8,7 @@ const TOKEN_KEY = 'agri.auth.access_token';
 const REFRESH_TOKEN_KEY = 'agri.auth.refresh_token';
 const PROJECT_KEY = 'agri.active_project_id';
 const DEVICE_KEY = 'agri.device_id';
+const USER_KEY = 'agri.auth.user_id';
 
 function createDeviceId() {
   const bytes = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
@@ -35,10 +36,15 @@ export async function clearAuthSession() {
     SecureStore.deleteItemAsync(TOKEN_KEY),
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
     AsyncStorage.removeItem(PROJECT_KEY),
+    AsyncStorage.removeItem(USER_KEY),
   ]);
 }
 
 export function getProjectId() { return AsyncStorage.getItem(PROJECT_KEY); }
+export function getUserId() { return AsyncStorage.getItem(USER_KEY); }
+export function setUserId(userId) {
+  return userId ? AsyncStorage.setItem(USER_KEY, String(userId)) : AsyncStorage.removeItem(USER_KEY);
+}
 export function setProjectId(projectId) {
   return projectId ? AsyncStorage.setItem(PROJECT_KEY, String(projectId)) : AsyncStorage.removeItem(PROJECT_KEY);
 }

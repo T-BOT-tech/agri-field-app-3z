@@ -2,16 +2,50 @@
   "expo": {
     "name": "Agri Field App",
     "slug": "agri-field-app",
-    "owner": "Afri-Chain",
+    "owner": "agri-field",
     "version": "1.0.0",
-    "sdkVersion": "51.0.0",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "scheme": "agrifield",
+    "newArchEnabled": true,
     "android": {
       "package": "com.africhain.agrifieldapp"
     },
     "ios": {
       "bundleIdentifier": "com.africhain.agrifieldapp"
+    },
+    "plugins": [
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Agri Field to use the camera to scan farmer QR codes and capture field evidence.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Agri Field to record GPS coordinates for farms, plots, and field surveys."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Agri Field to select photos used as field evidence.",
+          "cameraPermission": "Allow Agri Field to capture photos used as field evidence.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ac9ec09b-e730-4672-a8d6-bc8dc95792eb"
+      }
     }
   }
 }

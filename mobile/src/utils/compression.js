@@ -4,7 +4,7 @@
 // byte budget (~150KB), then returns both the local file uri and a base64
 // payload so callers can persist whichever they need.
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 const TARGET_BYTES = 150 * 1024; // ~150KB
 const MIN_WIDTH = 480; // don't shrink below this to keep photos legible

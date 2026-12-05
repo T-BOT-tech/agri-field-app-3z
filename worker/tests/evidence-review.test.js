@@ -21,10 +21,12 @@ function mockEnv({ memberRole = 'REVIEWER', evidenceStatus = 'PENDING', conflict
         return {
           bind(...args) {
             return {
+              sql,
+              args,
               async first() {
                 if (sql.includes('FROM projects')) return { id: args[0], organization_id: 'org-1', status: 'ACTIVE' };
                 if (sql.includes('FROM project_members')) return { role: memberRole, status: 'ACTIVE' };
-                if (sql.includes('FROM evidence')) return { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', status: evidenceStatus };
+                if (sql.includes('FROM evidence')) return { evidence_id: 'ev-1', organization_id: 'org-1', project_id: 'project-1', status: evidenceStatus, uploaded_at: '2026-12-01T00:00:00.000Z' };
                 if (sql.includes('FROM conflicts')) return { conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1', resolution_status: conflictStatus, entity_type: 'PLOT', entity_id: 'plot-1' };
                 return null;
               },
@@ -33,6 +35,10 @@ function mockEnv({ memberRole = 'REVIEWER', evidenceStatus = 'PENDING', conflict
             };
           },
         };
+      },
+      async batch(statements) {
+        for (const statement of statements) writes.push({ sql: statement.sql, args: statement.args });
+        return statements.map(() => ({ meta: { changes: 1 } }));
       },
     },
     EVIDENCE: { async put() { return { etag: 'etag-1' }; }, async get() { return null; } },
@@ -47,6 +53,33 @@ const baseContext = { userId: 'user-1', organizationId: 'org-1', role: 'REVIEWER
 describe('evidence review authorization', () => {
   it('blocks a field agent from changing evidence review status', async () => {
     const context = { ...baseContext, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/evidence/ev-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      request('PUT', target, { status: 'VERIFIED' }),
+      mockEnv({ memberRole: 'FIELD_AGENT' }),
+      context,
+      target,
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  it('uses project membership role rather than the account-level role for review access', async () => {
+    const context = { ...baseContext, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/evidence/ev-1?project_id=project-1');
+    const env = mockEnv({ memberRole: 'REVIEWER' });
+    const response = await handleEvidenceConflictApi(
+      request('PUT', target, { status: 'VERIFIED' }),
+      env,
+      context,
+      target,
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it('does not let an account-level reviewer role override field-agent project membership', async () => {
+    const context = { ...baseContext, role: 'REVIEWER' };
     const target = url('/api/v1/evidence/ev-1?project_id=project-1');
     const response = await handleEvidenceConflictApi(
       request('PUT', target, { status: 'VERIFIED' }),
@@ -89,7 +122,7 @@ describe('conflict resolution authorization', () => {
     expect(response.status).toBe(403);
   });
 
-  it('allows a reviewer to resolve an open conflict once', async () => {
+  it('does not close a conflict using an ACCEPTED label without applying incoming data', async () => {
     const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
     const env = mockEnv({ conflictStatus: 'OPEN' });
     const response = await handleEvidenceConflictApi(
@@ -99,13 +132,10 @@ describe('conflict resolution authorization', () => {
       target,
     );
 
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.conflict_id).toBe('conflict-1');
-    expect(body.resolution_status).toBe('ACCEPTED');
-    expect(body.resolved_by).toBe('user-1');
-    expect(env._writes.some(({ sql }) => sql.includes("resolution_status = 'OPEN'"))).toBe(true);
-    expect(env._writes.some(({ sql }) => sql.includes('INSERT INTO audit_log'))).toBe(true);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'resolution_action_not_supported' });
+    expect(env._writes.some(({ sql }) => sql.includes('UPDATE conflicts SET'))).toBe(false);
+    expect(env._writes.some(({ sql }) => sql.includes('INSERT INTO audit_log'))).toBe(false);
   });
 
   it('rejects a second resolution of an already resolved conflict', async () => {

@@ -4,8 +4,11 @@ import { OfflineSyncManager } from './sync-manager';
 function makeDb(item) {
   const updates = [];
   const query = vi.fn((table) => ({
-    find: vi.fn(async () => table === 'sync_queue' ? [item] : []),
-    update: vi.fn(async (where, values) => updates.push({ table, where, values })),
+    find: vi.fn(async (where = {}) => table === 'sync_queue' && item.status === where.status ? [item] : []),
+    update: vi.fn(async (where, values) => {
+      updates.push({ table, where, values });
+      if (table === 'sync_queue' && where.queue_id === item.queue_id) Object.assign(item, values);
+    }),
   }));
   return { query, syncEndpoint: 'https://worker.example/api/sync/ingest', updates };
 }
@@ -25,7 +28,7 @@ describe('OfflineSyncManager', () => {
       idempotency_key: 'sync-key-42',
     };
     const db = makeDb(item);
-    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-1', version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     const manager = new OfflineSyncManager(db, {
       getAuthToken: async () => 'jwt-token',
@@ -60,7 +63,7 @@ describe('OfflineSyncManager', () => {
       status: 'PENDING',
     };
     const db = makeDb(item);
-    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-1', version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     const manager = new OfflineSyncManager(db, {
       getAuthToken: async () => 'jwt-token',
@@ -107,8 +110,81 @@ describe('OfflineSyncManager', () => {
       conflictId: 'conflict-123',
     }));
     expect(db.updates).toContainEqual(expect.objectContaining({
-      values: expect.objectContaining({ status: 'FAILED', last_error: 'conflict:conflict-123' }),
+      values: expect.objectContaining({ status: 'CONFLICT', last_error: 'conflict:conflict-123' }),
     }));
+  });
+
+  it('keeps HTTP 202 RECEIVED separate from confirmed synchronization', async () => {
+    const item = { queue_id: 11, entity_type: 'FARMER', entity_id: 'farmer-11', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-11' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'RECEIVED', event_id: 'event-11' }), { status: 202 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'RECEIVED', last_error: 'event:event-11' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('persists server REJECTED responses without marking the local entity synced', async () => {
+    const item = { queue_id: 12, entity_type: 'FARMER', entity_id: 'farmer-12', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-12' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'REJECTED', reason: 'reference_not_found' }), { status: 422 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'REJECTED', last_error: 'reference_not_found' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('does not treat an unrecognized successful HTTP response as applied', async () => {
+    const item = { queue_id: 13, entity_type: 'FARMER', entity_id: 'farmer-13', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'sync-key-13' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'PENDING', retry_count: 1, last_error: 'sync_response_unconfirmed' }) }));
+    expect(db.updates.some(update => update.table === 'farmers' && update.values.sync_status === 'SYNCED')).toBe(false);
+  });
+
+  it('recovers PROCESSING rows after an app interruption and retries with the same idempotency key', async () => {
+    const item = { queue_id: 21, entity_type: 'FARMER', entity_id: 'farmer-21', payload_json: '{}', priority: 1, retry_count: 0, status: 'PROCESSING', idempotency_key: 'stable-key-21', updated_at: '2026-12-01T00:00:00.000Z' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-21' }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('stable-key-21');
+    expect(db.updates).toContainEqual(expect.objectContaining({ values: expect.objectContaining({ status: 'PENDING', last_error: 'recovered_after_interruption' }) }));
+    expect(item.status).toBe('SYNCED');
+  });
+
+  it('does not reclaim a recently PROCESSING row that may belong to an active sync cycle', async () => {
+    const item = { queue_id: 24, entity_type: 'FARMER', entity_id: 'farmer-24', payload_json: '{}', priority: 1, retry_count: 0, status: 'PROCESSING', idempotency_key: 'stable-key-24', updated_at: new Date().toISOString() };
+    const db = makeDb(item);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', processingRecoveryAfterMs: 120_000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(item.status).toBe('PROCESSING');
+  });
+
+  it('replays stale RECEIVED events with the original idempotency key', async () => {
+    const item = { queue_id: 22, entity_type: 'PLOT', entity_id: 'plot-22', payload_json: '{}', priority: 1, retry_count: 0, status: 'RECEIVED', idempotency_key: 'stable-key-22', last_error: 'event:event-22', updated_at: '2026-11-30T00:00:00.000Z' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-22', version: 2 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', receivedRetryAfterMs: 1000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('stable-key-22');
+    expect(item.status).toBe('SYNCED');
+  });
+
+  it('does not replay a recently received event before the reconciliation delay', async () => {
+    const item = { queue_id: 23, entity_type: 'FARMER', entity_id: 'farmer-23', payload_json: '{}', priority: 1, retry_count: 0, status: 'RECEIVED', idempotency_key: 'stable-key-23', last_error: 'event:event-23', updated_at: new Date().toISOString() };
+    const db = makeDb(item);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', receivedRetryAfterMs: 60_000 });
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(item.status).toBe('RECEIVED');
   });
 
   it('stops on missing auth context instead of sending an unauthenticated request', async () => {
@@ -135,5 +211,79 @@ describe('OfflineSyncManager', () => {
 
     expect(global.fetch).not.toHaveBeenCalled();
     expect(onAuthRequired).toHaveBeenCalled();
+  });
+  
+  it('persists the server-owned version returned by a successful sync', async () => {
+    const item = { queue_id: 31, entity_type: 'FARMER', entity_id: 'farmer-31', payload_json: '{"farmer_id":"farmer-31","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'stable-version-31' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-31', version: 7 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'farmers',
+      where: { farmer_id: 'farmer-31' },
+      values: { sync_status: 'SYNCED', version: 7 },
+    }));
+  });
+
+  it('does not persist a malformed server version', async () => {
+    const item = { queue_id: 32, entity_type: 'FARMER', entity_id: 'farmer-32', payload_json: '{}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'stable-version-32' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-32', version: '8' }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'farmers',
+      where: { farmer_id: 'farmer-32' },
+      values: { sync_status: 'SYNCED' },
+    }));
+  });
+});
+
+
+describe('sync manager shutdown', () => {
+  it('waits for an active sync cycle before allowing a database scope switch', async () => {
+    const manager = new OfflineSyncManager({});
+    manager._isSyncing = true;
+    let completed = false;
+    const waiting = manager.stopAndWait().then(() => { completed = true; });
+    await Promise.resolve();
+    expect(completed).toBe(false);
+    const waiters = manager._idleWaiters.splice(0);
+    manager._isSyncing = false;
+    waiters.forEach(resolve => resolve());
+    await waiting;
+    expect(completed).toBe(true);
+  });
+
+  it('cancels scheduled retries when background sync is stopped', () => {
+    const manager = new OfflineSyncManager({});
+    const timer = setTimeout(() => {}, 60000);
+    manager._retryTimers.add(timer);
+    manager.stopBackgroundSync();
+    expect(manager._retryTimers.size).toBe(0);
+  });
+});
+
+
+describe('sync manager shutdown race protection', () => {
+  it('does not start a queued sync cycle after shutdown begins', async () => {
+    const manager = new OfflineSyncManager({ query: vi.fn() });
+    manager.stopBackgroundSync();
+    await manager.runSyncCycle();
+    expect(manager.db.query).not.toHaveBeenCalled();
+  });
+
+  it('re-enables sync only when the next authenticated workspace starts', () => {
+    const manager = new OfflineSyncManager({ query: vi.fn() });
+    manager.stopBackgroundSync();
+    expect(manager._stopping).toBe(true);
+    manager.startBackgroundSync();
+    expect(manager._stopping).toBe(false);
+    manager.stopBackgroundSync();
   });
 });

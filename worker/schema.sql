@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS organizations (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'ARCHIVED')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -16,8 +16,8 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT,
   phone TEXT,
-  role TEXT NOT NULL DEFAULT 'VIEWER',
-  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  role TEXT NOT NULL DEFAULT 'VIEWER' CHECK (role IN ('OWNER', 'ADMIN', 'MANAGER', 'FIELD_AGENT', 'REVIEWER', 'VIEWER')),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INVITED', 'DISABLED')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (organization_id, email)
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT NOT NULL,
   project_type TEXT NOT NULL DEFAULT 'AGRICULTURE',
   configuration_json TEXT NOT NULL DEFAULT '{}',
-  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PAUSED', 'ARCHIVED')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -37,8 +37,8 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE TABLE IF NOT EXISTS project_members (
   project_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
-  role TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  role TEXT NOT NULL CHECK (role IN ('MANAGER', 'FIELD_AGENT', 'REVIEWER', 'VIEWER')),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INVITED', 'REMOVED')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (project_id, user_id)
@@ -187,19 +187,19 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE TABLE IF NOT EXISTS sync_events (
   sync_event_id TEXT PRIMARY KEY,
-  idempotency_key TEXT NOT NULL UNIQUE,
+  idempotency_key TEXT NOT NULL,
   organization_id TEXT NOT NULL,
   project_id TEXT,
   actor_id TEXT,
   device_id TEXT,
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
-  operation TEXT NOT NULL,
+  operation TEXT NOT NULL CHECK (operation IN ('CREATE', 'UPDATE', 'DELETE')),
   client_version TEXT,
   payload_json TEXT NOT NULL,
   received_at TEXT NOT NULL DEFAULT (datetime('now')),
   applied_at TEXT,
-  status TEXT NOT NULL DEFAULT 'RECEIVED',
+  status TEXT NOT NULL DEFAULT 'RECEIVED' CHECK (status IN ('RECEIVED', 'APPLIED', 'REJECTED', 'CONFLICT')),
   error_json TEXT
 );
 
@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS conflicts (
   incoming_version INTEGER,
   current_payload_json TEXT,
   incoming_payload_json TEXT NOT NULL,
-  resolution_status TEXT NOT NULL DEFAULT 'OPEN',
+  resolution_status TEXT NOT NULL DEFAULT 'OPEN' CHECK (resolution_status IN ('OPEN', 'ACCEPTED', 'REJECTED', 'MERGED')),
   resolved_by TEXT,
   resolved_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -236,7 +236,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   longitude REAL,
   accuracy_meters REAL,
   metadata_json TEXT NOT NULL DEFAULT '{}',
-  status TEXT NOT NULL DEFAULT 'PENDING',
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'VERIFIED', 'REJECTED')),
   content_type TEXT,
   content_length INTEGER,
   storage_etag TEXT,
@@ -259,5 +259,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_idempotency ON sync_queue(idemp
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_log(organization_id, project_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sync_events_entity ON sync_events(organization_id, project_id, entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_sync_events_status ON sync_events(status, received_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_events_tenant_idempotency ON sync_events(organization_id, COALESCE(project_id, ''), idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_conflicts_open ON conflicts(organization_id, project_id, resolution_status);
 CREATE INDEX IF NOT EXISTS idx_evidence_entity ON evidence(organization_id, project_id, entity_type, entity_id);
