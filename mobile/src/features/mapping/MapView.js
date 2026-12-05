@@ -21,6 +21,7 @@ import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
 import { parsePlotBoundaryGeoJSON } from './plot-geometry';
 import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
+import { createGenerationGuard } from './lifecycle-guard';
 
 // Temporary development style only. Select and validate a production style/tile
 // provider, attribution and offline rights before a production release.
@@ -63,6 +64,10 @@ export default function MapViewScreen({ route }) {
 
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
+  const routeGenerationGuardRef = useRef(null);
+  if (!routeGenerationGuardRef.current) routeGenerationGuardRef.current = createGenerationGuard();
+  const gpsStartGenerationGuardRef = useRef(null);
+  if (!gpsStartGenerationGuardRef.current) gpsStartGenerationGuardRef.current = createGenerationGuard();
   const draftSaveQueueRef = useRef(Promise.resolve());
   const draftSavePausedRef = useRef(false);
   const loadedDraftIdRef = useRef(null);
@@ -96,13 +101,23 @@ export default function MapViewScreen({ route }) {
   }, [coordinates]);
 
   const stopGpsSubscription = () => {
-    gpsSubscriptionRef.current?.remove();
+    // Invalidate permission/subscription requests that have not resolved yet.
+    gpsStartGenerationGuardRef.current.invalidateCurrent();
+    const subscription = gpsSubscriptionRef.current;
     gpsSubscriptionRef.current = null;
+    subscription?.remove();
   };
 
   const startGpsCapture = async ({ resume = false } = {}) => {
+    const routeGeneration = routeGenerationGuardRef.current.current();
+    const startGeneration = gpsStartGenerationGuardRef.current.begin();
+    const isCurrentRequest = () =>
+      routeGenerationGuardRef.current.isCurrent(routeGeneration) &&
+      gpsStartGenerationGuardRef.current.isCurrent(startGeneration);
+
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (!isCurrentRequest()) return;
       if (permission.status !== 'granted') {
         setLocationError('Location permission is off. GPS perimeter recording is unavailable; manual map drawing still works.');
         return;
@@ -119,9 +134,12 @@ export default function MapViewScreen({ route }) {
       setIsDrawing(false);
       setLocationError('');
       setGpsCaptureStatus('RECORDING');
-      gpsSubscriptionRef.current = await Location.watchPositionAsync(
+
+      const subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 1, timeInterval: 2000 },
         (location) => {
+          // Native callbacks may arrive after pause, navigation, or route reuse.
+          if (!isCurrentRequest()) return;
           const fix = normalizeGpsFix(location);
           if (!fix) return;
           const previous = gpsTraceRef.current;
@@ -135,7 +153,16 @@ export default function MapViewScreen({ route }) {
           });
         },
       );
+
+      // The route can change while the native subscription promise is pending.
+      // Never attach that old subscription to the newly displayed plot.
+      if (!isCurrentRequest()) {
+        subscription?.remove();
+        return;
+      }
+      gpsSubscriptionRef.current = subscription;
     } catch (error) {
+      if (!isCurrentRequest()) return;
       stopGpsSubscription();
       setGpsCaptureStatus(resume && gpsTraceRef.current.length ? 'PAUSED' : 'IDLE');
       setLocationError(`GPS recording could not start: ${String(error?.message || error)}. Manual drawing remains available.`);
@@ -158,6 +185,7 @@ export default function MapViewScreen({ route }) {
   // SQLite database. Drafts are local-only and never enter the sync queue.
   useEffect(() => {
     if (!draftReady || !draftId || draftSavePausedRef.current || loadedDraftIdRef.current !== draftId) return;
+    const routeGeneration = routeGenerationGuardRef.current.current();
     const payload = {
       coordinates,
       gpsTrace,
@@ -172,7 +200,10 @@ export default function MapViewScreen({ route }) {
     // never finish after a newer snapshot and replace it with stale geometry.
     draftSaveQueueRef.current = draftSaveQueueRef.current
       .catch(() => {})
-      .then(() => db.saveMappingDraft(draftId, farmerId, plotId || null, payload))
+      .then(() => {
+        if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return undefined;
+        return db.saveMappingDraft(draftId, farmerId, plotId || null, payload);
+      })
       .catch((error) => {
         console.warn('[MapView] Mapping draft autosave failed:', error);
         setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
@@ -190,7 +221,9 @@ export default function MapViewScreen({ route }) {
   }, [navigation]);
 
   const requestCurrentLocation = async () => {
+    const routeGeneration = routeGenerationGuardRef.current.current();
     const permission = await Location.requestForegroundPermissionsAsync();
+    if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
     if (permission.status !== 'granted') {
       setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
       return;
@@ -199,6 +232,7 @@ export default function MapViewScreen({ route }) {
       accuracy: Location.Accuracy.Balanced,
       timeInterval: 10000,
     });
+    if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
     const { latitude, longitude } = location.coords;
     setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
     setLocationError('');
@@ -206,6 +240,7 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => {
     let active = true;
+    const routeGeneration = routeGenerationGuardRef.current.begin();
     loadedDraftIdRef.current = null;
     draftSavePausedRef.current = false;
     stopGpsSubscription();
@@ -218,6 +253,7 @@ export default function MapViewScreen({ route }) {
     setIsDrawing(false);
     setSelectedVertex(null);
     setMovingVertex(false);
+    setSaving(false);
     setLocationError('');
     setDraftReady(false);
 
@@ -302,7 +338,11 @@ export default function MapViewScreen({ route }) {
 
     void loadSavedPlot();
     void loadCurrentLocation();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      routeGenerationGuardRef.current.invalidate(routeGeneration);
+      stopGpsSubscription();
+    };
   }, [draftId, farmerId, plotId]);
 
   // Camera changes are independent of GPS acquisition and only run after the
@@ -365,6 +405,7 @@ export default function MapViewScreen({ route }) {
   };
 
   const handleFinishDrawing = async () => {
+    const routeGeneration = routeGenerationGuardRef.current.current();
     if (coordinates.length < 3) {
       Alert.alert('Not Enough Points', 'Please add at least 3 points to form a polygon.');
       return;
@@ -401,6 +442,7 @@ export default function MapViewScreen({ route }) {
       // an in-flight autosave can recreate a draft after that deletion.
       draftSavePausedRef.current = true;
       await draftSaveQueueRef.current;
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
 
       navigation.navigate('FarmerForm', {
         plotData: {
@@ -418,14 +460,16 @@ export default function MapViewScreen({ route }) {
       console.error('[MapView] Boundary validation failed:', error);
       Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
-      setSaving(false);
+      if (routeGenerationGuardRef.current.isCurrent(routeGeneration)) setSaving(false);
     }
   };
 
   const captureExistingPlotEvidence = async () => {
     if (!plotId) return;
+    const routeGeneration = routeGenerationGuardRef.current.current();
     try {
       const plot = await db.query('plots').findOne({ plot_id: plotId });
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
       if (!plot) {
         Alert.alert('Plot', 'Plot record was not found offline.');
         return;
