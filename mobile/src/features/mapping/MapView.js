@@ -89,6 +89,8 @@ export default function MapViewScreen({ route }) {
   const [draftReady, setDraftReady] = useState(false);
   const [draftLoadError, setDraftLoadError] = useState('');
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
+  const [draftSaveError, setDraftSaveError] = useState('');
+  const failedDraftSaveRef = useRef(null);
 
   const boundaryData = useMemo(() => {
     let geometry = null;
@@ -184,6 +186,42 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => () => stopGpsSubscription(), []);
 
+  const enqueueDraftSave = (payload, routeGeneration) => {
+    const targetDraftId = draftId;
+    const targetFarmerId = farmerId;
+    const targetPlotId = plotId || null;
+    const isCurrent = () => routeGenerationGuardRef.current.isCurrent(routeGeneration) &&
+      loadedDraftIdRef.current === targetDraftId;
+
+    draftSaveQueueRef.current = draftSaveQueueRef.current
+      .catch(() => {})
+      .then(async () => {
+        if (!isCurrent() || draftSavePausedRef.current) return;
+        await db.saveMappingDraft(targetDraftId, targetFarmerId, targetPlotId, payload);
+        if (!isCurrent()) return;
+        const failed = failedDraftSaveRef.current;
+        if (failed?.draftId === targetDraftId && failed?.routeGeneration === routeGeneration) {
+          failedDraftSaveRef.current = null;
+        }
+        setDraftSaveError('');
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        console.warn('[MapView] Mapping draft autosave failed:', error);
+        failedDraftSaveRef.current = { draftId: targetDraftId, routeGeneration, payload };
+        setDraftSaveError('Draft autosave failed. Retry saving before leaving this screen.');
+      });
+    return draftSaveQueueRef.current;
+  };
+
+  const retryDraftSave = () => {
+    const failed = failedDraftSaveRef.current;
+    if (!failed || draftSavePausedRef.current || loadedDraftIdRef.current !== failed.draftId ||
+      !routeGenerationGuardRef.current.isCurrent(failed.routeGeneration)) return;
+    setDraftSaveError('');
+    void enqueueDraftSave(failed.payload, failed.routeGeneration);
+  };
+
   // Persist the working geometry and GPS provenance in the active user's/project's
   // SQLite database. Drafts are local-only and never enter the sync queue.
   useEffect(() => {
@@ -201,17 +239,7 @@ export default function MapViewScreen({ route }) {
     };
     // Serialize writes for this screen so a slower earlier SQLite write can
     // never finish after a newer snapshot and replace it with stale geometry.
-    draftSaveQueueRef.current = draftSaveQueueRef.current
-      .catch(() => {})
-      .then(() => {
-        if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return undefined;
-        return db.saveMappingDraft(draftId, farmerId, plotId || null, payload);
-      })
-      .catch((error) => {
-        if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-        console.warn('[MapView] Mapping draft autosave failed:', error);
-        setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
-      });
+    void enqueueDraftSave(payload, routeGeneration);
   }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
 
   // The mapping screen stays mounted underneath FarmerForm. Pause autosaves
@@ -267,6 +295,8 @@ export default function MapViewScreen({ route }) {
     setLocationError('');
     setDraftReady(false);
     setDraftLoadError('');
+    setDraftSaveError('');
+    failedDraftSaveRef.current = null;
 
     async function loadSavedPlot() {
       try {
@@ -454,6 +484,12 @@ export default function MapViewScreen({ route }) {
       draftSavePausedRef.current = true;
       await draftSaveQueueRef.current;
       if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
+      if (failedDraftSaveRef.current?.draftId === draftId &&
+        failedDraftSaveRef.current?.routeGeneration === routeGeneration) {
+        draftSavePausedRef.current = false;
+        setDraftSaveError('The latest boundary could not be saved. Retry the draft save before continuing.');
+        return;
+      }
 
       navigation.navigate('FarmerForm', {
         plotData: {
@@ -575,6 +611,15 @@ export default function MapViewScreen({ route }) {
       {mapStyleError ? (
         <View testID="field-boundary-map-error" style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{mapStyleError}</Text>
+        </View>
+      ) : null}
+
+      {draftSaveError ? (
+        <View testID="field-boundary-draft-save-notice" style={styles.locationNotice}>
+          <Text style={styles.locationNoticeText}>{draftSaveError}</Text>
+          <TouchableOpacity testID="field-boundary-retry-draft-save" onPress={retryDraftSave}>
+            <Text style={styles.locationRetry}>Retry draft save</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 
