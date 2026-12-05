@@ -314,13 +314,6 @@ export default function MapViewScreen({ route }) {
       } catch (error) {
         if (active) {
           console.error('[MapView] Mapping draft or plot load failed:', error);
-          setLocationError('A saved mapping draft could not be restored. Your existing plot remains unchanged.');
-          loadedDraftIdRef.current = draftId;
-          setDraftReady(true);
-        }
-      } catch (error) {
-        if (active) {
-          console.error('[MapView] Mapping draft or plot load failed:', error);
           loadedDraftIdRef.current = null;
           setDraftReady(false);
           setDraftLoadError('A saved boundary could not be restored. Your saved draft is protected; retry before editing.');
