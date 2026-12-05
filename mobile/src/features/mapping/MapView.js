@@ -64,6 +64,8 @@ export default function MapViewScreen({ route }) {
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
   const draftSaveQueueRef = useRef(Promise.resolve());
+  const draftSavePausedRef = useRef(false);
+  const loadedDraftIdRef = useRef(null);
   const gpsTraceRef = useRef([]);
   const [gpsTrace, setGpsTrace] = useState([]);
   const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
@@ -155,7 +157,7 @@ export default function MapViewScreen({ route }) {
   // Persist the working geometry and GPS provenance in the active user's/project's
   // SQLite database. Drafts are local-only and never enter the sync queue.
   useEffect(() => {
-    if (!draftReady || !draftId) return;
+    if (!draftReady || !draftId || draftSavePausedRef.current || loadedDraftIdRef.current !== draftId) return;
     const payload = {
       coordinates,
       gpsTrace,
@@ -177,6 +179,16 @@ export default function MapViewScreen({ route }) {
       });
   }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
 
+  // The mapping screen stays mounted underneath FarmerForm. Pause autosaves
+  // before handing the draft to the atomic plot-save/delete transaction, then
+  // resume them if the operator returns to the map to continue editing.
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      draftSavePausedRef.current = false;
+    });
+    return unsubscribe;
+  }, [navigation]);
+
   const requestCurrentLocation = async () => {
     const permission = await Location.requestForegroundPermissionsAsync();
     if (permission.status !== 'granted') {
@@ -194,6 +206,8 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => {
     let active = true;
+    loadedDraftIdRef.current = null;
+    setDraftReady(false);
 
     async function loadSavedPlot() {
       try {
@@ -212,7 +226,9 @@ export default function MapViewScreen({ route }) {
             setMovingVertex(Boolean(payload.movingVertex));
             // A process restart must never silently resume location tracking.
             setGpsCaptureStatus(payload.gpsCaptureStatus === 'RECORDING' ? 'PAUSED' : (payload.gpsCaptureStatus || 'IDLE'));
-            setDraftReady(true);
+            loadedDraftIdRef.current = draftId;
+            loadedDraftIdRef.current = draftId;
+          setDraftReady(true);
             return;
           }
         }
@@ -233,7 +249,10 @@ export default function MapViewScreen({ route }) {
             }
           }
         }
-        if (active) setDraftReady(true);
+        if (active) {
+          loadedDraftIdRef.current = draftId;
+          setDraftReady(true);
+        }
       } catch (error) {
         if (active) {
           console.error('[MapView] Mapping draft or plot load failed:', error);
@@ -272,7 +291,7 @@ export default function MapViewScreen({ route }) {
     void loadSavedPlot();
     void loadCurrentLocation();
     return () => { active = false; };
-  }, [plotId]);
+  }, [draftId, farmerId, plotId]);
 
   // Camera changes are independent of GPS acquisition and only run after the
   // native map view has mounted and its style has become available.
@@ -364,6 +383,12 @@ export default function MapViewScreen({ route }) {
         properties: { capture },
         geometry: { type: 'Polygon', coordinates: [closedCoords] },
       };
+
+      // Drain the last serialized draft write before FarmerForm saves the plot
+      // and deletes this draft in one SQLite transaction. Without this barrier,
+      // an in-flight autosave can recreate a draft after that deletion.
+      draftSavePausedRef.current = true;
+      await draftSaveQueueRef.current;
 
       navigation.navigate('FarmerForm', {
         plotData: {
