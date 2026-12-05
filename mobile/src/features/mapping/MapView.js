@@ -458,6 +458,7 @@ export default function MapViewScreen({ route }) {
         mappingDraftId: draftId,
       });
     } catch (error) {
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
       console.error('[MapView] Boundary validation failed:', error);
       Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
@@ -481,6 +482,7 @@ export default function MapViewScreen({ route }) {
         evidenceType: 'PHOTO',
       });
     } catch (error) {
+      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
       Alert.alert('Plot', 'The saved plot could not be opened on this device.');
     }
   };
