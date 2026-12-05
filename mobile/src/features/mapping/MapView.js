@@ -227,8 +227,7 @@ export default function MapViewScreen({ route }) {
             // A process restart must never silently resume location tracking.
             setGpsCaptureStatus(payload.gpsCaptureStatus === 'RECORDING' ? 'PAUSED' : (payload.gpsCaptureStatus || 'IDLE'));
             loadedDraftIdRef.current = draftId;
-            loadedDraftIdRef.current = draftId;
-          setDraftReady(true);
+            setDraftReady(true);
             return;
           }
         }
@@ -257,6 +256,7 @@ export default function MapViewScreen({ route }) {
         if (active) {
           console.error('[MapView] Mapping draft or plot load failed:', error);
           setLocationError('A saved mapping draft could not be restored. Your existing plot remains unchanged.');
+          loadedDraftIdRef.current = draftId;
           setDraftReady(true);
         }
       }
