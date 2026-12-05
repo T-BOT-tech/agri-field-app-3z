@@ -1,13 +1,27 @@
 name: Deploy Cloudflare Worker
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm_production_deploy:
+        description: "Confirm that this manually requested run is authorized to deploy the production Worker"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agri-field-worker-production-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy == true }}
     runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -15,21 +29,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 24.22.1
 
-      - name: Install Wrangler
-        run: npm install -g wrangler
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
 
-      - name: Apply D1 migrations
-        working-directory: worker
-        run: wrangler d1 migrations apply agri-field-db --remote
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
 
-      - name: Deploy Worker
-        working-directory: worker
-        run: wrangler deploy
+      # Production schema changes are a separately reviewed and authorized operation.
+      # Never apply remote D1 migrations automatically as part of Worker deployment.
+      - name: Deploy Worker using repository-pinned Wrangler
+        run: pnpm run deploy:worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
