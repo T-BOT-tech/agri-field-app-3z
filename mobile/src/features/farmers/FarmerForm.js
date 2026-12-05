@@ -17,7 +17,10 @@ export default function FarmerForm() {
   const navigation = useNavigation();
   const route = useRoute();
   const { farmerId, qrCodeHash, plotData, plotId, mappingDraftId } = route.params || {};
-  const plotSaveStarted = useRef(false);
+  // FarmerForm remains mounted when MapView returns to this stack route.
+  // Track the plotData object, not a one-time boolean, so each new mapping
+  // handoff is saved once even when this screen instance is reused.
+  const plotSaveAttemptRef = useRef(null);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -37,8 +40,8 @@ export default function FarmerForm() {
   }, [farmerId]);
 
   useEffect(() => {
-    if (!plotData || !farmerId || plotSaveStarted.current) return;
-    plotSaveStarted.current = true;
+    if (!plotData || !farmerId || plotSaveAttemptRef.current === plotData) return;
+    plotSaveAttemptRef.current = plotData;
     (async () => {
       const now = new Date().toISOString();
       // Geometry capture alone is not a deforestation assessment. Keep the
@@ -53,10 +56,10 @@ export default function FarmerForm() {
       }, mappingDraftId, farmerId, Boolean(plotId));
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
-      plotSaveStarted.current = false;
+      plotSaveAttemptRef.current = null;
       Alert.alert('Plot save failed', String(err?.message || err));
     });
-  }, [plotData, farmerId, plotId]);
+  }, [plotData, farmerId, plotId, mappingDraftId]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 
