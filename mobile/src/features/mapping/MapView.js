@@ -459,6 +459,8 @@ export default function MapViewScreen({ route }) {
       });
     } catch (error) {
       if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
+      // If navigation fails, keep the current draft editable and autosaving.
+      draftSavePausedRef.current = false;
       console.error('[MapView] Boundary validation failed:', error);
       Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
