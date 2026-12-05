@@ -267,37 +267,48 @@ Batch compatible implementation changes and run integrated validation before cre
 
 ## 12. Current evidence snapshot — refreshed 5 December 2026
 
-This is a dated checkpoint, not a permanent claim. Refresh it before using it for a release decision. The previous 29a0d889 / f347373 checkpoint has been superseded by the exact heads and validation below.
+This is a dated checkpoint, not a permanent claim. Refresh it before using it for a release decision. Live GitHub refs, exact-head CI and runtime evidence supersede older PR descriptions and historical branch notes.
 
-### PR #24 — backend, migrations and consolidated strategy
+### Main and PR #24 — foundational platform work
 
-- PR #24 remains open and draft, based on `main`; branch `fix/p0-01-d1-migration-harness-20261201`; current head `654ecdd75910fd0f0518a5d5357dbb216abb6e0d`.
-- GitHub Actions at this exact head: Worker CI #420, Mobile CI #506 and Web CI #410 all completed successfully.
-- Worker CI passed the SQLite migration compatibility step, Wrangler local D1 migration flow, isolated D1 runtime integrity checks and Worker tests. Worker test suite: 191/191 passed.
-- Mobile CI and Web typecheck/build also passed at this head.
-- The master plan is in this PR branch and cross-linked from the detailed mobile roadmap and architecture decision register. It has not been merged to `main`.
+- PR #24, **Add D1 migration compatibility harness and harden tenant-scoped field operations**, was merged into `main` using a merge commit.
+- Merge commit and current `main` head at this checkpoint: `30461f18b886d3442d8c91e1e33ac001d348b870`.
+- The exact pre-merge PR head `0de6c31f03471445cbe9dcd28860f1066b2271bb` passed Worker CI #47557413940, Mobile CI #47557413959 and Web CI #47557413980.
+- Worker CI: 16 test files, 191/191 tests; SQLite migration compatibility, Wrangler local D1 migration flow and isolated D1 runtime integrity checks passed. Mobile CI: 15 test files, 101/101 tests. Web typecheck and production build passed.
+- The consolidated master plan and cross-references are now present on `main`.
+- P0-01B operator-reviewed ownership mapping and backfill remain incomplete. P0-02 still requires route-by-route review. Passing local/isolated tests do not authorize production D1 inspection or migration.
 
 ### PR #25 — mapping lifecycle and GPS reliability
 
-- PR #25 remains open and draft, stacked on PR #24; branch `fix/p0-map-draft-lifecycle-20261205`; current head `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46`.
-- Mobile CI #47557180620 passed at this exact head: 16 test files, 107/107 tests.
+- PR #25 remains open and draft at head `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46`; branch `fix/p0-map-draft-lifecycle-20261205`.
+- After PR #24 merged, PR #25 was retargeted from the foundational feature branch to `main`. It is no longer stacked on an open PR.
+- Current comparison: 22 commits ahead and 5 behind `main`; GitHub reports the PR as mergeable/clean. Its effective PR diff is seven mapping/mobile files, not a duplicate of PR #24's changes.
+- Mobile CI #47557180620 passed at the exact head: 16 test files, 107/107 tests. The non-production Cloudflare Workers Build `87215104-2e04-45e6-a41c-21bec500be14` passed Worker tests (191/191) and Wrangler `deploy --dry-run`.
 - The latest mapping change prevents a delayed retry from writing an older failed snapshot after a newer autosave has succeeded or replaced the failure.
-- Cloudflare Workers Build `87215104-2e04-45e6-a41c-21bec500be14` completed successfully: Worker tests 191/191 and Wrangler `deploy --dry-run` completed. The non-production trigger excludes `main`; no Worker deployment occurred.
-- PR #25 is 22 commits ahead and 3 commits behind its PR #24 base. It has not been rebased, retargeted or merged. Keep the stacked dependency intact until a safe synchronization method is available.
-- Mapping route/GPS lifecycle guards, restore-failure protection, serialized draft persistence, save handoff protection and explicit retry are implemented in the branch. The exact retry-race correction has CI coverage through the full mobile suite, but no dedicated component-level retry interaction test exists yet.
+- Keep this PR draft until native Android MapLibre launch/rendering, GPS/manual mapping and the integrated offline workflow are validated. Unit tests do not prove native device behavior. No current-head EAS APK exists.
+
+### Production deployment workflow incident and corrective action
+
+- Merging PR #24 triggered the existing `.github/workflows/deploy-worker.yml` because it ran on every push to `main`.
+- That workflow attempted `wrangler d1 migrations apply agri-field-db --remote` using Node.js 18. The installed Wrangler immediately exited because it requires Node.js 20 or newer; the D1 migration step failed and the subsequent Worker deployment step was skipped.
+- The logs show no successful remote migration and no Worker deployment. This was a workflow failure, not a production migration or deployment.
+- The incident exposed an unsafe design: correcting the Node version alone would make an ordinary push to `main` eligible to run a remote production D1 migration. A separate corrective PR now makes Worker deployment manual-only, requires an explicit confirmation input, uses repository-pinned Wrangler, and removes D1 migrations from the deployment workflow.
+- The corrective workflow change is isolated on branch `fix/guard-production-worker-deploy-20261205` and is not yet merged. Do not treat the current `main` workflow as safe for another push-triggered release until that fix is merged.
 
 ### Release and runtime evidence
 
 - The EAS project ID is configured in `mobile/app.json`; `mobile/eas.json` defines internal APK profiles for `demo` and `preview`.
-- The latest available EAS Android APKs belong to earlier commits using the previous `react-native-maps` implementation. No EAS build for the current MapLibre branch has been started.
-- No EAS workflow runs are currently listed. Build cost/quota availability has not been established; do not start a potentially billable build without explicit approval.
+- Latest available EAS Android APKs belong to earlier commits using the previous `react-native-maps` implementation. No EAS build for the current MapLibre branch has been started.
+- Build cost/quota availability has not been established; do not start a potentially billable build without explicit approval.
 - Native Android MapLibre rendering, startup/navigation on the current native dependency set, GPS/manual mapping on a physical Android device, and the complete offline field workflow remain unverified.
 - The current map style is a temporary development style. Production map style/tile provider, attribution, licensing and offline basemap availability remain unresolved.
-- The repository currently has two open PRs (#24 and #25) and numerous historical P0 branches. No historical branch was deleted; no PR was closed. `main` remains at `817d9773f8858caec22b5bf849408f1af8853022` and was not modified.
 
-### Safety boundary
+### Repository organization and safety boundary
 
-- No production D1 access or migration, production deployment, Cloudflare build-trigger/configuration change, paid EAS build, PR merge/closure, or branch deletion was performed.
+- PR #24 is merged. PR #25 remains open/draft and targets `main`. The production-workflow safety correction is a separate PR in preparation.
+- Keep the merged foundational branch until PR #25 and the follow-up release workflow are fully reconciled; do not delete it prematurely.
+- Historical P0 branches remain untouched until each branch's unique behavior and tests are reconciled. Do not bulk-delete by age or commit count.
+- No production D1 migration, ownership backfill, Worker deployment, Cloudflare dashboard/build-trigger configuration change, paid EAS build, or historical branch deletion was performed.
 - A local/isolated D1 harness is not production D1 validation. A Wrangler dry-run is not a deployment. Passing unit tests do not prove native Android behavior.
 
 ## 13. Definition of success
