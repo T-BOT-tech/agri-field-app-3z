@@ -3,7 +3,7 @@
 **Status:** Consolidated planning authority; implementation status must be refreshed from repository evidence  
 **Version:** 1.0  
 **Strategy baseline:** 4–5 December 2026  
-**Engineering baseline:** PR #24 and PR #25 as of 5 December 2026
+**Engineering baseline:** main at `835466025b889e7fcce4043166ac4caa7c187aba`; PR #25 at `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46` (5 December 2026)
 
 ## 1. Purpose and authority
 
@@ -265,7 +265,7 @@ Batch compatible implementation changes and run integrated validation before cre
 - Update implementation status only after inspecting the current branch, tests, CI, runtime evidence and release records. Include commit SHA and date for every material status change.
 - Review this plan after each integrated milestone, not after every small commit.
 
-## 12. Current evidence snapshot — refreshed 5 December 2026
+## 12. Current evidence snapshot — refreshed 5 December 2026 (after PR #28 merge)
 
 This is a dated checkpoint, not a permanent claim. Refresh it before using it for a release decision. Live GitHub refs, exact-head CI and runtime evidence supersede older PR descriptions and historical branch notes.
 
@@ -282,7 +282,7 @@ This is a dated checkpoint, not a permanent claim. Refresh it before using it fo
 
 - PR #25 remains open and draft at head `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46`; branch `fix/p0-map-draft-lifecycle-20261205`; base `main`.
 - It was retargeted to `main` after PR #24 merged. It is no longer stacked on an open feature PR.
-- Latest comparison after PR #27 merged: 22 commits ahead and 12 behind `main`; the effective PR diff remains seven mobile/mapping files. GitHub currently reports the PR as clean/mergeable. The additional commits on `main` since the shared ancestor are documentation/release-governance changes, not mapping code.
+- Live comparison against main `835466025b889e7fcce4043166ac4caa7c187aba`: 22 commits ahead and 16 behind; the effective PR diff remains seven mobile/mapping files. GitHub reports the PR as clean/mergeable. The additional commits on main since the shared ancestor are documentation/release-governance changes, not mapping code.
 - Mobile CI #47557180620 passed at the exact head: 16 test files, 107/107 tests. The non-production Cloudflare Workers Build `87215104-2e04-45e6-a41c-21bec500be14` passed Worker tests (191/191) and Wrangler `deploy --dry-run`.
 - The latest mapping change prevents a delayed retry from writing an older failed snapshot after a newer autosave has succeeded or replaced the failure.
 - Keep this PR draft until native Android MapLibre launch/rendering, GPS/manual mapping and the integrated offline workflow are validated. Unit tests do not prove native device behavior. No current-head EAS APK exists.
@@ -295,12 +295,17 @@ This is a dated checkpoint, not a permanent claim. Refresh it before using it fo
 - The PR #24 merge triggered the old push-to-main deployment workflow once. It attempted the remote D1 command but Wrangler exited immediately because the workflow used Node.js 18; the Worker deployment step was skipped. No successful remote migration or Worker deployment occurred.
 - After PR #26 merged, the new `main` commit did not trigger the old automatic deployment workflow. Cloudflare dashboard/build-trigger settings were not changed.
 
-### PR #27 — documentation and branch organization
+### PR #27 and PR #28 — documentation and branch organization
 
-- PR #27, **Refresh master plan after foundational and release-safety merges**, merged to `main` as `8d6fdb4cf76af6a2dea96bc3ae76c3d0435b6c21`.
-- Its Mobile CI passed on exact head `9b9cc6ae8c808b6ead0a3c654b4097518e2b80c6`.
-- Added `docs/BRANCH_RECONCILIATION_REGISTER.md`, recording active PR status, merged delivery branches, duplicate refs, branches with no unique diff, divergent historical branches and a conservative cleanup order.
+- PR #27, **Refresh master plan after foundational and release-safety merges**, merged to `main` as `8d6fdb4cf76af6a2dea96bc3ae76c3d0435b6c21`. Its Mobile CI passed on exact head `9b9cc6ae8c808b6ead0a3c654b4097518e2b80c6`.
+- PR #28, **Finalize branch reconciliation and evidence snapshot**, merged to `main` as `835466025b889e7fcce4043166ac4caa7c187aba`. Its Mobile CI passed on exact head `c1eb5b22a744e2c0e93dff37262a80e66f8806e3`.
+- PR #28 updated the branch register and master plan after PR #27 merged. This follow-up documentation reconciliation corrects the live PR #25 comparison to 22 ahead / 16 behind and records PR #28 as merged.
 - Only PR #25 remains open. Historical branches were not deleted; no PR was closed without merge.
+
+### Main CI after PR #28
+
+- Main head: `835466025b889e7fcce4043166ac4caa7c187aba`.
+- Mobile CI run `47559251080` completed successfully on this exact main SHA. Its `mobile` job completed successfully, including dependency installation and the mobile test step.
 
 ### Release and runtime evidence
 
@@ -312,7 +317,7 @@ This is a dated checkpoint, not a permanent claim. Refresh it before using it fo
 
 ### Repository organization and safety boundary
 
-- PR #24 is merged. PR #26 is merged. PR #25 remains open/draft and targets `main`.
+- PR #24, PR #26, PR #27 and PR #28 are merged. PR #25 remains the only open PR, in draft state, and targets `main`.
 - Keep the merged foundational branch until PR #25 has completed native validation and reconciliation; do not delete it prematurely.
 - Historical P0 branches remain untouched until each branch's unique behavior and tests are reconciled. Do not bulk-delete by age or commit count.
 - No successful production D1 migration, ownership backfill, Worker deployment, Cloudflare dashboard/build-trigger configuration change, paid EAS build, or historical branch deletion was performed.
