@@ -205,6 +205,7 @@ export default function MapViewScreen({ route }) {
         return db.saveMappingDraft(draftId, farmerId, plotId || null, payload);
       })
       .catch((error) => {
+        if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
         console.warn('[MapView] Mapping draft autosave failed:', error);
         setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
       });
