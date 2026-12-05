@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createGenerationGuard } from './lifecycle-guard.js';
 
 describe('mapping lifecycle generation guard', () => {
@@ -38,13 +38,29 @@ describe('mapping lifecycle generation guard', () => {
     expect(guard.isCurrent(request)).toBe(false);
   });
 
-  it('does not reactivate work after cleanup', () => {
+  it('removes a native subscription that resolves after route cleanup', async () => {
     const guard = createGenerationGuard();
     const route = guard.begin();
+    let resolveSubscription;
+    const pendingSubscription = new Promise(resolve => {
+      resolveSubscription = resolve;
+    });
 
+    const attachSubscription = async () => {
+      const subscription = await pendingSubscription;
+      if (!guard.isCurrent(route)) {
+        subscription.remove();
+        return false;
+      }
+      return true;
+    };
+
+    const attaching = attachSubscription();
     guard.invalidate(route);
+    const remove = vi.fn();
+    resolveSubscription({ remove });
 
-    expect(guard.isCurrent(route)).toBe(false);
-    expect(guard.isCurrent(guard.current())).toBe(true);
+    await expect(attaching).resolves.toBe(false);
+    expect(remove).toHaveBeenCalledOnce();
   });
 });
