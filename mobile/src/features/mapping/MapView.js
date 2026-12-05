@@ -4,7 +4,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  ActivityIndicator,
   StyleSheet,
   Alert,
   SafeAreaView,
@@ -22,7 +21,6 @@ import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
 import { parsePlotBoundaryGeoJSON } from './plot-geometry';
 import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
-import { createGenerationGuard } from './lifecycle-guard';
 
 // Temporary development style only. Select and validate a production style/tile
 // provider, attribution and offline rights before a production release.
@@ -65,13 +63,7 @@ export default function MapViewScreen({ route }) {
 
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
-  const routeGenerationGuardRef = useRef(null);
-  if (!routeGenerationGuardRef.current) routeGenerationGuardRef.current = createGenerationGuard();
-  const gpsStartGenerationGuardRef = useRef(null);
-  if (!gpsStartGenerationGuardRef.current) gpsStartGenerationGuardRef.current = createGenerationGuard();
   const draftSaveQueueRef = useRef(Promise.resolve());
-  const draftSavePausedRef = useRef(false);
-  const loadedDraftIdRef = useRef(null);
   const gpsTraceRef = useRef([]);
   const [gpsTrace, setGpsTrace] = useState([]);
   const [gpsCaptureStatus, setGpsCaptureStatus] = useState('IDLE');
@@ -87,10 +79,6 @@ export default function MapViewScreen({ route }) {
   const [mapStyleError, setMapStyleError] = useState('');
   const [locationError, setLocationError] = useState('');
   const [draftReady, setDraftReady] = useState(false);
-  const [draftLoadError, setDraftLoadError] = useState('');
-  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
-  const [draftSaveError, setDraftSaveError] = useState('');
-  const failedDraftSaveRef = useRef(null);
 
   const boundaryData = useMemo(() => {
     let geometry = null;
@@ -106,23 +94,13 @@ export default function MapViewScreen({ route }) {
   }, [coordinates]);
 
   const stopGpsSubscription = () => {
-    // Invalidate permission/subscription requests that have not resolved yet.
-    gpsStartGenerationGuardRef.current.invalidateCurrent();
-    const subscription = gpsSubscriptionRef.current;
+    gpsSubscriptionRef.current?.remove();
     gpsSubscriptionRef.current = null;
-    subscription?.remove();
   };
 
   const startGpsCapture = async ({ resume = false } = {}) => {
-    const routeGeneration = routeGenerationGuardRef.current.current();
-    const startGeneration = gpsStartGenerationGuardRef.current.begin();
-    const isCurrentRequest = () =>
-      routeGenerationGuardRef.current.isCurrent(routeGeneration) &&
-      gpsStartGenerationGuardRef.current.isCurrent(startGeneration);
-
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (!isCurrentRequest()) return;
       if (permission.status !== 'granted') {
         setLocationError('Location permission is off. GPS perimeter recording is unavailable; manual map drawing still works.');
         return;
@@ -139,12 +117,9 @@ export default function MapViewScreen({ route }) {
       setIsDrawing(false);
       setLocationError('');
       setGpsCaptureStatus('RECORDING');
-
-      const subscription = await Location.watchPositionAsync(
+      gpsSubscriptionRef.current = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 1, timeInterval: 2000 },
         (location) => {
-          // Native callbacks may arrive after pause, navigation, or route reuse.
-          if (!isCurrentRequest()) return;
           const fix = normalizeGpsFix(location);
           if (!fix) return;
           const previous = gpsTraceRef.current;
@@ -158,16 +133,7 @@ export default function MapViewScreen({ route }) {
           });
         },
       );
-
-      // The route can change while the native subscription promise is pending.
-      // Never attach that old subscription to the newly displayed plot.
-      if (!isCurrentRequest()) {
-        subscription?.remove();
-        return;
-      }
-      gpsSubscriptionRef.current = subscription;
     } catch (error) {
-      if (!isCurrentRequest()) return;
       stopGpsSubscription();
       setGpsCaptureStatus(resume && gpsTraceRef.current.length ? 'PAUSED' : 'IDLE');
       setLocationError(`GPS recording could not start: ${String(error?.message || error)}. Manual drawing remains available.`);
@@ -186,51 +152,10 @@ export default function MapViewScreen({ route }) {
 
   useEffect(() => () => stopGpsSubscription(), []);
 
-  const enqueueDraftSave = (payload, routeGeneration, retryOf = null) => {
-    const targetDraftId = draftId;
-    const targetFarmerId = farmerId;
-    const targetPlotId = plotId || null;
-    const isCurrent = () => routeGenerationGuardRef.current.isCurrent(routeGeneration) &&
-      loadedDraftIdRef.current === targetDraftId;
-
-    draftSaveQueueRef.current = draftSaveQueueRef.current
-      .catch(() => {})
-      .then(async () => {
-        if (!isCurrent() || draftSavePausedRef.current) return;
-        // A retry is valid only while the exact failed snapshot is still current.
-        // Newer queued saves may have succeeded or replaced the failure while
-        // this retry waited in the serialized queue; never write stale geometry.
-        if (retryOf && failedDraftSaveRef.current !== retryOf) return;
-        await db.saveMappingDraft(targetDraftId, targetFarmerId, targetPlotId, payload);
-        if (!isCurrent()) return;
-        const failed = failedDraftSaveRef.current;
-        if (failed?.draftId === targetDraftId && failed?.routeGeneration === routeGeneration) {
-          failedDraftSaveRef.current = null;
-        }
-        setDraftSaveError('');
-      })
-      .catch((error) => {
-        if (!isCurrent()) return;
-        console.warn('[MapView] Mapping draft autosave failed:', error);
-        failedDraftSaveRef.current = { draftId: targetDraftId, routeGeneration, payload };
-        setDraftSaveError('Draft autosave failed. Retry saving before leaving this screen.');
-      });
-    return draftSaveQueueRef.current;
-  };
-
-  const retryDraftSave = () => {
-    const failed = failedDraftSaveRef.current;
-    if (!failed || draftSavePausedRef.current || loadedDraftIdRef.current !== failed.draftId ||
-      !routeGenerationGuardRef.current.isCurrent(failed.routeGeneration)) return;
-    setDraftSaveError('');
-    void enqueueDraftSave(failed.payload, failed.routeGeneration, failed);
-  };
-
   // Persist the working geometry and GPS provenance in the active user's/project's
   // SQLite database. Drafts are local-only and never enter the sync queue.
   useEffect(() => {
-    if (!draftReady || !draftId || draftSavePausedRef.current || loadedDraftIdRef.current !== draftId) return;
-    const routeGeneration = routeGenerationGuardRef.current.current();
+    if (!draftReady || !draftId) return;
     const payload = {
       coordinates,
       gpsTrace,
@@ -243,64 +168,32 @@ export default function MapViewScreen({ route }) {
     };
     // Serialize writes for this screen so a slower earlier SQLite write can
     // never finish after a newer snapshot and replace it with stale geometry.
-    void enqueueDraftSave(payload, routeGeneration);
+    draftSaveQueueRef.current = draftSaveQueueRef.current
+      .catch(() => {})
+      .then(() => db.saveMappingDraft(draftId, farmerId, plotId || null, payload))
+      .catch((error) => {
+        console.warn('[MapView] Mapping draft autosave failed:', error);
+        setLocationError('Draft autosave failed. Keep this screen open and retry before leaving.');
+      });
   }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
 
-  // The mapping screen stays mounted underneath FarmerForm. Pause autosaves
-  // before handing the draft to the atomic plot-save/delete transaction, then
-  // resume them if the operator returns to the map to continue editing.
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
-      draftSavePausedRef.current = false;
-    });
-    return unsubscribe;
-  }, [navigation]);
-
   const requestCurrentLocation = async () => {
-    const routeGeneration = routeGenerationGuardRef.current.current();
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-      if (permission.status !== 'granted') {
-        setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
-        return;
-      }
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 10000,
-      });
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-      const { latitude, longitude } = location.coords;
-      setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
-      setLocationError('');
-    } catch (error) {
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-      console.warn('[MapView] Current location request failed:', error);
-      setLocationError('Current location is unavailable right now. You can still move the map and add boundary points manually.');
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
+      return;
     }
+    const location = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+      timeInterval: 10000,
+    });
+    const { latitude, longitude } = location.coords;
+    setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
+    setLocationError('');
   };
 
   useEffect(() => {
     let active = true;
-    const routeGeneration = routeGenerationGuardRef.current.begin();
-    loadedDraftIdRef.current = null;
-    draftSavePausedRef.current = false;
-    stopGpsSubscription();
-    gpsTraceRef.current = [];
-    setGpsTrace([]);
-    setCoordinates([]);
-    setSavedCaptureMetadata(null);
-    setCurrentLocation(null);
-    setGpsCaptureStatus('IDLE');
-    setIsDrawing(false);
-    setSelectedVertex(null);
-    setMovingVertex(false);
-    setSaving(false);
-    setLocationError('');
-    setDraftReady(false);
-    setDraftLoadError('');
-    setDraftSaveError('');
-    failedDraftSaveRef.current = null;
 
     async function loadSavedPlot() {
       try {
@@ -319,7 +212,6 @@ export default function MapViewScreen({ route }) {
             setMovingVertex(Boolean(payload.movingVertex));
             // A process restart must never silently resume location tracking.
             setGpsCaptureStatus(payload.gpsCaptureStatus === 'RECORDING' ? 'PAUSED' : (payload.gpsCaptureStatus || 'IDLE'));
-            loadedDraftIdRef.current = draftId;
             setDraftReady(true);
             return;
           }
@@ -341,16 +233,12 @@ export default function MapViewScreen({ route }) {
             }
           }
         }
-        if (active) {
-          loadedDraftIdRef.current = draftId;
-          setDraftReady(true);
-        }
+        if (active) setDraftReady(true);
       } catch (error) {
         if (active) {
           console.error('[MapView] Mapping draft or plot load failed:', error);
-          loadedDraftIdRef.current = null;
-          setDraftReady(false);
-          setDraftLoadError('A saved boundary could not be restored. Your saved draft is protected; retry before editing.');
+          setLocationError('A saved mapping draft could not be restored. Your existing plot remains unchanged.');
+          setDraftReady(true);
         }
       }
     }
@@ -383,12 +271,8 @@ export default function MapViewScreen({ route }) {
 
     void loadSavedPlot();
     void loadCurrentLocation();
-    return () => {
-      active = false;
-      routeGenerationGuardRef.current.invalidate(routeGeneration);
-      stopGpsSubscription();
-    };
-  }, [draftId, farmerId, plotId, draftLoadAttempt]);
+    return () => { active = false; };
+  }, [plotId]);
 
   // Camera changes are independent of GPS acquisition and only run after the
   // native map view has mounted and its style has become available.
@@ -450,7 +334,6 @@ export default function MapViewScreen({ route }) {
   };
 
   const handleFinishDrawing = async () => {
-    const routeGeneration = routeGenerationGuardRef.current.current();
     if (coordinates.length < 3) {
       Alert.alert('Not Enough Points', 'Please add at least 3 points to form a polygon.');
       return;
@@ -482,19 +365,6 @@ export default function MapViewScreen({ route }) {
         geometry: { type: 'Polygon', coordinates: [closedCoords] },
       };
 
-      // Drain the last serialized draft write before FarmerForm saves the plot
-      // and deletes this draft in one SQLite transaction. Without this barrier,
-      // an in-flight autosave can recreate a draft after that deletion.
-      draftSavePausedRef.current = true;
-      await draftSaveQueueRef.current;
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-      if (failedDraftSaveRef.current?.draftId === draftId &&
-        failedDraftSaveRef.current?.routeGeneration === routeGeneration) {
-        draftSavePausedRef.current = false;
-        setDraftSaveError('The latest boundary could not be saved. Retry the draft save before continuing.');
-        return;
-      }
-
       navigation.navigate('FarmerForm', {
         plotData: {
           geojson,
@@ -508,22 +378,17 @@ export default function MapViewScreen({ route }) {
         mappingDraftId: draftId,
       });
     } catch (error) {
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
-      // If navigation fails, keep the current draft editable and autosaving.
-      draftSavePausedRef.current = false;
       console.error('[MapView] Boundary validation failed:', error);
       Alert.alert('Error', 'Failed to validate the boundary. Please try again.');
     } finally {
-      if (routeGenerationGuardRef.current.isCurrent(routeGeneration)) setSaving(false);
+      setSaving(false);
     }
   };
 
   const captureExistingPlotEvidence = async () => {
     if (!plotId) return;
-    const routeGeneration = routeGenerationGuardRef.current.current();
     try {
       const plot = await db.query('plots').findOne({ plot_id: plotId });
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
       if (!plot) {
         Alert.alert('Plot', 'Plot record was not found offline.');
         return;
@@ -534,7 +399,6 @@ export default function MapViewScreen({ route }) {
         evidenceType: 'PHOTO',
       });
     } catch (error) {
-      if (!routeGenerationGuardRef.current.isCurrent(routeGeneration)) return;
       Alert.alert('Plot', 'The saved plot could not be opened on this device.');
     }
   };
@@ -618,24 +482,12 @@ export default function MapViewScreen({ route }) {
         </View>
       ) : null}
 
-      {draftSaveError ? (
-        <View testID="field-boundary-draft-save-notice" style={styles.locationNotice}>
-          <Text style={styles.locationNoticeText}>{draftSaveError}</Text>
-          <TouchableOpacity testID="field-boundary-retry-draft-save" onPress={retryDraftSave}>
-            <Text style={styles.locationRetry}>Retry draft save</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
-
       {locationError ? (
         <View testID="field-boundary-location-notice" style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{locationError}</Text>
           <TouchableOpacity testID="field-boundary-retry-gps" onPress={() => {
-            const routeGeneration = routeGenerationGuardRef.current.current();
             requestCurrentLocation().catch(() => {
-              if (routeGenerationGuardRef.current.isCurrent(routeGeneration)) {
-                setLocationError('Could not get GPS. You can continue by moving the map manually.');
-              }
+              setLocationError('Could not get GPS. You can continue by moving the map manually.');
             });
           }}>
             <Text style={styles.locationRetry}>Retry GPS</Text>
@@ -729,27 +581,6 @@ export default function MapViewScreen({ route }) {
           ) : null}
         </View>
       ) : null}
-      {!draftReady ? (
-        <View testID="field-boundary-draft-restore" style={styles.draftRestoreOverlay}>
-          {draftLoadError ? (
-            <>
-              <Text style={styles.locationNoticeText}>{draftLoadError}</Text>
-              <TouchableOpacity
-                testID="field-boundary-retry-draft"
-                style={styles.gpsButton}
-                onPress={() => setDraftLoadAttempt(attempt => attempt + 1)}
-              >
-                <Text style={styles.buttonText}>Retry restore</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <ActivityIndicator size="large" />
-              <Text style={styles.locationNoticeText}>Restoring saved boundary…</Text>
-            </>
-          )}
-        </View>
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -777,11 +608,6 @@ const styles = StyleSheet.create({
   locationNotice: { padding: 10, backgroundColor: '#fff3cd', borderTopWidth: 1, borderColor: '#ead9a4' },
   locationNoticeText: { color: '#725b1d', fontSize: 13 },
   locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
-  draftRestoreOverlay: {
-    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20,
-    backgroundColor: 'rgba(245,245,245,0.96)', alignItems: 'center', justifyContent: 'center',
-    padding: 24, gap: 14,
-  },
   areaBanner: {
     position: 'absolute', bottom: 100, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 12, borderRadius: 8, alignItems: 'center',

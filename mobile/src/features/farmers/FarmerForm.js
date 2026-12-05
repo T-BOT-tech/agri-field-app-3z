@@ -25,6 +25,9 @@ export default function FarmerForm() {
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [plotSaveError, setPlotSaveError] = useState('');
+  const [plotSaveRetryCount, setPlotSaveRetryCount] = useState(0);
+  const [plotSavePending, setPlotSavePending] = useState(false);
   const [form, setForm] = useState({ first_name: '', last_name: '', village_name: '', phone_number: '', gender: '', qr_code_hash: qrCodeHash || '' });
 
   useEffect(() => navigation.addListener('beforeRemove', event => {
@@ -56,6 +59,8 @@ export default function FarmerForm() {
       const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
       const stablePlotId = plotId || `plot_${mappingDraftId || `new-${Date.now()}`}`;
       plotSavePendingRef.current = true;
+      setPlotSavePending(true);
+      setPlotSaveError('');
       await db.savePlotAndDeleteMappingDraft({
         ...values,
         plot_id: stablePlotId,
@@ -63,13 +68,18 @@ export default function FarmerForm() {
         created_at: now,
       }, mappingDraftId, farmerId, Boolean(plotId));
       plotSavePendingRef.current = false;
+      setPlotSavePending(false);
+      setPlotSaveError('');
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
       plotSavePendingRef.current = false;
+      setPlotSavePending(false);
       plotSaveAttemptRef.current = null;
-      Alert.alert('Plot save failed', String(err?.message || err));
+      const message = String(err?.message || err);
+      setPlotSaveError(message);
+      Alert.alert('Plot save failed', message);
     });
-  }, [plotData, farmerId, plotId, mappingDraftId]);
+  }, [plotData, farmerId, plotId, mappingDraftId, plotSaveRetryCount]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 
@@ -101,6 +111,25 @@ export default function FarmerForm() {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.title}>{farmerId ? 'Edit Farmer' : 'New Farmer'}</Text>
+        {plotSavePending ? (
+          <View testID="plot-save-pending" style={styles.plotSavePending}>
+            <ActivityIndicator size="small" />
+            <Text style={styles.plotSaveMessage}>Saving boundary locally…</Text>
+          </View>
+        ) : null}
+        {plotSaveError ? (
+          <View testID="plot-save-error" style={styles.plotSaveError}>
+            <Text style={styles.plotSaveMessage}>The boundary was not saved. Your mapping draft is retained. {plotSaveError}</Text>
+            <TouchableOpacity
+              testID="plot-save-retry"
+              style={styles.plotSaveRetry}
+              onPress={() => setPlotSaveRetryCount((count) => count + 1)}
+              disabled={plotSavePending}
+            >
+              <Text style={styles.plotSaveRetryText}>Retry plot save</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <View style={styles.field}><Text style={styles.label}>First Name *</Text><TextInput style={styles.input} value={form.first_name} onChangeText={(v) => handleChange('first_name', v)} placeholder="e.g., John" /></View>
         <View style={styles.field}><Text style={styles.label}>Last Name *</Text><TextInput style={styles.input} value={form.last_name} onChangeText={(v) => handleChange('last_name', v)} placeholder="e.g., Doe" /></View>
         <View style={styles.field}><Text style={styles.label}>Village *</Text><TextInput style={styles.input} value={form.village_name} onChangeText={(v) => handleChange('village_name', v)} placeholder="e.g., Mwanga" /></View>
@@ -138,6 +167,11 @@ const styles = StyleSheet.create({
   scanButtonText: { color: '#fff', fontWeight: '600' },
   evidenceButton: { marginTop: 10, backgroundColor: '#6a1b9a', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 8, alignSelf: 'flex-start' },
   evidenceButtonText: { color: '#fff', fontWeight: '700' },
+  plotSavePending: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, marginBottom: 14, backgroundColor: '#eef4ff', borderRadius: 8 },
+  plotSaveError: { padding: 12, marginBottom: 14, backgroundColor: '#fff3cd', borderRadius: 8, borderWidth: 1, borderColor: '#ead9a4' },
+  plotSaveMessage: { color: '#725b1d', fontSize: 13 },
+  plotSaveRetry: { alignSelf: 'flex-start', marginTop: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#2e7d32' },
+  plotSaveRetryText: { color: '#fff', fontWeight: '700' },
   saveButton: { backgroundColor: '#2e7d32', paddingVertical: 14, borderRadius: 8, alignItems: 'center', marginTop: 20 },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
