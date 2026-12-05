@@ -5,6 +5,8 @@
 **Applies to:** Mobile, Worker API, web client, data platform, identity, mapping and future marketplace.
 
 > This register distinguishes a documented direction from a technically validated implementation and from production approval. A passing unit suite or successful APK build alone does not establish field reliability, legal compliance or commercial demand.
+>
+> **Roadmap relationship:** [MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md](./MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md) is the consolidated product/capability/repository execution roadmap. This register remains the authority for architecture decisions, alternatives, validation evidence and decision status; it does not duplicate the delivery roadmap.
 
 ## 1. Decision principles
 
