@@ -62,3 +62,26 @@ Do not use this deployment guide as authorization to deploy production. Verify
 the target environment and obtain explicit production-deployment approval.
 Do not run D1 migrations or ownership backfills as an incidental part of
 deploying the Worker.
+
+
+## Production release workflow
+
+The repository's GitHub Actions production deployment workflow is manual-only.
+It requires the operator to dispatch the workflow and explicitly set
+`confirm_production_deploy` to `true`. A push or merge to `main` must not
+deploy the Worker.
+
+The workflow uses Node.js 24.22.1, the workspace-pinned pnpm version, the
+locked dependencies, and the Worker package's pinned Wrangler version through
+the root `pnpm run deploy:worker` script.
+
+**The Worker deployment workflow does not apply D1 migrations.** Production
+schema migrations and ownership backfills are separate operations requiring
+their own exact-schema review, migration plan, backup/restore readiness,
+explicit authorization, and post-migration verification. Never combine them
+with an ordinary Worker deployment.
+
+A successful PR merge, CI run, Wrangler dry-run, or manual workflow dispatch
+with confirmation unset is not authorization to access or change production
+resources. Do not dispatch the production workflow unless the operator has
+explicitly authorized that exact production deployment.
