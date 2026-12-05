@@ -1,7 +1,7 @@
 # Repository Branch Reconciliation Register
 
 **Snapshot:** 5 December 2026  
-**Comparison base:** `main` at `008ce29eedfd64ea3033c34bbc45a40a768c8798` for the historical-branch inventory; active PR status refreshed after PR #27 merged.  
+**Current main:** `835466025b889e7fcce4043166ac4caa7c187aba` (PR #28 merge). Historical-branch inventory counts below remain a dated comparison snapshot and must not be treated as current live counts.  
 **Purpose:** preserve useful work, identify the active delivery path, and prevent obsolete branches from being merged merely because they contain commits absent from `main`.
 
 ## Operating rules
@@ -17,7 +17,7 @@
 
 | PR | Branch | Base | Status | Recommendation |
 |---|---|---|---|---|
-| #25 | `fix/p0-map-draft-lifecycle-20261205` | `main` | Open, draft; 22 ahead / 12 behind; seven-file diff; GitHub reports clean/mergeable | Keep open and draft. Automated tests pass, but native MapLibre, GPS/manual mapping and full offline field workflow still require Android validation. |
+| #25 | `fix/p0-map-draft-lifecycle-20261205` | `main` | Open, draft; 22 ahead / 16 behind; seven-file diff; GitHub reports clean/mergeable | Keep open and draft. Automated tests pass, but native MapLibre, GPS/manual mapping and full offline field workflow still require Android validation. |
 
 
 ## Merged delivery branches
@@ -27,6 +27,7 @@
 | `fix/p0-01-d1-migration-harness-20261201` | #24 | Merged to `main` as `30461f18b886d3442d8c91e1e33ac001d348b870` | Retain for audit/history for now; it is no longer a PR #25 dependency. |
 | `fix/guard-production-worker-deploy-20261205` | #26 | Merged to `main` as `008ce29eedfd64ea3033c34bbc45a40a768c8798` | Retain for audit/history for now. Production deployment is manual-only and D1 migrations are separate. |
 | `docs/refresh-implementation-evidence-20261205` | #27 | Merged to `main` as `8d6fdb4cf76af6a2dea96bc3ae76c3d0435b6c21` | Retain as the documentation/evidence checkpoint; its files are now part of `main`. |
+| `docs/finalize-branch-register-20261205` | #28 | Merged to `main` as `835466025b889e7fcce4043166ac4caa7c187aba` | Retain as the final branch-register snapshot; this reconciliation update supersedes its stale counts. |
 
 ## Historical branches with no unique diff against main
 
@@ -92,10 +93,10 @@ Several branch names point to the exact same commit and should be treated as ali
 ## Recommended cleanup order
 
 1. Keep `main` as the only integration base.
-2. Merge PR #27 after exact-head CI passes; keep PR #25 draft until native Android acceptance gates pass.
-3. Finish PR #25 and merge it with a merge commit once the device evidence and current-base CI are green.
+2. PR #27 and PR #28 are merged. Keep PR #25 draft until native Android acceptance gates pass.
+3. Finish PR #25 and merge it with a merge commit once the device evidence and current-base CI are green. Its current comparison is 22 ahead / 16 behind; the changed-file diff remains seven files.
 4. Review the unique historical branches in the table by requirement/test gap, not by implementation age or commit count.
 5. After that review, request one explicit branch-cleanup approval and delete only the zero-diff/duplicate refs that are confirmed unused.
 6. Do not merge historical P0 branches into `main` as a batch.
 
-**Snapshot limitations:** this is a ref/diff inventory against the stated `main` SHA. It is not a full code-level review of every historical branch and does not establish that every old test or document is semantically redundant.
+**Snapshot limitations:** this is a ref/diff inventory against the stated `main` SHA. Historical branch counts and zero-diff classifications were measured against the earlier inventory base, not recomputed after PR #28. The active PR #25 comparison is live as of 5 December 2026. This is not a full code-level review of every historical branch and does not establish that every old test or document is semantically redundant.
