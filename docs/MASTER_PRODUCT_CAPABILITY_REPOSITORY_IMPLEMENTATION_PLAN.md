@@ -272,28 +272,28 @@ This is a dated checkpoint, not a permanent claim. Refresh it before using it fo
 ### Main and PR #24 — foundational platform work
 
 - PR #24, **Add D1 migration compatibility harness and harden tenant-scoped field operations**, was merged into `main` using a merge commit.
-- Merge commit and current `main` head at this checkpoint: `30461f18b886d3442d8c91e1e33ac001d348b870`.
+- PR #24 merge commit: `30461f18b886d3442d8c91e1e33ac001d348b870`.
 - The exact pre-merge PR head `0de6c31f03471445cbe9dcd28860f1066b2271bb` passed Worker CI #47557413940, Mobile CI #47557413959 and Web CI #47557413980.
 - Worker CI: 16 test files, 191/191 tests; SQLite migration compatibility, Wrangler local D1 migration flow and isolated D1 runtime integrity checks passed. Mobile CI: 15 test files, 101/101 tests. Web typecheck and production build passed.
-- The consolidated master plan and cross-references are now present on `main`.
+- The consolidated master plan and its cross-references are now on `main`.
 - P0-01B operator-reviewed ownership mapping and backfill remain incomplete. P0-02 still requires route-by-route review. Passing local/isolated tests do not authorize production D1 inspection or migration.
 
 ### PR #25 — mapping lifecycle and GPS reliability
 
-- PR #25 remains open and draft at head `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46`; branch `fix/p0-map-draft-lifecycle-20261205`.
-- After PR #24 merged, PR #25 was retargeted from the foundational feature branch to `main`. It is no longer stacked on an open PR.
-- Current comparison: 22 commits ahead and 5 behind `main`; GitHub reports the PR as mergeable/clean. Its effective PR diff is seven mapping/mobile files, not a duplicate of PR #24's changes.
+- PR #25 remains open and draft at head `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46`; branch `fix/p0-map-draft-lifecycle-20261205`; base `main`.
+- It was retargeted to `main` after PR #24 merged. It is no longer stacked on an open feature PR.
+- Latest comparison after PR #26 merged: 22 commits ahead and 9 behind `main`; the effective PR diff remains seven mobile/mapping files. GitHub mergeability is recalculating after the base advanced; do not merge until that state and fresh PR checks are confirmed.
 - Mobile CI #47557180620 passed at the exact head: 16 test files, 107/107 tests. The non-production Cloudflare Workers Build `87215104-2e04-45e6-a41c-21bec500be14` passed Worker tests (191/191) and Wrangler `deploy --dry-run`.
 - The latest mapping change prevents a delayed retry from writing an older failed snapshot after a newer autosave has succeeded or replaced the failure.
 - Keep this PR draft until native Android MapLibre launch/rendering, GPS/manual mapping and the integrated offline workflow are validated. Unit tests do not prove native device behavior. No current-head EAS APK exists.
 
-### Production deployment workflow incident and corrective action
+### PR #26 — production Worker release safety
 
-- Merging PR #24 triggered the existing `.github/workflows/deploy-worker.yml` because it ran on every push to `main`.
-- That workflow attempted `wrangler d1 migrations apply agri-field-db --remote` using Node.js 18. The installed Wrangler immediately exited because it requires Node.js 20 or newer; the D1 migration step failed and the subsequent Worker deployment step was skipped.
-- The logs show no successful remote migration and no Worker deployment. This was a workflow failure, not a production migration or deployment.
-- The incident exposed an unsafe design: correcting the Node version alone would make an ordinary push to `main` eligible to run a remote production D1 migration. A separate corrective PR now makes Worker deployment manual-only, requires an explicit confirmation input, uses repository-pinned Wrangler, and removes D1 migrations from the deployment workflow.
-- The corrective workflow change is isolated on branch `fix/guard-production-worker-deploy-20261205` and is not yet merged. Do not treat the current `main` workflow as safe for another push-triggered release until that fix is merged.
+- PR #26, **Guard production Worker deployment and separate D1 migrations**, was merged to `main` using a merge commit `008ce29eedfd64ea3033c34bbc45a40a768c8798`.
+- Exact PR head `b3aa5b524885cfd2eeb1dda69ed7feec1dae2855` passed Mobile CI #47558571786 and the Cloudflare non-production build `5bb045e6-7ec7-4895-bd57-901678858f64`. Worker tests: 16 test files, 191/191 tests. Wrangler `deploy --dry-run` completed.
+- Production Worker deployment is now manual-only, requires an explicit confirmation input, uses Node.js 24.22.1 and repository-pinned pnpm/Wrangler, and no longer runs remote D1 migrations.
+- The PR #24 merge triggered the old push-to-main deployment workflow once. It attempted the remote D1 command but Wrangler exited immediately because the workflow used Node.js 18; the Worker deployment step was skipped. No successful remote migration or Worker deployment occurred.
+- After PR #26 merged, the new `main` commit did not trigger the old automatic deployment workflow. Cloudflare dashboard/build-trigger settings were not changed.
 
 ### Release and runtime evidence
 
@@ -305,10 +305,10 @@ This is a dated checkpoint, not a permanent claim. Refresh it before using it fo
 
 ### Repository organization and safety boundary
 
-- PR #24 is merged. PR #25 remains open/draft and targets `main`. The production-workflow safety correction is a separate PR in preparation.
-- Keep the merged foundational branch until PR #25 and the follow-up release workflow are fully reconciled; do not delete it prematurely.
+- PR #24 is merged. PR #26 is merged. PR #25 remains open/draft and targets `main`.
+- Keep the merged foundational branch until PR #25 has completed native validation and reconciliation; do not delete it prematurely.
 - Historical P0 branches remain untouched until each branch's unique behavior and tests are reconciled. Do not bulk-delete by age or commit count.
-- No production D1 migration, ownership backfill, Worker deployment, Cloudflare dashboard/build-trigger configuration change, paid EAS build, or historical branch deletion was performed.
+- No successful production D1 migration, ownership backfill, Worker deployment, Cloudflare dashboard/build-trigger configuration change, paid EAS build, or historical branch deletion was performed.
 - A local/isolated D1 harness is not production D1 validation. A Wrangler dry-run is not a deployment. Passing unit tests do not prove native Android behavior.
 
 ## 13. Definition of success
