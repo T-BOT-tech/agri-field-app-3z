@@ -4,6 +4,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  ActivityIndicator,
   StyleSheet,
   Alert,
   SafeAreaView,
@@ -86,6 +87,8 @@ export default function MapViewScreen({ route }) {
   const [mapStyleError, setMapStyleError] = useState('');
   const [locationError, setLocationError] = useState('');
   const [draftReady, setDraftReady] = useState(false);
+  const [draftLoadError, setDraftLoadError] = useState('');
+  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
 
   const boundaryData = useMemo(() => {
     let geometry = null;
@@ -263,6 +266,7 @@ export default function MapViewScreen({ route }) {
     setSaving(false);
     setLocationError('');
     setDraftReady(false);
+    setDraftLoadError('');
 
     async function loadSavedPlot() {
       try {
@@ -314,6 +318,13 @@ export default function MapViewScreen({ route }) {
           loadedDraftIdRef.current = draftId;
           setDraftReady(true);
         }
+      } catch (error) {
+        if (active) {
+          console.error('[MapView] Mapping draft or plot load failed:', error);
+          loadedDraftIdRef.current = null;
+          setDraftReady(false);
+          setDraftLoadError('A saved boundary could not be restored. Your saved draft is protected; retry before editing.');
+        }
       }
     }
 
@@ -350,7 +361,7 @@ export default function MapViewScreen({ route }) {
       routeGenerationGuardRef.current.invalidate(routeGeneration);
       stopGpsSubscription();
     };
-  }, [draftId, farmerId, plotId]);
+  }, [draftId, farmerId, plotId, draftLoadAttempt];
 
   // Camera changes are independent of GPS acquisition and only run after the
   // native map view has mounted and its style has become available.
@@ -676,6 +687,27 @@ export default function MapViewScreen({ route }) {
           ) : null}
         </View>
       ) : null}
+      {!draftReady ? (
+        <View testID="field-boundary-draft-restore" style={styles.draftRestoreOverlay}>
+          {draftLoadError ? (
+            <>
+              <Text style={styles.locationNoticeText}>{draftLoadError}</Text>
+              <TouchableOpacity
+                testID="field-boundary-retry-draft"
+                style={styles.gpsButton}
+                onPress={() => setDraftLoadAttempt(attempt => attempt + 1)}
+              >
+                <Text style={styles.buttonText}>Retry restore</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <ActivityIndicator size="large" />
+              <Text style={styles.locationNoticeText}>Restoring saved boundary…</Text>
+            </>
+          )}
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -703,6 +735,11 @@ const styles = StyleSheet.create({
   locationNotice: { padding: 10, backgroundColor: '#fff3cd', borderTopWidth: 1, borderColor: '#ead9a4' },
   locationNoticeText: { color: '#725b1d', fontSize: 13 },
   locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
+  draftRestoreOverlay: {
+    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20,
+    backgroundColor: 'rgba(245,245,245,0.96)', alignItems: 'center', justifyContent: 'center',
+    padding: 24, gap: 14,
+  },
   areaBanner: {
     position: 'absolute', bottom: 100, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 12, borderRadius: 8, alignItems: 'center',
