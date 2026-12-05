@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('expo-sqlite', async () => {
-  const { DatabaseSync } = await import('node:sqlite');
-  let currentDatabase = null;
+const state = vi.hoisted(() => ({
+  DatabaseSync: process.getBuiltinModule('node:sqlite').DatabaseSync,
+  currentDatabase: null,
+}));
 
+vi.mock('expo-sqlite', () => {
   const createAdapter = (database) => ({
     execAsync: async (sql) => database.exec(sql),
     getAllAsync: async (sql, ...params) => database.prepare(sql).all(...params).map((row) => ({ ...row })),
@@ -31,10 +33,10 @@ vi.mock('expo-sqlite', async () => {
 
   return {
     openDatabaseAsync: vi.fn(async () => {
-      currentDatabase = new DatabaseSync(':memory:');
-      return createAdapter(currentDatabase);
+      state.currentDatabase = new state.DatabaseSync(':memory:');
+      return createAdapter(state.currentDatabase);
     }),
-    __getTestDatabase: () => currentDatabase,
+    __getTestDatabase: () => state.currentDatabase,
   };
 });
 
@@ -60,6 +62,10 @@ describe('plot save transaction against a real SQLite engine', () => {
       coordinates: [[38.7, 9.0], [38.71, 9.01], [38.72, 9.02]],
       status: 'PAUSED',
     });
+  });
+
+  afterEach(async () => {
+    await db.close();
   });
 
   it('rolls back the plot insert and sync event while retaining the mapping draft when sync enqueue fails', async () => {
