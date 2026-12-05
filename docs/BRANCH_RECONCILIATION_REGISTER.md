@@ -1,7 +1,7 @@
 # Repository Branch Reconciliation Register
 
 **Snapshot:** 5 December 2026  
-**Comparison base:** `main` at `008ce29eedfd64ea3033c34bbc45a40a768c8798`  
+**Comparison base:** `main` at `008ce29eedfd64ea3033c34bbc45a40a768c8798` for the historical-branch inventory; active PR status refreshed after PR #27 merged.  
 **Purpose:** preserve useful work, identify the active delivery path, and prevent obsolete branches from being merged merely because they contain commits absent from `main`.
 
 ## Operating rules
@@ -18,7 +18,7 @@
 | PR | Branch | Base | Status | Recommendation |
 |---|---|---|---|---|
 | #25 | `fix/p0-map-draft-lifecycle-20261205` | `main` | Open, draft; 22 ahead / 9 behind; seven-file diff; GitHub reports clean/mergeable | Keep open and draft. Automated tests pass, but native MapLibre, GPS/manual mapping and full offline field workflow still require Android validation. |
-| #27 | `docs/refresh-implementation-evidence-20261205` | `main` | Open, draft; documentation-only | Merge after its current exact-head CI completes successfully; then close automatically through merge. |
+
 
 ## Merged delivery branches
 
@@ -26,6 +26,7 @@
 |---|---|---|---|
 | `fix/p0-01-d1-migration-harness-20261201` | #24 | Merged to `main` as `30461f18b886d3442d8c91e1e33ac001d348b870` | Retain for audit/history for now; it is no longer a PR #25 dependency. |
 | `fix/guard-production-worker-deploy-20261205` | #26 | Merged to `main` as `008ce29eedfd64ea3033c34bbc45a40a768c8798` | Retain for audit/history for now. Production deployment is manual-only and D1 migrations are separate. |
+| `docs/refresh-implementation-evidence-20261205` | #27 | Merged to `main` as `8d6fdb4cf76af6a2dea96bc3ae76c3d0435b6c21` | Retain as the documentation/evidence checkpoint; its files are now part of `main`. |
 
 ## Historical branches with no unique diff against main
 
