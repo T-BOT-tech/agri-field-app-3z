@@ -568,8 +568,11 @@ export default function MapViewScreen({ route }) {
         <View testID="field-boundary-location-notice" style={styles.locationNotice}>
           <Text style={styles.locationNoticeText}>{locationError}</Text>
           <TouchableOpacity testID="field-boundary-retry-gps" onPress={() => {
+            const routeGeneration = routeGenerationGuardRef.current.current();
             requestCurrentLocation().catch(() => {
-              setLocationError('Could not get GPS. You can continue by moving the map manually.');
+              if (routeGenerationGuardRef.current.isCurrent(routeGeneration)) {
+                setLocationError('Could not get GPS. You can continue by moving the map manually.');
+              }
             });
           }}>
             <Text style={styles.locationRetry}>Retry GPS</Text>
