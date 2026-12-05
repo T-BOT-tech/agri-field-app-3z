@@ -21,10 +21,17 @@ export default function FarmerForm() {
   // Track the plotData object, not a one-time boolean, so each new mapping
   // handoff is saved once even when this screen instance is reused.
   const plotSaveAttemptRef = useRef(null);
+  const plotSavePendingRef = useRef(false);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ first_name: '', last_name: '', village_name: '', phone_number: '', gender: '', qr_code_hash: qrCodeHash || '' });
+
+  useEffect(() => navigation.addListener('beforeRemove', event => {
+    if (!plotSavePendingRef.current) return;
+    event.preventDefault();
+    Alert.alert('Saving plot', 'Please wait until the plot has been saved locally.');
+  }), [navigation]);
 
   useEffect(() => {
     if (farmerId) {
@@ -48,14 +55,17 @@ export default function FarmerForm() {
       // regulatory risk UNKNOWN until a trusted assessment supplies evidence.
       const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
       const stablePlotId = plotId || `plot_${mappingDraftId || `new-${Date.now()}`}`;
+      plotSavePendingRef.current = true;
       await db.savePlotAndDeleteMappingDraft({
         ...values,
         plot_id: stablePlotId,
         version: 1,
         created_at: now,
       }, mappingDraftId, farmerId, Boolean(plotId));
+      plotSavePendingRef.current = false;
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
     })().catch(err => {
+      plotSavePendingRef.current = false;
       plotSaveAttemptRef.current = null;
       Alert.alert('Plot save failed', String(err?.message || err));
     });
