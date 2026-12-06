@@ -16,7 +16,7 @@ const session = {
   clearAuthSession: vi.fn(),
 };
 
-const oidcRefresh = { refreshAccessToken: vi.fn() };
+const oidcRefresh = { refreshAccessToken: vi.fn(), revokeRefreshToken: vi.fn() };
 vi.mock('./oidc-refresh', () => oidcRefresh);
 vi.mock('./session', () => session);
 
@@ -31,6 +31,7 @@ describe('auth client', () => {
     session.setUserId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
     oidcRefresh.refreshAccessToken.mockResolvedValue(null);
+    oidcRefresh.revokeRefreshToken.mockResolvedValue(false);
     global.fetch = vi.fn();
   });
 
@@ -91,6 +92,13 @@ describe('auth client', () => {
     const { getSession, AuthRequiredError } = await import('./auth-client');
     await expect(getSession()).rejects.toBeInstanceOf(AuthRequiredError);
     expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(session.clearAuthSession).toHaveBeenCalledOnce();
+  });
+
+  it('revokes the provider refresh token on logout and always clears local credentials', async () => {
+    const { logout } = await import('./auth-client');
+    await logout();
+    expect(oidcRefresh.revokeRefreshToken).toHaveBeenCalledOnce();
     expect(session.clearAuthSession).toHaveBeenCalledOnce();
   });
 
