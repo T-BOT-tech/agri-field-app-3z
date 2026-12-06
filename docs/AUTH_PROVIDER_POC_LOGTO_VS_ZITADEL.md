@@ -111,6 +111,7 @@ Demo mode is a product demonstration path, not a weaker authentication path.
 - Local demo data is synthetic and device-local.
 - Demo database scope is distinct from every authenticated user/project scope.
 - Demo session must keep background sync stopped.
+- The shared mobile API-origin boundary rejects all Worker API access when `EXPO_PUBLIC_DEMO_MODE=true`, providing a guard beneath UI/background/manual/retry paths.
 - Record sync and evidence upload must be impossible from demo mode, including manual/retry paths.
 - Demo must not call production API write endpoints.
 - Demo data must never be merged automatically into a real organization workspace.
