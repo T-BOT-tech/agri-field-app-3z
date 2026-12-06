@@ -52,16 +52,16 @@ jobs:
       - name: Generate Android native project
         run: pnpm --filter @agri-field/mobile exec expo prebuild --platform android --no-install
 
-      - name: Build installable debug APK
+      - name: Build standalone release APK with embedded JavaScript
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
 
       - name: Upload Android preview APK
         uses: actions/upload-artifact@v7
         with:
           name: agri-field-android-preview-pr25
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
