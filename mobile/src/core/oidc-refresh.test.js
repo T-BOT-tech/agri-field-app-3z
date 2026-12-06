@@ -15,7 +15,7 @@ vi.mock('expo-secure-store', () => secureStore);
 vi.mock('./session', () => session);
 
 const issuer = 'https://identity.example.test';
-const metadata = { issuer, token_endpoint: 'https://identity.example.test/oauth/token' };
+const metadata = { issuer, token_endpoint: 'https://identity.example.test/oauth/token', revocation_endpoint: 'https://identity.example.test/oauth/revoke' };
 
 describe('OIDC refresh lifecycle', () => {
   beforeEach(() => {
@@ -48,6 +48,15 @@ describe('OIDC refresh lifecycle', () => {
     expect(body).toContain('refresh_token=stored-refresh-token');
     expect(session.setAuthToken).toHaveBeenCalledWith('new-access-token');
     expect(session.setRefreshToken).toHaveBeenCalledWith('rotated-refresh-token');
+  });
+
+  it('revokes the stored refresh token using the provider revocation endpoint', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    const { revokeRefreshToken } = await import('./oidc-refresh');
+    await expect(revokeRefreshToken()).resolves.toBe(true);
+    expect(global.fetch.mock.calls[0][0]).toBe(metadata.revocation_endpoint);
+    expect(global.fetch.mock.calls[0][1].body).toContain('token_type_hint=refresh_token');
+    expect(global.fetch.mock.calls[0][1].body).toContain('token=stored-refresh-token');
   });
 
   it('preserves the current refresh token when the provider does not rotate it in the response', async () => {
