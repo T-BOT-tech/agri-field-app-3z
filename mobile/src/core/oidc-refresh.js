@@ -70,3 +70,29 @@ export function refreshAccessToken() {
   }
   return refreshInFlight;
 }
+
+
+// Best-effort provider revocation; local logout must still succeed offline.
+export async function revokeRefreshToken() {
+  const refreshToken = await getRefreshToken();
+  if (!refreshToken) return false;
+  try {
+    const config = getOidcConfig();
+    const metadata = await discover(config.issuer);
+    if (!metadata.revocation_endpoint) return false;
+    const body = new URLSearchParams({
+      token: refreshToken,
+      token_type_hint: 'refresh_token',
+      client_id: config.clientId,
+    });
+    const response = await fetch(metadata.revocation_endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: body.toString(),
+    });
+    return response.ok || response.status === 400;
+  } catch {
+    // Network/provider failures do not prevent clearing local credentials.
+    return false;
+  }
+}
