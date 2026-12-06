@@ -3,7 +3,7 @@
 
 import { getApiBaseUrl } from './api-config';
 import { getAuthToken, setAuthToken, setProjectId, setUserId, clearAuthSession } from './session';
-import { refreshAccessToken } from './oidc-refresh';
+import { refreshAccessToken, revokeRefreshToken } from './oidc-refresh';
 
 async function send(path, options, token) {
   return fetch(`${getApiBaseUrl()}${path}`, {
@@ -84,7 +84,10 @@ export async function establishSession(accessToken, preferredProjectId = null) {
   }
 }
 
-export async function logout() { await clearAuthSession(); }
+export async function logout() {
+  try { await revokeRefreshToken(); }
+  finally { await clearAuthSession(); }
+}
 
 export class AuthRequiredError extends Error {
   constructor(message) { super(message); this.name = 'AuthRequiredError'; }
