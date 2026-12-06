@@ -2,7 +2,7 @@ name: Demo Android APK (isolated POC)
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ fix/p0-map-draft-lifecycle-20261205 ]
     types: [ opened, synchronize, reopened ]
     paths:
       - 'mobile/**'
