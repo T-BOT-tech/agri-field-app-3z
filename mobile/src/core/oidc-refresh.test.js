@@ -77,8 +77,7 @@ describe('OIDC refresh lifecycle', () => {
     const { refreshAccessToken } = await import('./oidc-refresh');
     const first = refreshAccessToken();
     const second = refreshAccessToken();
-    await Promise.resolve();
-    expect(global.fetch).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
     resolveFetch({ ok: true, status: 200, json: async () => ({ access_token: 'shared-access-token', refresh_token: 'shared-refresh-token' }) });
     await expect(Promise.all([first, second])).resolves.toEqual(['shared-access-token', 'shared-access-token']);
   });
