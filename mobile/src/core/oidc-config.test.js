@@ -7,26 +7,35 @@ describe('oidc config', () => {
     expect(isOidcConfigured({})).toBe(false);
   });
 
-  it('accepts provider-neutral deployment configuration', () => {
+  it('defaults to offline_access for refresh-token support', () => {
     const config = getOidcConfig({
       EXPO_PUBLIC_OIDC_ISSUER: 'https://id.example.test',
       EXPO_PUBLIC_OIDC_CLIENT_ID: 'mobile-client',
-      EXPO_PUBLIC_OIDC_REDIRECT_URI: 'agrifield://oauth/callback',
+      EXPO_PUBLIC_OIDC_REDIRECT_URI: 'agrifield://callback',
+    });
+    expect(config.scopes).toEqual(['openid', 'profile', 'email', 'offline_access']);
+  });
+
+  it('accepts provider-neutral deployment configuration and de-duplicates scopes', () => {
+    const config = getOidcConfig({
+      EXPO_PUBLIC_OIDC_ISSUER: 'https://id.example.test',
+      EXPO_PUBLIC_OIDC_CLIENT_ID: 'mobile-client',
+      EXPO_PUBLIC_OIDC_REDIRECT_URI: 'agrifield://callback',
       EXPO_PUBLIC_OIDC_AUDIENCE: 'agri-api',
-      EXPO_PUBLIC_OIDC_SCOPES: 'openid profile email offline_access',
+      EXPO_PUBLIC_OIDC_SCOPES: 'openid profile email offline_access offline_access',
     });
 
     expect(config).toEqual({
       issuer: 'https://id.example.test',
       clientId: 'mobile-client',
-      redirectUri: 'agrifield://oauth/callback',
+      redirectUri: 'agrifield://callback',
       audience: 'agri-api',
       scopes: ['openid', 'profile', 'email', 'offline_access'],
     });
     expect(isOidcConfigured({
       EXPO_PUBLIC_OIDC_ISSUER: 'https://id.example.test',
       EXPO_PUBLIC_OIDC_CLIENT_ID: 'mobile-client',
-      EXPO_PUBLIC_OIDC_REDIRECT_URI: 'agrifield://oauth/callback',
+      EXPO_PUBLIC_OIDC_REDIRECT_URI: 'agrifield://callback',
     })).toBe(true);
   });
 });
