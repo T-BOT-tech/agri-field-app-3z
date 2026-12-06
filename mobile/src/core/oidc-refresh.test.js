@@ -59,6 +59,12 @@ describe('OIDC refresh lifecycle', () => {
     expect(global.fetch.mock.calls[0][1].body).toContain('token=stored-refresh-token');
   });
 
+  it('reports an unsuccessful revocation response without blocking local logout', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: 'invalid_request' }) });
+    const { revokeRefreshToken } = await import('./oidc-refresh');
+    await expect(revokeRefreshToken()).resolves.toBe(false);
+  });
+
   it('preserves the current refresh token when the provider does not rotate it in the response', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ access_token: 'new-access-token' }) });
     const { refreshAccessToken } = await import('./oidc-refresh');
