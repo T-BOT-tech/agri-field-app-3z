@@ -1,0 +1,146 @@
+# Authentication Provider Proof of Concept — Logto vs ZITADEL
+
+**Status:** Evaluation only  
+**Date:** 2026-12-06  
+**Target:** Agri Field Expo Android application  
+**Hosting preference:** Managed cloud for both candidates  
+**Baseline:** `fix/p0-map-draft-lifecycle-20261205` at `a8711090a8ea5e36f1a42a1737de02841852a5ac`
+
+## 1. Purpose and non-goals
+
+Evaluate Logto Cloud and ZITADEL Cloud side by side against the existing provider-neutral OIDC boundary. Select a provider only after the same Android and Worker acceptance tests pass.
+
+This proof of concept MUST NOT:
+- change production authentication configuration or production Worker secrets;
+- change production issuer, audience, JWKS URL, signing keys or redirect registration;
+- migrate, delete, relink or modify existing user accounts;
+- change production database records, D1 schema/data, or production deployments;
+- place client secrets, private keys, refresh tokens or service credentials in the mobile bundle or repository;
+- replace the current OIDC client or add a vendor SDK to the production app before evaluation is approved.
+
+No vendor is selected by this document. Logto and ZITADEL are test candidates only.
+
+## 2. Existing Agri Field baseline (repository inspection)
+
+The baseline already contains:
+- provider-neutral OIDC configuration via `EXPO_PUBLIC_OIDC_ISSUER`, `EXPO_PUBLIC_OIDC_CLIENT_ID`, `EXPO_PUBLIC_OIDC_REDIRECT_URI`, optional audience and scopes;
+- Authorization Code + PKCE with state and verifier held in Expo SecureStore;
+- OIDC discovery and token exchange in `mobile/src/core/oidc-client.js`;
+- token handoff to `establishSession()` in `mobile/src/core/auth-client.js`;
+- access and refresh token storage in Expo SecureStore;
+- Worker RS256/JWKS verification configuration documented as `OIDC_JWKS_URL`, `JWT_ISSUER`, and `JWT_AUDIENCE`;
+- server-authoritative user, organization and project authorization;
+- local demo seed data and a demo-session path in `mobile/index.js`.
+
+The current sign-in screen only exposes the demo entry point when `EXPO_PUBLIC_DEMO_MODE=true` is compiled into the build. The demo EAS profile sets this variable; the regular preview profile does not. The observed sign-in screen without a demo button is therefore consistent with a non-demo build.
+
+### Baseline gaps to test, not assume solved
+
+- Refresh-token rotation/revocation and automatic refresh behavior need verification; storing a refresh token is not by itself a complete refresh lifecycle.
+- Callback handling, cold-start redirects, cancellation, error responses and replay resistance need device testing.
+- Provider access-token format, issuer, audience, signing algorithm and JWKS behavior must match the Worker verifier.
+- Organization identity in the provider must map to Agri Field's own user and organization membership; provider organization membership must not become project authorization.
+- Demo sync isolation must be tested under interrupted/background lifecycle conditions, not inferred only from the demo UI.
+
+## 3. Candidate cloud environments
+
+Create one isolated development tenant/project per provider:
+- Logto Cloud development tenant, dedicated native public application.
+- ZITADEL Cloud development instance/organization/project, dedicated native public application.
+
+Use separate development redirect URIs and development-only client IDs. Use a non-production Worker/API environment and synthetic users, organizations and projects. Do not point either provider at production API credentials or production issuer/JWKS settings.
+
+The native mobile client is a public client. Register it without a client secret and use Authorization Code + PKCE (S256). Keep client IDs and issuer URLs as public configuration only. Never place client secrets or management API tokens in `EXPO_PUBLIC_*` variables.
+
+Cloud setup is pending operator-owned tenant creation. No vendor tenant, account, credential or redirect URI is assumed to exist.
+
+## 4. Comparable test design
+
+Run the same tests against both providers using separate synthetic identities.
+
+| ID | Test | Required evidence |
+|---|---|---|
+| AUTH-01 | OIDC discovery | Issuer metadata matches configured issuer; authorization and token endpoints present |
+| AUTH-02 | Native PKCE login | Android browser login returns to exact registered deep link; S256 code exchange succeeds |
+| AUTH-03 | State and callback validation | Wrong state, wrong redirect, missing code and provider error are rejected |
+| AUTH-04 | Cold-start callback | App completes login when Android recreates/starts the app from the redirect |
+| AUTH-05 | Token storage | Access/refresh credentials remain in SecureStore, not AsyncStorage or logs |
+| AUTH-06 | Refresh lifecycle | Expiry, rotation, reuse, revocation and failed refresh behavior are handled safely |
+| AUTH-07 | Backend token validation | Worker accepts only intended signature, issuer, audience, expiry and not-before claims |
+| AUTH-08 | JWKS rotation | Unknown `kid` causes safe refresh/retry; invalid signature is rejected |
+| AUTH-09 | Tenant mapping | Provider subject maps to an explicitly provisioned Agri Field user; unknown subject is denied |
+| AUTH-10 | Project authorization | API returns only server-authorized projects; forged local project IDs are rejected |
+| AUTH-11 | Logout/revocation | Local credentials cleared; provider session/revocation behavior documented and tested |
+| AUTH-12 | Offline continuation | Previously authorized local workspace behavior is explicit; no new authorization is inferred offline |
+| DEMO-01 | Local demo entry | Demo APK shows Explore Demo without OIDC configuration |
+| DEMO-02 | Demo isolation | Demo uses only local synthetic scope and cannot read authenticated tenant databases |
+| DEMO-03 | Sync prohibition | Demo cannot invoke record sync, evidence upload, marketplace sync or production API writes |
+| DEMO-04 | Mode transition | Leaving demo clears demo scope; organization sign-in starts from a clean authenticated scope |
+| COST-01 | Cloud cost | Record free-tier quotas, MAU/DAU/token metering, organization/RBAC/MFA/SSO add-ons and overage behavior |
+
+## 5. Logto-specific evaluation
+
+- Use the official React Native/Expo integration guide as the SDK candidate.
+- Compare its native browser/redirect and SecureStore behavior with the current hand-written OIDC client.
+- Record which required capabilities are available in the selected cloud plan versus paid add-ons.
+- Test organization membership/roles, but keep project authorization in Agri Field.
+- Do not add the Logto SDK to the production dependency graph during this evaluation. If needed, use an isolated POC app/package or a temporary branch.
+
+Official references:
+- https://logto.io/
+- https://docs.logto.io/quick-starts/expo
+- https://logto.io/pricing/
+
+## 6. ZITADEL-specific evaluation
+
+- Use the native OIDC Authorization Code + PKCE flow with a public client.
+- Verify access-token signing algorithm, issuer, audience, JWKS URL and key rotation against the existing Worker verifier.
+- Evaluate organization/project model and role features without moving Agri Field project authorization into ZITADEL.
+- Record free-tier DAU limits and any paid-tier requirements.
+- Do not modify production Worker variables or secrets.
+
+Official references:
+- https://zitadel.com/
+- https://zitadel.com/docs
+- https://zitadel.com/pricing
+
+## 7. Demo mode requirements
+
+Demo mode is a product demonstration path, not a weaker authentication path.
+
+- Local demo data is synthetic and device-local.
+- Demo database scope is distinct from every authenticated user/project scope.
+- Demo session must keep background sync stopped.
+- Record sync and evidence upload must be impossible from demo mode, including manual/retry paths.
+- Demo must not call production API write endpoints.
+- Demo data must never be merged automatically into a real organization workspace.
+- The demo build is explicitly enabled with `EXPO_PUBLIC_DEMO_MODE=true`; regular preview/production builds must not expose demo mode accidentally.
+- Hosted demo, if later added, must use a separate staging backend and synthetic tenant, not production.
+
+## 8. Architecture decision criteria
+
+Score both providers using evidence, not feature-list claims:
+1. Android login and callback reliability.
+2. Secure token lifecycle and refresh behavior.
+3. Compatibility with Worker RS256/JWKS verification.
+4. Explicit Agri Field user/organization mapping.
+5. Ease of preserving the current provider-neutral boundary.
+6. Organization management capability and total cloud cost.
+7. Cloud residency, support and operational controls.
+8. Exit/migration effort and portability of user subject identifiers.
+
+A provider cannot pass if it requires weakening backend authorization, sharing production secrets, exposing a client secret in the app, or migrating existing accounts as a prerequisite to evaluation.
+
+## 9. Deliverables and decision gate
+
+Deliver:
+- separate Logto and ZITADEL development-tenant configuration records (no secrets committed);
+- reproducible Android test build configuration isolated from production;
+- AUTH/DEMO test results and logs with tokens/PII redacted;
+- cloud pricing worksheet for realistic pilot usage;
+- recommendation with evidence, known gaps and migration/exit cost.
+
+Decision gate:
+- Do not select a winner until both candidates have run through the same acceptance matrix.
+- Do not migrate users or change production authentication as part of this POC.
+- Any later production cutover requires a separate explicit approval, account-linking strategy, rollback plan and security review.
