@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null, plotRow: null, plotConflict: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null, plotRow: null, plotConflict: null, failRunSqlIncludes: null }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -24,6 +24,7 @@ vi.mock('expo-sqlite', () => ({
       }),
       runAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'run', sql, params });
+        if (state.failRunSqlIncludes && sql.includes(state.failRunSqlIncludes)) throw new Error('simulated_sync_enqueue_failure');
         return { changes: 1, lastInsertRowId: 1 };
       }),
       withExclusiveTransactionAsync: vi.fn(async (callback) => callback(database)),
@@ -46,6 +47,7 @@ describe('mobile SQLite adapter', () => {
     state.draftRow = null;
     state.plotRow = null;
     state.plotConflict = null;
+    state.failRunSqlIncludes = null;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -138,6 +140,22 @@ describe('mobile SQLite adapter', () => {
     expect(writes[1].params[1]).toBe('plot_farmer-1:new');
     expect(writes[2].sql).toBe('DELETE FROM mapping_drafts WHERE draft_id = ? AND farmer_id = ?');
     expect(writes[2].params).toEqual(['farmer-1:new', 'farmer-1']);
+  });
+
+  it('does not attempt to delete the mapping draft when plot sync enqueue fails', async () => {
+    state.failRunSqlIncludes = 'INSERT INTO sync_queue';
+    await expect(db.savePlotAndDeleteMappingDraft({
+      plot_id: 'plot_farmer-1:retry', farmer_id: 'farmer-1', area_hectares: 1,
+      geometry_type: 'Polygon', geojson_data: '{}', eudr_deforestation_risk: 'UNKNOWN',
+      sync_status: 'PENDING', version: 1, created_at: '2026-12-05T10:00:00.000Z',
+      updated_at: '2026-12-05T10:00:00.000Z',
+    }, 'farmer-1:retry', 'farmer-1')).rejects.toThrow('simulated_sync_enqueue_failure');
+
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes.some((call) => call.sql.startsWith('INSERT INTO "plots"'))).toBe(true);
+    expect(writes.some((call) => call.sql.includes('INSERT INTO sync_queue'))).toBe(true);
+    expect(writes.some((call) => call.sql.startsWith('DELETE FROM mapping_drafts'))).toBe(false);
   });
 
   it('updates only a plot owned by the supplied farmer before clearing the draft', async () => {
