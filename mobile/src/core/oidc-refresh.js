@@ -90,7 +90,7 @@ export async function revokeRefreshToken() {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: body.toString(),
     });
-    return response.ok || response.status === 400;
+    return response.ok;
   } catch {
     // Network/provider failures do not prevent clearing local credentials.
     return false;
