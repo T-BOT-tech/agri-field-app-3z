@@ -36,7 +36,7 @@ The current sign-in screen only exposes the demo entry point when `EXPO_PUBLIC_D
 
 ### Baseline gaps to test, not assume solved
 
-- Refresh-token rotation/revocation and automatic refresh behavior need verification; storing a refresh token is not by itself a complete refresh lifecycle.
+- The POC branch now requests `offline_access` by default, exchanges stored refresh tokens, persists rotated refresh tokens in SecureStore, shares concurrent refresh attempts, and retries an API request once after a 401. Automated tests cover refresh success, rotation, missing/revoked tokens and retry behavior; CI/device validation is still required.
 - Callback handling, cold-start redirects, cancellation, error responses and replay resistance need device testing.
 - Provider access-token format, issuer, audience, signing algorithm and JWKS behavior must match the Worker verifier.
 - Organization identity in the provider must map to Agri Field's own user and organization membership; provider organization membership must not become project authorization.
@@ -52,7 +52,7 @@ Use separate development redirect URIs and development-only client IDs. Use a no
 
 The native mobile client is a public client. Register it without a client secret and use Authorization Code + PKCE (S256). Keep client IDs and issuer URLs as public configuration only. Never place client secrets or management API tokens in `EXPO_PUBLIC_*` variables.
 
-Cloud setup is pending operator-owned tenant creation. No vendor tenant, account, credential or redirect URI is assumed to exist.
+Operator setup update (2026-12-06): the operator has created a Logto native application and a ZITADEL native application inside the respective cloud accounts, both labelled Production. The registered callback shown in both consoles is `agrifield://callback`; PKCE/public-client settings are configured and refresh-token rotation/grant is enabled in both consoles. These are production-labelled registrations, not evidence of a production Agri Field cutover. Leave them untouched and do not connect them to the live API. Before running the POC, create separate development-labelled native application registrations (or separate development tenants/instances if available) and use only those public client IDs with a non-production Worker/API and synthetic identities. No client secrets, refresh tokens or management credentials are stored in the repository.
 
 ## 4. Comparable test design
 
