@@ -76,6 +76,17 @@ Operator setup update (2026-12-06): the operator has created a Logto native appl
 
 Deployment verification (7 Dec 2026): GitHub Actions run `47877227777` successfully deployed the isolated Worker. Remote D1 inspection confirmed all three migrations are applied and the synthetic organization/project rows exist. The ZITADEL APK job in that run was still building at the time of this update.
 
+
+### Development test identity provisioned (7 Dec 2026)
+The ZITADEL user shown in the operator-provided console screenshot was provisioned only in the isolated `agri-field-zitadel-dev` D1 database:
+- ZITADEL subject/user ID: `402796055080480347`
+- Agri Field development organization: `zitadel-dev-org`
+- Development project: `zitadel-dev-project`
+- Agri Field role: `FIELD_AGENT`
+- Project membership: `FIELD_AGENT`, `ACTIVE`
+
+The user row and project membership were written and read back successfully. This is a test-only mapping; it does not create or modify a ZITADEL account, grant access to any production organization/project, or change production data. The user's email is used only as a display/contact attribute; identity mapping is keyed by the ZITADEL subject ID.
+
 ## 4. Comparable test design
 
 Run the same tests against both providers using separate synthetic identities.
