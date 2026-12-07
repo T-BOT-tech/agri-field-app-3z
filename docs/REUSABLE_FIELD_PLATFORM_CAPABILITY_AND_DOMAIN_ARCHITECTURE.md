@@ -286,3 +286,45 @@ Before any generic task/assignment schema or partner API is implemented, record 
 9. Data residency and cross-border processing constraints for each customer/partner.
 
 **Conclusion:** The repository already contains meaningful reusable foundations—organization/project authorization, scoped offline SQLite, sync/idempotency/conflict handling, evidence queues and shared runtime utilities—but its operational records and much of its API remain agriculture-specific. The correct next move is to stabilize and validate the agricultural workflow, then extract proven shared seams and add a second domain only when a real customer validates the need.
+
+
+## 11. Strategic consistency review against the approved direction
+
+**Review status:** Provisional consistency review against the strategic decisions and source excerpts available in the project context. The complete dated source strategy files were not located as standalone documents in the current repository or accessible Library results during this review. This section records the known approved decisions and identifies the remaining source-document verification gate; it does not claim a line-by-line audit of unavailable originals.
+
+### 11.1 Strategic anchors that govern this blueprint
+
+1. **Product identity:** Agri Field is an open-core, global Field Operations and Intelligence Framework / Platform and ecosystem—not merely an Ethiopia-only agriculture app. Agriculture is the first commercial specialization and validation domain, not the architectural limit.
+2. **Openness:** Adopt the selected `open_core` direction. Keep the commercial boundary explicit: open specifications, interoperable data contracts and appropriate developer interfaces can support ecosystem adoption, while hosted services, enterprise capabilities, implementation, support and advanced services may remain commercial. The exact open-source license, repository split and publication policy require separate approval; "open-core" does not itself mean that all source code or customer data is public.
+3. **International expansion:** Preserve the selected `parallel` expansion posture. This means evaluating and preparing more than one strategically relevant market in parallel where evidence and capacity justify it—not launching everywhere, setting country-count targets or skipping country-specific legal, residency, partner and operational gates. Ethiopia remains the initial commercial beachhead.
+4. **Standardization:** Preserve the selected `ecosystem` ambition. Prefer documented, versioned, interoperable contracts and conformance expectations over a closed, customer-specific product or a single vendor's proprietary schema. Do not claim formal standards-body adoption or certification without evidence.
+5. **Commercial sequence:** Implementation-led agricultural SaaS first, with organizations as paying customers and field agents as primary mobile users. Exporters, processors, aggregators and contract-farming operators are primary customer hypotheses; funded programmes and other participants remain relevant segments. Validate payer, budget owner, repeatability and willingness to pay.
+6. **Operating model:** Organizations own their workspaces and records. Farmers are beneficiaries and do not need default accounts or smartphones. Sharing between organizations is explicit, purpose-bound and auditable.
+7. **Authority and governance:** Agri Field owns its field-operation records and evidence workflow, but does not become the authority for land ownership, commodity certification, export authorization, payment settlement, financing or another external platform's business decisions. Preserve consent, purpose limitation, data minimization, retention, export, deletion and jurisdiction-aware processing.
+8. **Business independence:** Build a durable independent business and retain the option to partner, license or be acquired. Do not add speculative features, compromise farmer/data rights or accelerate marketplace/payments merely to improve hypothetical exit value.
+
+### 11.2 Consistency corrections and interpretation rules
+
+- **Open-core is a product/business strategy, not a code-layout instruction.** The modular monolith and explicit domain boundaries in this blueprint are compatible with open-core, but the public/private component boundary, licenses, contribution governance, SDK publication and support model must be decided separately.
+- **Ecosystem interoperability is more than REST endpoints.** Future work should include stable identifiers, documented schemas, versioning and deprecation policy, export/import, event/webhook contracts, integration adapters and conformance tests. External specifications may be adopted selectively; avoid claiming compliance until tested.
+- **Parallel expansion does not override local governance.** Market research, partner discovery, regulatory assessment, language/localization and deployment feasibility can proceed in parallel. Customer data processing and commercial launch in each country remain individually gated.
+- **Agriculture-first is a delivery order, not a sector lock-in.** Do not create an inspection or monitoring product before a sponsor validates it; equally, do not hard-code farmer/plot concepts into the shared foundation.
+- **The mobile-first/offline-first rule remains binding.** The reusable architecture cannot make the mobile field workflow depend on continuous connectivity, external partner uptime or a web-only process.
+- **Marketplace, finance and payments remain separate capabilities.** Their future integration must not grant marketplace users access to private project/farmer data or make Agri Field a financial authority.
+- **Data is governed evidence, not an unrestricted asset.** Any intelligence, aggregation, export, partner access or future commercial use must have an explicit lawful purpose, permissions and retention basis.
+- **Exit readiness is hygiene, not a roadmap driver.** Maintain provider portability, documented contracts, IP/license records, customer agreements and governance evidence as the business matures; prioritize customer value and product-market fit.
+
+### 11.3 Review disposition
+
+| Strategic decision | Blueprint disposition | Required follow-through |
+|---|---|---|
+| Open-core | Clarified here; detailed operating model not defined | Separate license, open/private boundary and contribution-governance decision |
+| Global framework / ecosystem | Consistent; interoperability requirements strengthened | Define published contract and conformance policy when a real integration needs it |
+| Parallel international expansion | Clarified to prevent sequential-only interpretation or uncontrolled launches | Country readiness gates and parallel market assessment |
+| Agriculture first | Preserved | Continue current agricultural workflow and customer validation |
+| Ethiopia initial market | Made explicit | Keep first commercial validation and legal/data-residency work Ethiopia-grounded |
+| Organization customer / agent user / farmer beneficiary | Preserved | Validate payer and permissions with actual pilot organizations |
+| External authority boundaries | Preserved | Integrate; do not replace official or partner systems |
+| Independence with acquisition optionality | Added as governance principle | No speculative exit-driven features |
+
+**Source verification gate before merge:** compare this section and the four PR #32 documents against the exact approved 4 December 2026 business/product/implementation strategy and 5 December 2026 Product Vision v1.0. Confirm that no newer user-edited version supersedes either. If the originals contain a more specific decision, the user-designated 5 December vision controls product/platform direction, while the 4 December strategy supplies commercial/implementation context; record any deliberate supersession rather than silently blending contradictions.
