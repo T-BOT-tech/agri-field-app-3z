@@ -18,3 +18,27 @@ bucket_name = "agri-field-evidence"
 [[r2_buckets]]
 binding = "MODELS"
 bucket_name = "agri-field-db-r2"
+
+# Isolated ZITADEL authentication test environment. Never point this environment at
+# the production D1 database or production R2 buckets.
+[env.zitadel-dev]
+name = "agri-field-app-zitadel-dev"
+
+[env.zitadel-dev.vars]
+OIDC_JWKS_URL = "https://field-c8jcrm.eu1.zitadel.cloud/oauth/v2/keys"
+JWT_ISSUER = "https://field-c8jcrm.eu1.zitadel.cloud"
+JWT_AUDIENCE = "402932719681540708"
+
+[[env.zitadel-dev.d1_databases]]
+binding = "DB"
+database_name = "agri-field-zitadel-dev"
+database_id = "11511118-98f3-402b-ac19-17a1fa707a0e"
+migrations_dir = "migrations"
+
+[[env.zitadel-dev.r2_buckets]]
+binding = "EVIDENCE"
+bucket_name = "agri-field-evidence-zitadel-dev"
+
+[[env.zitadel-dev.r2_buckets]]
+binding = "MODELS"
+bucket_name = "agri-field-models-zitadel-dev"

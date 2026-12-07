@@ -73,8 +73,14 @@ async function verifyOidcJwt(token, jwksUrl, issuer, audience) {
   const header = JSON.parse(fromBase64Url(encodedHeader));
   if (header.typ !== 'JWT' || header.alg !== 'RS256' || !header.kid) throw new Error('algorithm');
 
-  const keys = await getJwksKeys(jwksUrl);
-  const jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  let keys = await getJwksKeys(jwksUrl);
+  let jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  // A provider may rotate signing keys before the cache TTL expires. Refresh JWKS
+  // once for an unknown kid, then fail closed if the key is still unavailable.
+  if (!jwk) {
+    keys = await getJwksKeys(jwksUrl, true);
+    jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  }
   if (!jwk) throw new Error('signing_key');
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, fromBase64UrlBytes(signature), encoder.encode(`${encodedHeader}.${encodedPayload}`));
@@ -85,9 +91,9 @@ async function verifyOidcJwt(token, jwksUrl, issuer, audience) {
   return payload;
 }
 
-async function getJwksKeys(url) {
+async function getJwksKeys(url, forceRefresh = false) {
   const now = Date.now();
-  if (jwksCache.url === url && jwksCache.expiresAt > now) return jwksCache.keys;
+  if (!forceRefresh && jwksCache.url === url && jwksCache.expiresAt > now) return jwksCache.keys;
   const response = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!response.ok) throw new Error('jwks_fetch');
   const body = await response.json();

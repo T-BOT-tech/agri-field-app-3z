@@ -16,6 +16,8 @@ const session = {
   clearAuthSession: vi.fn(),
 };
 
+const oidcRefresh = { refreshAccessToken: vi.fn(), revokeRefreshToken: vi.fn() };
+vi.mock('./oidc-refresh', () => oidcRefresh);
 vi.mock('./session', () => session);
 
 describe('auth client', () => {
@@ -28,6 +30,8 @@ describe('auth client', () => {
     session.setProjectId.mockResolvedValue(undefined);
     session.setUserId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
+    oidcRefresh.refreshAccessToken.mockResolvedValue(null);
+    oidcRefresh.revokeRefreshToken.mockResolvedValue(false);
     global.fetch = vi.fn();
   });
 
@@ -50,7 +54,7 @@ describe('auth client', () => {
     );
   });
 
-  it('clears the session when the Worker returns 401', async () => {
+  it('clears the session when a 401 cannot be refreshed', async () => {
     global.fetch.mockResolvedValue({
       ok: false,
       status: 401,
@@ -60,6 +64,41 @@ describe('auth client', () => {
     const { getSession, AuthRequiredError } = await import('./auth-client');
 
     await expect(getSession()).rejects.toBeInstanceOf(AuthRequiredError);
+    expect(oidcRefresh.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(session.clearAuthSession).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes once and retries an API request with the new access token', async () => {
+    oidcRefresh.refreshAccessToken.mockResolvedValue('renewed-access-token');
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: 'expired' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-1' } }) });
+
+    const { getSession } = await import('./auth-client');
+    const result = await getSession();
+
+    expect(result.user.id).toBe('user-1');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer renewed-access-token');
+    expect(session.clearAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('clears the session when the renewed token is also rejected', async () => {
+    oidcRefresh.refreshAccessToken.mockResolvedValue('renewed-access-token');
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: 'expired' }) })
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: 'invalid_token' }) });
+
+    const { getSession, AuthRequiredError } = await import('./auth-client');
+    await expect(getSession()).rejects.toBeInstanceOf(AuthRequiredError);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(session.clearAuthSession).toHaveBeenCalledOnce();
+  });
+
+  it('revokes the provider refresh token on logout and always clears local credentials', async () => {
+    const { logout } = await import('./auth-client');
+    await logout();
+    expect(oidcRefresh.revokeRefreshToken).toHaveBeenCalledOnce();
     expect(session.clearAuthSession).toHaveBeenCalledOnce();
   });
 
@@ -101,6 +140,8 @@ describe('authenticated user identity persistence', () => {
     session.setAuthToken.mockResolvedValue(undefined);
     session.setProjectId.mockResolvedValue(undefined);
     session.setUserId.mockResolvedValue(undefined);
+    session.clearAuthSession.mockResolvedValue(undefined);
+    oidcRefresh.refreshAccessToken.mockResolvedValue(null);
     global.fetch = vi.fn();
   });
 
@@ -142,6 +183,7 @@ describe('explicit project selection during session establishment', () => {
     session.setUserId.mockResolvedValue(undefined);
     session.setProjectId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
+    oidcRefresh.refreshAccessToken.mockResolvedValue(null);
     global.fetch = vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-1' }, organization: { id: 'org-1' } }) })
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [{ id: 'p1' }, { id: 'p2' }] }) });
@@ -172,6 +214,7 @@ describe('empty authorized project list', () => {
     session.setAuthToken.mockResolvedValue(undefined);
     session.setUserId.mockResolvedValue(undefined);
     session.clearAuthSession.mockResolvedValue(undefined);
+    oidcRefresh.refreshAccessToken.mockResolvedValue(null);
     global.fetch = vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ user: { id: 'user-no-projects' } }) })
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }) });

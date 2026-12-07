@@ -3,6 +3,9 @@
 // an old Worker hostname or a placeholder service.
 
 export function getApiBaseUrl(env = process.env) {
+  // Demo APKs are device-local demonstrations, never API clients. Enforce this
+  // at the shared API-origin boundary so manual/retry paths cannot bypass the UI guard.
+  if (env?.EXPO_PUBLIC_DEMO_MODE === 'true') throw new Error('demo_network_access_disabled');
   const buildValue = process.env.EXPO_PUBLIC_API_URL;
   const value = env === process.env ? buildValue : env?.EXPO_PUBLIC_API_URL;
   if (typeof value !== 'string' || !value.trim()) throw new Error('api_url_missing');

@@ -12,6 +12,11 @@ describe('canonical mobile API configuration', () => {
     expect(() => getApiBaseUrl({ EXPO_PUBLIC_API_URL: 'http://worker.example.test' })).toThrow('api_url_must_use_https');
   });
 
+  it('blocks every Worker API origin in a demo-only build', () => {
+    expect(() => getApiBaseUrl({ EXPO_PUBLIC_API_URL: 'https://worker.example.test', EXPO_PUBLIC_DEMO_MODE: 'true' })).toThrow('demo_network_access_disabled');
+    expect(() => getSyncEndpoint({ EXPO_PUBLIC_API_URL: 'https://worker.example.test', EXPO_PUBLIC_DEMO_MODE: 'true' })).toThrow('demo_network_access_disabled');
+  });
+
   it('fails closed when the canonical variable is missing or malformed', () => {
     expect(() => getApiBaseUrl({ NEXT_PUBLIC_API_URL: 'https://legacy.example.test', SYNC_URL: 'https://legacy.example.test/api/sync/ingest' })).toThrow('api_url_missing');
     expect(() => getApiBaseUrl({ EXPO_PUBLIC_API_URL: 'not-a-url' })).toThrow('api_url_invalid');

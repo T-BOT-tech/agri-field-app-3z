@@ -28,14 +28,15 @@ async function discover(issuer) {
   if (cached) {
     try {
       const parsed = JSON.parse(cached);
-      if (parsed?.issuer === issuer && parsed.metadata?.authorization_endpoint && parsed.metadata?.token_endpoint) return parsed.metadata;
+      if (parsed?.issuer === issuer && parsed.metadata?.issuer === issuer && parsed.metadata?.authorization_endpoint && parsed.metadata?.token_endpoint && parsed.metadata?.jwks_uri) return parsed.metadata;
     } catch {}
     await SecureStore.deleteItemAsync(DISCOVERY_KEY);
   }
   const response = await fetch(`${(issuer.endsWith('/') ? issuer.slice(0, -1) : issuer)}/.well-known/openid-configuration`);
   if (!response.ok) throw new Error('oidc_discovery_failed');
   const metadata = await response.json();
-  if (!metadata.authorization_endpoint || !metadata.token_endpoint) throw new Error('oidc_discovery_incomplete');
+  if (metadata.issuer !== issuer) throw new Error('oidc_discovery_issuer_mismatch');
+  if (!metadata.authorization_endpoint || !metadata.token_endpoint || !metadata.jwks_uri) throw new Error('oidc_discovery_incomplete');
   await SecureStore.setItemAsync(DISCOVERY_KEY, JSON.stringify({ issuer, metadata }));
   return metadata;
 }

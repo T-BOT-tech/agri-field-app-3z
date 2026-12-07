@@ -3,11 +3,10 @@
 
 import { getApiBaseUrl } from './api-config';
 import { getAuthToken, setAuthToken, setProjectId, setUserId, clearAuthSession } from './session';
+import { refreshAccessToken, revokeRefreshToken } from './oidc-refresh';
 
-async function request(path, options = {}) {
-  const token = await getAuthToken();
-  if (!token) throw new AuthRequiredError('missing_auth_token');
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+async function send(path, options, token) {
+  return fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
     headers: {
       Accept: 'application/json',
@@ -16,11 +15,27 @@ async function request(path, options = {}) {
       ...(options.headers || {}),
     },
   });
+}
 
+async function request(path, options = {}) {
+  let token = await getAuthToken();
+  if (!token) throw new AuthRequiredError('missing_auth_token');
+
+  let response = await send(path, options, token);
   if (response.status === 401) {
-    await clearAuthSession();
-    throw new AuthRequiredError('session_expired');
+    token = await refreshAccessToken();
+    if (!token) {
+      await clearAuthSession();
+      throw new AuthRequiredError('session_expired');
+    }
+    // Retry exactly once. A second 401 means the renewed credential is not accepted.
+    response = await send(path, options, token);
+    if (response.status === 401) {
+      await clearAuthSession();
+      throw new AuthRequiredError('session_expired');
+    }
   }
+
   if (!response.ok) {
     let detail = null;
     try { detail = await response.json(); } catch {}
@@ -69,7 +84,10 @@ export async function establishSession(accessToken, preferredProjectId = null) {
   }
 }
 
-export async function logout() { await clearAuthSession(); }
+export async function logout() {
+  try { await revokeRefreshToken(); }
+  finally { await clearAuthSession(); }
+}
 
 export class AuthRequiredError extends Error {
   constructor(message) { super(message); this.name = 'AuthRequiredError'; }
