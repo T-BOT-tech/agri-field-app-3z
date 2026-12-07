@@ -439,3 +439,8 @@ Do not now build a universal workflow designer, generic ERP/CRM, all-industry da
 Expand only when a named customer/partner, repeatable operating pattern, budget owner, domain expert and measurable acceptance criteria justify it. If a new sector requires materially different safety, legal, data residency or evidence rules, treat those as first-class design inputs rather than assuming the agriculture controls are sufficient.
 
 This section formalizes the platform direction while preserving the existing agricultural-first commercial sequence and current P0/P1 engineering priorities.
+
+
+### 14.9 Capability and domain architecture blueprint
+
+The repository-level actual-versus-target mapping, module ownership boundaries, conceptual execution/API contracts, delivery sequence and reuse acceptance tests are maintained in [`REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md`](./REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md). That blueprint is subordinate to this master plan and must be refreshed against the active branch before implementation; it does not authorize schema or production changes.
