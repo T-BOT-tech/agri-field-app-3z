@@ -27,7 +27,7 @@ name = "agri-field-app-zitadel-dev"
 [env.zitadel-dev.vars]
 OIDC_JWKS_URL = "https://field-c8jcrm.eu1.zitadel.cloud/oauth/v2/keys"
 JWT_ISSUER = "https://field-c8jcrm.eu1.zitadel.cloud"
-JWT_AUDIENCE = "402932965451043428"
+JWT_AUDIENCE = "402932719681540708"
 
 [[env.zitadel-dev.d1_databases]]
 binding = "DB"
