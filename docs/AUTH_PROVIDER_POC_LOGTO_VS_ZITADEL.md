@@ -52,6 +52,22 @@ Use separate development redirect URIs and development-only client IDs. Use a no
 
 The native mobile client is a public client. Register it without a client secret and use Authorization Code + PKCE (S256). Keep client IDs and issuer URLs as public configuration only. Never place client secrets or management API tokens in `EXPO_PUBLIC_*` variables.
 
+### ZITADEL Android test build configuration
+
+The operator's ZITADEL development registration screenshots confirm:
+- issuer: `https://field-c8jcrm.eu1.zitadel.cloud`;
+- native public client ID: `402932965451043428`;
+- registered redirect URI: `agrifield://callback`;
+- PKCE enabled, client authentication method `None`, Authorization Code response, Refresh Token enabled, and Development Mode enabled.
+
+The mobile app's configured redirect URI must be an exact match. The checked-in `mobile/.env.example` now uses `agrifield://callback` rather than the old inconsistent `agrifield://auth/callback` example.
+
+A manual GitHub Actions workflow, `.github/workflows/zitadel-android-auth-test.yml`, builds a standalone release APK with the OIDC values embedded at build time. It accepts the non-production API URL and public OIDC settings as workflow inputs. The issuer, client ID and redirect URI defaults match the screenshots. These values are public native-client configuration, not secrets. Do not enter API tokens, client secrets, management credentials or user passwords into workflow inputs. The workflow requires an HTTPS **non-production** API URL and does not deploy a Worker or change provider settings.
+
+The build alone does not make authentication end-to-end. Before using the APK, the selected non-production Worker must be configured with the ZITADEL JWKS URL (`https://field-c8jcrm.eu1.zitadel.cloud/oauth/v2/keys`), exact issuer, and the audience actually present in ZITADEL access tokens. Its isolated D1 database must contain an explicitly provisioned active Agri Field user whose ID matches the token `sub`, an active organization, and authorized project membership. Do not point this test build at the production Worker/database. Confirm the token's actual `iss`, `aud`, `sub`, `exp` claims using a redacted/local inspection process before setting Worker audience configuration; never paste raw tokens into GitHub or chat.
+
+If no isolated non-production Worker and D1 mapping exist yet, the APK can validate app startup and browser-to-app OIDC callback/token exchange, but the app will fail when it calls `/api/auth/me`. That is an expected backend readiness failure, not a reason to weaken JWT validation or bypass server authorization.
+
 Operator setup update (2026-12-06): the operator has created a Logto native application and a ZITADEL native application inside the respective cloud accounts, both labelled Production. The registered callback shown in both consoles is `agrifield://callback`; PKCE/public-client settings are configured and refresh-token rotation/grant is enabled in both consoles. These are production-labelled registrations, not evidence of a production Agri Field cutover. Leave them untouched and do not connect them to the live API. Before running the POC, create separate development-labelled native application registrations (or separate development tenants/instances if available) and use only those public client IDs with a non-production Worker/API and synthetic identities. No client secrets, refresh tokens or management credentials are stored in the repository.
 
 ## 4. Comparable test design
