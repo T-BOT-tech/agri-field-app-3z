@@ -346,3 +346,53 @@ Confidence: **High** = strong rationale and adequate evidence for current scope;
 - **Validation required:** Package peer/version audit; New Architecture check; Expo config-plugin resolution; clean prebuild; Android native build; online style and attribution; geometry rendering/editing; GPS-denied/manual capture; save/reopen/restart; then licensed offline pack completeness with network disabled.
 - **Risks / revisit triggers:** Native build incompatibility, unacceptable memory/performance on target devices, poor offline provider coverage/terms, or a customer requirement for Google-specific functionality.
 - **Related:** [Mobile mapping specification, section 15](./MOBILE_PRODUCT_SPECIFICATION_AND_ROADMAP.md#1510-mobile-renderer-decision--maplibre-primary-google-optional).
+
+## 11. Reusable Field Platform decisions — 2026-12-07
+
+### AF-022 — Reusable Field Operations and Intelligence Platform; agriculture first
+- **Decision:** Formalize Agri Field as a reusable Field Operations and Intelligence Platform. Agriculture is the first commercial specialization and validation domain, not the platform's architectural boundary. Preserve three reuse paths: multi-commodity agricultural configuration, selected horizontal sector specializations, and governed field-execution services for external platforms.
+- **Why / how:** The reusable operational pattern is organization-authorized work performed by distributed people at real-world locations, using structured tasks/forms, observations, evidence, offline capture, synchronization, review and result delivery. This pattern can serve different domains without forcing their business entities or regulatory rules into one model.
+- **Product structure:** Agri Field remains the product identity at this stage. The shared Field Platform foundation supplies generic operational capabilities. Agri Field Agriculture composes that foundation with farmer/farm/plot/crop/harvest/sourcing domain capabilities. Future sector specializations compose the same foundation with their own domain modules. Field Execution Services is a later capability, not a new immediate product.
+- **Architecture boundary:** Shared primitives include organizations/projects, memberships, users and service principals, teams, assignments, tasks, locations, versioned forms/templates, observations, evidence, offline sync, review, audit, reporting and governed APIs. Sector modules own domain entities and lifecycles. A common Location is not a Farm, Plot, Asset or MonitoringSite; a generic Task is not a regulated inspection or domain decision.
+- **Configuration vs extension vs integration:** Configuration changes bounded supported behavior (terminology, fields, forms, units, roles, navigation and reports); extension adds a domain model/lifecycle; integration exchanges scoped information with an external authority. Do not create an unrestricted app builder or universal workflow engine. Version configurations and preserve the exact version used by each assignment.
+- **Sequencing:** Stabilize and sell agriculture first; validate another commodity through configuration; validate one non-agricultural sector with a real sponsor; then validate external-platform execution with a narrow partner integration. Design for reuse now without delaying P0/P1 reliability work or implementing speculative sector packs.
+- **Alternatives:** Agriculture-only architecture; one generic universal entity model; separate copied apps per sector; premature microservices.
+- **Risks:** Over-abstraction before repeated patterns exist; sector-specific safety/privacy/regulatory rules being incorrectly generalized; configuration sprawl; customer-specific forks; platform scope diluting the first commercial product.
+- **Status / confidence:** Direction adopted / Medium. This is a strategic and architectural direction, not proof of implementation or market demand.
+- **Validation:** Demonstrate second-commodity configuration without a core-engine fork; demonstrate one distinct sector reusing field execution without agriculture schema leakage; preserve tenant isolation, domain validation, offline behavior, evidence provenance and exportability.
+- **Revisit when:** Two or more real deployments reveal that the shared primitives create more complexity than reuse, or a sector/customer requirement materially changes the domain boundaries.
+- **Accountable:** Product/platform architecture with agriculture domain and future sector experts.
+
+### AF-023 — External Field Execution Services boundary
+- **Decision:** Plan a governed API through which an authorized external platform can request field execution, track its task and receive a scoped, reviewed result. Do not implement a general partner marketplace, billing engine or unrestricted white-label suite now.
+- **Why / how:** External platforms may need field agents, offline capture, evidence and supervisor review without building those capabilities themselves. Agri Field should execute the requested field operation while the external platform retains authority over its own business records and decisions.
+- **Contract direction:** Request → Validate → Accept/Reject → Assign → Execute → Review → Deliver → Acknowledge → Reconcile. Future resources include partner/service principal, execution request, task, assignment, versioned template, execution, evidence reference, review decision, result package and webhook delivery.
+- **Security requirements:** Separate machine/service identities from human identities; use scoped, revocable credentials; enforce tenant/project/partner/task/purpose authorization server-side; use idempotency and correlation IDs; version schemas; authorize evidence separately; authenticate webhooks; retry and reconcile delivery; audit the complete request-to-result lifecycle.
+- **Offline boundary:** External API availability must not be required to continue already authorized offline fieldwork. Queue and reconcile partner status/result delivery without misrepresenting local completion as server acceptance or partner acknowledgement.
+- **Authority boundary:** External platform remains authoritative for its business decisions (e.g. insurance, payment, eligibility, regulatory determinations). Agri Field reports captured observations, evidence and review status; it does not claim authority it does not possess.
+- **Commercial options:** Per accepted request, completed execution, approved result, enterprise license or embedded capability may be evaluated only after service levels, support costs, liability, volume and willingness to pay are validated.
+- **Alternatives:** Direct external database access; sharing human credentials; external platform controlling internal Agri Field records; launching a public API marketplace immediately.
+- **Risks:** Unauthorized access, replay/duplicate requests, evidence leakage, webhook loss, disputes over task acceptance/completion, support/liability and cross-border data processing.
+- **Status / confidence:** Direction adopted; implementation deferred / Medium for architectural rationale, Low for commercial model.
+- **Validation:** One trusted partner pilot must prove scoped authentication/authorization, request idempotency, accepted/rejected states, assignment, offline execution, supervisor review, evidence authorization, result delivery, webhook retries/acknowledgement, reconciliation, audit and contractual data-purpose boundaries.
+- **Revisit when:** A named external platform has a funded use case, accountable owner, approved data-sharing terms, service-level expectations and a pilot cohort.
+- **Accountable:** Platform/API engineering, product, security/privacy and partner owner.
+
+### AF-024 — Versioned sector and commodity configuration
+- **Decision:** Support bounded, versioned configuration for repeatable variation; use domain extensions for genuinely different entities and lifecycles.
+- **Why / how:** Commodity and sector differences are not all the same kind of difference. Coffee grades or crop-stage labels may be configuration; an asset maintenance lifecycle or livestock animal identity requires a domain extension. Configuration must not silently change historical records or in-progress tasks.
+- **Configuration scope:** Supported terminology, form/template definitions, allowed fields, units/conversions, evidence requirements, roles, assignment rules, navigation and reporting. Every assignment/execution pins the configuration and template versions it was issued with.
+- **Guardrails:** Validate schemas server-side; scope configuration to the appropriate tenant/domain pack; record author, version and effective time; support migration/compatibility rules; reject unsupported arbitrary executable logic. Avoid customer-specific forks and a universal no-code workflow engine.
+- **Status / confidence:** Direction adopted / Medium; implementation scope must be proven against repeated customer requirements.
+- **Validation:** Compatibility tests for historical submissions, offline clients with stale templates, version upgrades, authorization changes and export; demonstrate a second commodity without duplicating core field execution.
+- **Revisit when:** Repeated configuration complexity indicates a first-class domain extension is needed or configuration is causing unacceptable operational burden.
+- **Accountable:** Product/platform architecture and domain owners.
+
+### Additional validation gates for reuse
+
+| Gate | Evidence | Pass condition |
+|---|---|---|
+| V10 — Commodity reuse | Two commodity workflows using the same field foundation | Second commodity requires configuration/domain rules, not a copied field engine |
+| V11 — Horizontal reuse | One sponsored non-agricultural pilot with distinct domain entities | Shared task, form, evidence, offline, review and audit capabilities work without agriculture schema leakage |
+| V12 — External execution | One trusted partner end-to-end request/result integration | Scoped request, idempotent task creation, offline execution, reviewed result, controlled evidence, authenticated delivery and reconciliation all pass |
+
