@@ -41,7 +41,7 @@ The first commercial product is **Agri Field Operations**:
 - Field agents are the primary mobile users.
 - Supervisors and project managers coordinate and review work.
 - Farmer accounts are optional; an agent can register and serve a farmer who has no account, smartphone or connectivity.
-- Initial market focus is Ethiopia, followed by selected African markets when customer evidence and country readiness justify expansion.
+- Ethiopia is the initial commercial beachhead and first validation market. In parallel, assess selected African markets, partners, regulatory requirements and localization readiness where capacity permits; commercial launch in each market remains gated by customer demand, operating readiness and compliance evidence. Parallel preparation does not mean simultaneous or uncontrolled launches.
 
 Initial target customer groups:
 - Private exporters, processors, aggregators and contract-farming operators.
@@ -66,6 +66,13 @@ Treat these as validation targets, not achieved outcomes. Update them only with 
 Commercial model: implementation-led vertical SaaS initially, with intelligence and services added only after repeatable operational value is demonstrated.
 
 Do not scale sales or deployment before offline recovery, synchronization, evidence integrity and access control have been proven together in realistic field conditions.
+
+### 2.4 Open-core, international expansion and ecosystem strategy
+
+- **Open-core direction:** Agri Field is intended to combine an open, interoperable foundation with commercially operated and supported capabilities. This is a product/business direction, not a decision to publish every repository or expose every service. The exact software license, public/private repository split, contribution policy, hosted-versus-self-managed boundaries and publication schedule require a separate explicit decision; do not imply that these have already been selected.
+- **Parallel international strategy:** maintain Ethiopia as the first commercial beachhead while conducting bounded parallel discovery and readiness work in selected African markets. Do not equate parallel preparation with launching everywhere at once. Market entry remains conditional on paying-customer evidence, local delivery capacity, legal/regulatory review, data governance and support readiness.
+- **Ecosystem standardization:** build toward documented, versioned and interoperable APIs, data definitions, identifiers, conformance expectations and portable exports. Do not claim formal standards-body adoption or certification unless it is independently achieved.
+- **Commercial boundary:** implementation, configuration, hosted operations, enterprise support, integrations and validated advanced services may be commercial offerings. Preserve clear data portability and customer authority boundaries; do not monetize farmer or organizational data through unapproved secondary use.
 
 ## 3. Product operating model
 
@@ -177,7 +184,7 @@ Introduce additional sectors and operating models, richer intelligence, advanced
 | P2 — Agricultural operations | Crops/seasons, inspections, production monitoring, extension, harvest/collection | After dependable P1 |
 | P3 — Operational management | Teams, assignments, supervisor review, exceptions, coverage and operational reporting | Build alongside validated P1 needs; avoid complex role expansion prematurely |
 | P4 — Configurable operating models | Reusable capability composition, terminology/forms/fields/units/roles/navigation/reporting configuration | After repeated customer patterns emerge |
-| P5 — Country expansion | Country packs, localization, units, data requirements, integrations and operational readiness | Ethiopia first; expand only with demand and compliance evidence |
+| P5 — Country expansion | Country packs, localization, units, data requirements, integrations and operational readiness | Ethiopia is the first commercial beachhead; assess selected African markets in parallel, but launch each only with validated demand, local operating capacity and compliance readiness |
 | P6 — Agricultural intelligence | Quality indicators, crop monitoring, advisory, model-assisted insights with human review | Depends on reliable, governed field data |
 | P7 — Integrations and ecosystem | Versioned APIs, webhooks, external system adapters and partner capabilities | Only with clear domain ownership and customer use cases |
 
