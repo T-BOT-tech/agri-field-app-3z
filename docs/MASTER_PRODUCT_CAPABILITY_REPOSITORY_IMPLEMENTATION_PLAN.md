@@ -3,7 +3,7 @@
 **Status:** Consolidated planning authority; implementation status must be refreshed from repository evidence  
 **Version:** 1.0  
 **Strategy baseline:** 4–5 December 2026  
-**Engineering baseline:** main at `835466025b889e7fcce4043166ac4caa7c187aba`; PR #25 at `b07305ef2a700d1e8dbb71fcd82b96da0a7f6d46` (5 December 2026)
+**Engineering evidence snapshot (7 December 2026):** `main` at `e57e2d4c3e5152f4f7d4a3df93e11348818008c8`; PR #25 head at `93e6edcb1554d16b759e6a0b93e29c985dbfeea6` (open draft; physical Android acceptance remains outstanding). This is a dated snapshot, not a claim that these refs remain current; refresh them before implementation or release decisions.
 
 ## 1. Purpose and authority
 
