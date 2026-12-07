@@ -1,11 +1,21 @@
 name: ZITADEL Android authentication test APK
 
 on:
+  pull_request:
+    branches: [ fix/p0-map-draft-lifecycle-20261205 ]
+    types: [ opened, synchronize, reopened ]
+    paths:
+      - 'mobile/**'
+      - 'packages/shared/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/zitadel-android-auth-test.yml'
   workflow_dispatch:
     inputs:
       api_url:
         description: "HTTPS URL of the NON-PRODUCTION Agri Field Worker API"
-        required: true
+        required: false
+        default: "https://agri-field-app-zitadel-dev.emanuelchat1991.workers.dev"
         type: string
       oidc_issuer:
         description: "ZITADEL development issuer URL"
@@ -37,12 +47,13 @@ permissions:
 
 jobs:
   zitadel-android:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 31
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
       EXPO_NO_TELEMETRY: "1"
       EXPO_PUBLIC_DEMO_MODE: "false"
-      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://agri-field-app-zitadel-dev.emanuelchat1991.workers.dev' }}
       EXPO_PUBLIC_OIDC_ISSUER: ${{ inputs.oidc_issuer }}
       EXPO_PUBLIC_OIDC_CLIENT_ID: ${{ inputs.oidc_client_id }}
       EXPO_PUBLIC_OIDC_REDIRECT_URI: ${{ inputs.oidc_redirect_uri }}
