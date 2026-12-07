@@ -1,0 +1,108 @@
+name: ZITADEL Android authentication test APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "HTTPS URL of the NON-PRODUCTION Agri Field Worker API"
+        required: true
+        type: string
+      oidc_issuer:
+        description: "ZITADEL development issuer URL"
+        required: true
+        default: "https://field-c8jcrm.eu1.zitadel.cloud"
+        type: string
+      oidc_client_id:
+        description: "ZITADEL Native application public client ID"
+        required: true
+        default: "402932965451043428"
+        type: string
+      oidc_redirect_uri:
+        description: "Must exactly match the ZITADEL Redirect URI"
+        required: true
+        default: "agrifield://callback"
+        type: string
+      oidc_audience:
+        description: "Optional API audience; leave blank unless the Worker expects a specific aud claim"
+        required: false
+        type: string
+      oidc_scopes:
+        description: "OIDC scopes"
+        required: true
+        default: "openid profile email offline_access"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  zitadel-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_DEMO_MODE: "false"
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+      EXPO_PUBLIC_OIDC_ISSUER: ${{ inputs.oidc_issuer }}
+      EXPO_PUBLIC_OIDC_CLIENT_ID: ${{ inputs.oidc_client_id }}
+      EXPO_PUBLIC_OIDC_REDIRECT_URI: ${{ inputs.oidc_redirect_uri }}
+      EXPO_PUBLIC_OIDC_AUDIENCE: ${{ inputs.oidc_audience }}
+      EXPO_PUBLIC_OIDC_SCOPES: ${{ inputs.oidc_scopes }}
+    steps:
+      - name: Check out selected POC branch
+        uses: actions/checkout@v7
+
+      - name: Validate public test configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "const u=new URL(process.env.EXPO_PUBLIC_API_URL); if(u.protocol!=='https:' || u.username || u.password || u.search || u.hash || (u.pathname && u.pathname!=='/')) process.exit(1)"
+          test -n "$EXPO_PUBLIC_OIDC_ISSUER"
+          test -n "$EXPO_PUBLIC_OIDC_CLIENT_ID"
+          test "$EXPO_PUBLIC_OIDC_REDIRECT_URI" = "agrifield://callback"
+          case "$EXPO_PUBLIC_OIDC_ISSUER" in https://*) ;; *) echo "OIDC issuer must use HTTPS"; exit 1;; esac
+          echo "Public OIDC and non-production API build configuration is present."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.5
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Expo app configuration
+        run: pnpm --filter @agri-field/mobile exec expo config --type public
+
+      - name: Generate Android native project
+        run: pnpm --filter @agri-field/mobile exec expo prebuild --platform android --no-install
+
+      - name: Build standalone release APK with ZITADEL configuration embedded
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Upload ZITADEL authentication test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: agri-field-zitadel-auth-test
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
