@@ -99,6 +99,9 @@ jobs:
       - name: Apply platform migrations to isolated ZITADEL D1 only
         working-directory: worker
         run: pnpm exec wrangler d1 migrations apply agri-field-zitadel-dev --remote --env zitadel-dev
+      - name: Seed isolated ZITADEL organization and project
+        working-directory: worker
+        run: pnpm exec wrangler d1 execute agri-field-zitadel-dev --remote --file scripts/seed-zitadel-dev.sql --env zitadel-dev
       - name: Deploy isolated ZITADEL Worker
         working-directory: worker
         run: pnpm exec wrangler deploy --env zitadel-dev
