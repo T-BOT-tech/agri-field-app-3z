@@ -396,3 +396,8 @@ Confidence: **High** = strong rationale and adequate evidence for current scope;
 | V11 — Horizontal reuse | One sponsored non-agricultural pilot with distinct domain entities | Shared task, form, evidence, offline, review and audit capabilities work without agriculture schema leakage |
 | V12 — External execution | One trusted partner end-to-end request/result integration | Scoped request, idempotent task creation, offline execution, reviewed result, controlled evidence, authenticated delivery and reconciliation all pass |
 
+
+
+### Blueprint reference
+
+The implementation-aware capability map and module-boundary guidance for AF-022–AF-024 and V10–V12 are documented in [`REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md`](./REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md). The blueprint distinguishes observed repository behavior from target architecture and is not permission to implement future task/partner schemas without their own reviewed contracts.
