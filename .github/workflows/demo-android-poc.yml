@@ -93,7 +93,10 @@ jobs:
           version: 10.34.5
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Apply migrations to isolated ZITADEL D1 only
+      - name: Initialize isolated D1 from the historical pre-platform schema
+        working-directory: worker
+        run: pnpm exec wrangler d1 execute agri-field-zitadel-dev --remote --file tests/migrations/legacy_schema.sql --env zitadel-dev
+      - name: Apply platform migrations to isolated ZITADEL D1 only
         working-directory: worker
         run: pnpm exec wrangler d1 migrations apply agri-field-zitadel-dev --remote --env zitadel-dev
       - name: Deploy isolated ZITADEL Worker
