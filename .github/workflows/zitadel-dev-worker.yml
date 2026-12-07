@@ -1,0 +1,59 @@
+name: Deploy isolated ZITADEL development Worker
+
+on:
+  pull_request:
+    branches: [ fix/p0-map-draft-lifecycle-20261205 ]
+    types: [ opened, synchronize, reopened ]
+    paths:
+      - 'worker/**'
+      - 'shared/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/zitadel-dev-worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agri-field-zitadel-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy-zitadel-dev:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 31
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout POC branch
+        uses: actions/checkout@v7
+
+      - name: Require Cloudflare deployment credentials
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing repository secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing repository secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.5
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations to isolated ZITADEL D1 only
+        working-directory: worker
+        run: pnpm exec wrangler d1 migrations apply agri-field-zitadel-dev --remote --env zitadel-dev
+
+      - name: Deploy isolated ZITADEL Worker
+        working-directory: worker
+        run: pnpm exec wrangler deploy --env zitadel-dev
