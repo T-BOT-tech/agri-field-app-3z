@@ -33,13 +33,14 @@ on:
         default: "agrifield://callback"
         type: string
       oidc_audience:
-        description: "Optional API audience; leave blank unless the Worker expects a specific aud claim"
-        required: false
+        description: "ZITADEL API project audience (the Agri Field Evaluation project ID)"
+        required: true
+        default: "402932719681540708"
         type: string
       oidc_scopes:
         description: "OIDC scopes"
         required: true
-        default: "openid profile email offline_access"
+        default: "openid profile email offline_access urn:zitadel:iam:org:project:id:402932719681540708:aud"
         type: string
 
 permissions:
