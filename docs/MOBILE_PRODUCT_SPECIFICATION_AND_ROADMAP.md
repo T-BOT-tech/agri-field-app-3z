@@ -382,3 +382,39 @@ Both modes must support reviewing and editing a saved boundary. A plot can have 
 7. Remove `react-native-maps` and `react-native-maps-directions` only after a repository-wide import/reference scan proves no other mobile feature depends on them.
 
 **Status:** Direction accepted; migration not yet implemented or runtime-validated. The current `MapView.js` still imports `react-native-maps` and forces `PROVIDER_GOOGLE`. The previous Google provider configuration gap therefore remains until the MapLibre implementation replaces that path. This decision does not prove the earlier Android force-close root cause.
+
+## 16. Reusable Field Platform boundary and mobile scope
+
+The mobile application is the field-execution client for Agri Field's first commercial specialization: agriculture. Its implementation should preserve a reusable field-execution foundation, but it must not become a generic all-industry application in the first agricultural release.
+
+### 16.1 Shared mobile capabilities
+
+The following capabilities are candidates for reuse across agricultural commodities and future field-intensive domains:
+- Secure human sign-in and locally available authorized work context.
+- Assigned task and activity execution, with explicit lifecycle states.
+- Location capture and geospatial observations with source/accuracy metadata.
+- Versioned forms/templates and structured observations.
+- Evidence capture, local metadata, upload lifecycle and review references.
+- Offline persistence, durable synchronization queue, retry and conflict handling.
+- Clear local, submitted, server-acknowledged and reviewed states.
+- Accessible field UX, localization, low-bandwidth operation and recoverable errors.
+
+These capabilities should be factored into shared modules only where actual implementation and repeated requirements justify it. Do not create a speculative mobile SDK or generalized plugin framework before a second validated use case exists.
+
+### 16.2 Agriculture remains the first mobile domain
+
+The current mobile release continues to prioritize farmer, farm, plot, crop/production and agricultural field-activity workflows. Agricultural domain validation, terminology, evidence and permissions remain owned by the agriculture specialization.
+
+Future inspection or monitoring clients may reuse task execution, forms, location, evidence, offline storage and synchronization, but must supply their own domain models, templates, validation, safety requirements and regulatory controls. A generic task or location must not replace a farmer, plot, crop cycle, asset, facility or regulated inspection record.
+
+### 16.3 External platform requests are a future boundary
+
+The mobile application must not directly trust arbitrary partner-provided work or expose local databases to external platforms. Future external requests must enter through the governed backend API, be authenticated and authorized, validated against an allowed activity/template and organization scope, then accepted or rejected before becoming assignable work.
+
+Once an authorized task is assigned and made available to an agent, offline execution must not depend on the partner platform remaining online. Completion, synchronization, supervisor review and partner result acknowledgement remain distinct states. Evidence is delivered only through separately authorized references.
+
+### 16.4 Scope and acceptance guardrail
+
+No cross-sector mobile product, partner request API, white-label mode or generic workflow designer is required for the current agricultural release. The current P0/P1 acceptance gates remain controlling: map and GPS reliability, durable offline capture, restart recovery, safe synchronization, evidence recovery, assignment/review workflow and physical Android validation.
+
+**Authority:** The master product/capability implementation plan defines the platform reuse sequence; the architecture decision register defines domain, partner and security boundaries. This mobile specification defines the field-client behavior within those boundaries.
