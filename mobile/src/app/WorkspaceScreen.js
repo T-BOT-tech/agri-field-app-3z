@@ -19,7 +19,7 @@ export default function WorkspaceScreen({navigation,demoMode=false,onLogout,onSw
   if(activeTab==='Farmers')return <FarmerList navigation={navigation} demoMode={demoMode}/>;
   if(activeTab==='Map')return <MapView route={{params:{}}}/>;
   return <ProfileScreen demoMode={demoMode} projectLabel={projectLabel} pendingCount={pendingCount} failedCount={failedCount} attentionCount={attentionCount} onLogout={onLogout} onSwitchProject={onSwitchProject} onOpenSyncDiagnostics={()=>navigation.navigate('LocalQueue')} onOpenConflicts={()=>navigation.navigate('SyncConflicts')}/>;
- },[activeTab,navigation,demoMode,statusLabel,pendingCount,failedCount,projectLabel,onLogout,onSwitchProject]);
+ },[activeTab,navigation,demoMode,statusLabel,pendingCount,failedCount,attentionCount,projectLabel,onLogout,onSwitchProject]);
  return <SafeAreaView style={styles.safe} edges={['top','bottom']}>
   <View style={styles.header}>
    <View style={styles.brandRow}><View style={styles.brandMark}><Text style={styles.brandMarkText}>A</Text></View><View style={styles.brandCopy}><Text style={styles.brandName}>AGRI FIELD</Text><Text style={styles.projectName} numberOfLines={1}>{projectLabel}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Open work" onPress={()=>setActiveTab('Work')} style={styles.notification}><Text style={styles.notificationIcon}>♧</Text>{(pendingCount+failedCount)>0&&<View style={styles.notificationDot}/>}</Pressable></View>
