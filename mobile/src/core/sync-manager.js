@@ -67,6 +67,11 @@ export class OfflineSyncManager {
       await this.recoverInterruptedQueue();
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
       for (const item of pending.sort((a,b) => a.priority-b.priority || (ENTITY_ORDER[a.entity_type] ?? 99)-(ENTITY_ORDER[b.entity_type] ?? 99) || a.queue_id-b.queue_id)) {
+        const earlierOperation = await this._getEarlierUnresolvedEntityOperation(item);
+        if (earlierOperation) {
+          await this._recordTerminalOperationBlock(item, earlierOperation);
+          continue;
+        }
         if (await this._hasUnresolvedDependencies(item)) continue;
         await this._processItem(item);
         if (this._authBlocked) break;
@@ -128,7 +133,7 @@ export class OfflineSyncManager {
     }
     const idempotencyKey = item.idempotency_key || legacyIdempotencyKey(item.queue_id);
     if (!item.idempotency_key) await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { idempotency_key: idempotencyKey, updated_at: new Date().toISOString() });
-    await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PROCESSING', updated_at: new Date().toISOString() });
+    await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PROCESSING', last_error: null, updated_at: new Date().toISOString() });
     try {
       const context = await this._getContext();
       const endpoint = this.db.syncEndpoint || getSyncEndpoint();
@@ -210,14 +215,28 @@ export class OfflineSyncManager {
     }
     return false;
   }
-  async _hasEarlierUnresolvedEntityOperation(item) {
-    if (!Number.isSafeInteger(item.queue_id)) return false;
+  async _getEarlierUnresolvedEntityOperation(item) {
+    if (!Number.isSafeInteger(item.queue_id)) return null;
     const operations = await this.db.query('sync_queue').find({
       entity_type: item.entity_type,
       entity_id: String(item.entity_id),
     });
-    return operations.some(operation =>
-      operation.queue_id < item.queue_id && operation.status !== 'SYNCED'
+    return operations
+      .filter(operation => operation.queue_id < item.queue_id && operation.status !== 'SYNCED')
+      .sort((a, b) => a.queue_id - b.queue_id)[0] || null;
+  }
+
+  async _hasEarlierUnresolvedEntityOperation(item) {
+    return Boolean(await this._getEarlierUnresolvedEntityOperation(item));
+  }
+
+  async _recordTerminalOperationBlock(item, blocker) {
+    if (!['CONFLICT', 'REJECTED', 'FAILED'].includes(blocker.status)) return;
+    const reason = `blocked_by_${blocker.status.toLowerCase()}:${blocker.queue_id}`;
+    if (item.last_error === reason) return;
+    await this.db.query('sync_queue').update(
+      { queue_id: item.queue_id },
+      { last_error: reason, updated_at: new Date().toISOString() },
     );
   }
 

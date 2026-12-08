@@ -79,6 +79,48 @@ describe('OfflineSyncManager', () => {
     await expect(manager._hasUnresolvedDependencies(update)).resolves.toBe(false);
   });
 
+  it.each(['CONFLICT', 'REJECTED', 'FAILED'])('keeps a later edit blocked and records its terminal predecessor (%s)', async (terminalStatus) => {
+    const earlier = { queue_id: 85, entity_type: 'FARM', entity_id: 'farm-85', action: 'CREATE', payload_json: '{"farm_id":"farm-85","version":1}', priority: 3, retry_count: 0, status: terminalStatus, idempotency_key: 'farm-first-85' };
+    const later = { queue_id: 86, entity_type: 'FARM', entity_id: 'farm-85', action: 'UPDATE', payload_json: '{"farm_id":"farm-85","version":2}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-next-85' };
+    const db = makeDb([earlier, later]);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db);
+
+    await manager.runSyncCycle();
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(earlier.status).toBe(terminalStatus);
+    expect(later.status).toBe('PENDING');
+    expect(later.last_error).toBe(`blocked_by_${terminalStatus.toLowerCase()}:85`);
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'sync_queue',
+      where: { queue_id: 86 },
+      values: expect.objectContaining({ last_error: `blocked_by_${terminalStatus.toLowerCase()}:85` }),
+    }));
+  });
+
+  it('clears the predecessor-block reason when the earlier operation is resolved', async () => {
+    const earlier = { queue_id: 87, entity_type: 'FARM', entity_id: 'farm-87', action: 'CREATE', payload_json: '{"farm_id":"farm-87","version":1}', priority: 3, retry_count: 0, status: 'CONFLICT', idempotency_key: 'farm-first-87' };
+    const later = { queue_id: 88, entity_type: 'FARM', entity_id: 'farm-87', action: 'UPDATE', payload_json: '{"farm_id":"farm-87","version":2}', priority: 1, retry_count: 0, status: 'PENDING', last_error: 'blocked_by_conflict:87', idempotency_key: 'farm-next-87' };
+    const db = makeDb([earlier, later]);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', version: 3 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    earlier.status = 'SYNCED';
+
+    await manager.runSyncCycle();
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(later.status).toBe('SYNCED');
+    expect(db.updates).toContainEqual(expect.objectContaining({
+      table: 'sync_queue',
+      where: { queue_id: 88 },
+      values: expect.objectContaining({ status: 'PROCESSING', last_error: null }),
+    }));
+  });
+
   it('does not mark a create synced locally while a newer update is pending, then applies the final server version', async () => {
     const create = { queue_id: 90, entity_type: 'FARM', entity_id: 'farm-90', action: 'CREATE', payload_json: '{"farm_id":"farm-90","version":1,"farm_name":"Initial"}', priority: 3, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-90' };
     const update = { queue_id: 91, entity_type: 'FARM', entity_id: 'farm-90', action: 'UPDATE', payload_json: '{"farm_id":"farm-90","version":2,"farm_name":"Revised"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-update-90' };
