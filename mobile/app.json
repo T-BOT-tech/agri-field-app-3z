@@ -19,6 +19,7 @@
     },
     "plugins": [
       "@maplibre/maplibre-react-native",
+      "./plugins/withMapLibreNetworkPolicy",
       [
         "expo-camera",
         {
