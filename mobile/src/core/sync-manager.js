@@ -31,6 +31,7 @@ export class OfflineSyncManager {
     this._backgroundEnabled = false;
     this._stopping = false;
     this._isSyncing = false;
+    this._authBlocked = false;
     this._retryTimers = new Set();
     this._idleWaiters = [];
   }
@@ -61,12 +62,14 @@ export class OfflineSyncManager {
   async runSyncCycle() {
     if (this._stopping || this._isSyncing) return;
     this._isSyncing = true;
+    this._authBlocked = false;
     try {
       await this.recoverInterruptedQueue();
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
       for (const item of pending.sort((a,b) => a.priority-b.priority || (ENTITY_ORDER[a.entity_type] ?? 99)-(ENTITY_ORDER[b.entity_type] ?? 99) || a.queue_id-b.queue_id)) {
         if (await this._hasUnresolvedDependencies(item)) continue;
         await this._processItem(item);
+        if (this._authBlocked) break;
       }
       if (this.evidenceQueueProcessor) await this.evidenceQueueProcessor(this.db, process.env);
     } catch (err) {
@@ -134,7 +137,7 @@ export class OfflineSyncManager {
       if (context.deviceId) headers['X-Device-ID'] = context.deviceId;
       const res = await fetch(endpoint, { method: 'POST', headers, body: item.payload_json });
       const details = await this._safeJson(res);
-      if (res.status === 401 || res.status === 403) { await this._markFailed(item.queue_id, `auth_required_${res.status}`); if (this.onAuthRequired) await this.onAuthRequired(res.status); return; }
+      if (res.status === 401 || res.status === 403) { await this._deferForAuthentication(item, `auth_required_${res.status}`, res.status); return; }
       if (details?.status === 'CONFLICT' || (res.status === 409 && details?.conflict_id)) {
         const conflictId = details?.conflict_id || details?.conflictId || null;
         await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'CONFLICT', last_error: conflictId ? `conflict:${conflictId}` : 'conflict:409', updated_at: new Date().toISOString() });
@@ -164,7 +167,7 @@ export class OfflineSyncManager {
       );
     } catch (err) {
       const message = String(err?.message || err);
-      if (err instanceof SyncAuthError) { await this._markFailed(item.queue_id, message); if (this.onAuthRequired) await this.onAuthRequired(0); return; }
+      if (err instanceof SyncAuthError) { await this._deferForAuthentication(item, message, 0); return; }
       const delay = Math.min(BASE_DELAY_MS * 2 ** item.retry_count, MAX_DELAY_MS);
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'PENDING', retry_count: item.retry_count + 1, last_error: message, updated_at: new Date().toISOString() });
       if (this._backgroundEnabled) {
@@ -184,11 +187,23 @@ export class OfflineSyncManager {
       if (!id) return true;
       const rows = await this.db.query('sync_queue').find({ entity_type: type, ...(type === 'FARM_PLOT' ? {} : { entity_id: String(id) }) });
       const matching = type === 'FARM_PLOT' ? rows.filter(row => { try { const p = JSON.parse(row.payload_json || '{}'); return `${p.farm_id}:${p.plot_id}` === String(id); } catch { return true; } }) : rows;
-      if (matching.some(row => row.status !== 'SYNCED')) return true;
+      if (type === 'FARM_PLOT') {
+        const active = matching.filter(row => { try { return JSON.parse(row.payload_json || '{}').valid_to == null; } catch { return true; } });
+        if (!active.length || active.some(row => row.status !== 'SYNCED')) return true;
+      } else if (matching.some(row => row.status !== 'SYNCED')) return true;
     }
     return false;
   }
   async _safeJson(res) { try { return await res.json(); } catch { return null; } }
+  async _deferForAuthentication(item, error, status) {
+    this._authBlocked = true;
+    await this.db.query('sync_queue').update(
+      { queue_id: item.queue_id },
+      { status: 'PENDING', last_error: error, updated_at: new Date().toISOString() },
+    );
+    await this._markLocalDomainState(item, 'PENDING_SYNC');
+    if (this.onAuthRequired) await this.onAuthRequired(status);
+  }
   async _markFailed(queueId, error) {
     await this.db.query('sync_queue').update({ queue_id: queueId }, { status: 'FAILED', last_error: error, updated_at: new Date().toISOString() });
     const item = (await this.db.query('sync_queue').find({ queue_id: queueId }))[0];

@@ -310,3 +310,58 @@ describe('sync manager shutdown race protection', () => {
     manager.stopBackgroundSync();
   });
 });
+
+
+describe('offline queue authentication recovery and relationship dependencies', () => {
+  it('keeps local work pending when authentication expires and resumes with the same idempotency key', async () => {
+    const item = { queue_id: 61, entity_type: 'FARM', entity_id: 'farm-61', payload_json: '{"farm_id":"farm-61","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-stable-61' };
+    const db = makeDb(item);
+    let token = null;
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', version: 2 }), { status: 200 }));
+    const onAuthRequired = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => token, getProjectId: async () => 'project-1', onAuthRequired });
+
+    await manager.runSyncCycle();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(item.status).toBe('PENDING');
+    expect(item.last_error).toBe('missing_auth_token');
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', values: { record_state: 'PENDING_SYNC' } }));
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+
+    token = 'restored-token';
+    await manager.runSyncCycle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('farm-stable-61');
+    expect(item.status).toBe('SYNCED');
+  });
+
+  it('defers an HTTP 401 without exhausting retries or marking the local record failed', async () => {
+    const item = { queue_id: 62, entity_type: 'FARM', entity_id: 'farm-62', payload_json: '{}', priority: 1, retry_count: 5, status: 'PENDING', idempotency_key: 'farm-stable-62' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response('{}', { status: 401 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'expired-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(item.status).toBe('PENDING');
+    expect(item.retry_count).toBe(5);
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', values: { record_state: 'PENDING_SYNC' } }));
+  });
+
+  it('ignores ended historical farm-plot links when checking an active link dependency', async () => {
+    const rows = [
+      { entity_type: 'FARM_PLOT', entity_id: 'old-link', status: 'REJECTED', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1","valid_to":"2026-10-01"}' },
+      { entity_type: 'FARM_PLOT', entity_id: 'active-link', status: 'SYNCED', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1","valid_to":null}' },
+    ];
+    const db = { query: vi.fn(table => ({ find: vi.fn(async where => rows.filter(row => Object.entries(where).every(([key,value]) => row[key] === value))) })) };
+    const manager = new OfflineSyncManager(db);
+    await expect(manager._hasUnresolvedDependencies({ entity_type: 'CROP_CYCLE', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1"}' })).resolves.toBe(false);
+  });
+
+  it('holds a crop cycle while its active farm-plot link remains unsynced', async () => {
+    const rows = [
+      { entity_type: 'FARM_PLOT', entity_id: 'active-link', status: 'PENDING', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1","valid_to":null}' },
+    ];
+    const db = { query: vi.fn(table => ({ find: vi.fn(async where => rows.filter(row => Object.entries(where).every(([key,value]) => row[key] === value))) })) };
+    const manager = new OfflineSyncManager(db);
+    await expect(manager._hasUnresolvedDependencies({ entity_type: 'CROP_CYCLE', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1"}' })).resolves.toBe(true);
+  });
+});
