@@ -22,7 +22,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLatestAfterRace = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, farmReference = null, farmPlotReference = null, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
+function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLatestAfterRace = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, farmReference = null, plotReference = { plot_id: 'plot-1' }, farmPlotReference = null, cycleReference = null, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
   const calls = [];
   let farmerReads = 0;
   let schemaReads = 0;
@@ -46,6 +46,9 @@ function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLat
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
               if (query.includes('FROM farm_plots')) return farmPlotReference;
               if (query.includes('FROM farms')) return farmReference;
+              if (query.includes('SELECT * FROM crop_cycles')) return existing;
+              if (query.includes('FROM crop_cycles')) return cycleReference;
+              if (query.includes('SELECT plot_id FROM plots')) return plotReference;
               if (query.includes('FROM plots')) return existing;
               if (query.includes('FROM farmers')) {
                 farmerReads += 1;
@@ -92,6 +95,38 @@ describe('handleSyncIngest', () => {
   it('rejects a farmer-farm relationship when its farm is not in the active project', async () => {
     const db = mockDb({ farmReference: null, farmerReference: { farmer_id: 'farmer-1' } });
     const response = await handleSyncIngest(request({ relationship_id: 'rel-foreign', farmer_id: 'farmer-1', farm_id: 'farm-other', relationship_type: 'OPERATOR_MANAGER', version: 1 }, 'event-farmer-farm-foreign', 'FARMER_FARM'), { DB: db }, context);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'farm_not_found' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
+  it('applies a farm-plot association only when its farm and plot belong to the active project', async () => {
+    const db = mockDb({ farmReference: { farm_id: 'farm-1' }, plotReference: { plot_id: 'plot-1' } });
+    const response = await handleSyncIngest(request({ farm_plot_id: 'farm-plot-1', farm_id: 'farm-1', plot_id: 'plot-1', valid_from: '2026-01-01', version: 1 }, 'event-farm-plot', 'FARM_PLOT'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO farm_plots'))).toBe(true);
+  });
+
+  it('applies a crop cycle only after its farm exists in the active project', async () => {
+    const db = mockDb({ farmReference: { farm_id: 'farm-1' } });
+    const response = await handleSyncIngest(request({ cycle_id: 'cycle-sync-1', farm_id: 'farm-1', crop_name: 'Coffee', status: 'PLANNED', planting_date: '2026-03-01', expected_harvest_date: '2026-11-01', version: 1 }, 'event-crop-cycle', 'CROP_CYCLE'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO crop_cycles'))).toBe(true);
+  });
+
+  it('applies a production record only when its farm exists in the active project', async () => {
+    const db = mockDb({ farmReference: { farm_id: 'farm-1' } });
+    const response = await handleSyncIngest(request({ production_id: 'production-sync-1', farm_id: 'farm-1', record_type: 'ACTUAL', product_name: 'Coffee cherry', quantity: 250, unit: 'kg', period_start: '2026-10-01', period_end: '2026-10-31', recorded_at: '2026-11-01T10:00:00.000Z', version: 1 }, 'event-production-record', 'PRODUCTION_RECORD'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO production_records'))).toBe(true);
+  });
+
+  it('rejects a crop cycle when its farm belongs to another project', async () => {
+    const db = mockDb({ farmReference: null });
+    const response = await handleSyncIngest(request({ cycle_id: 'cycle-foreign', farm_id: 'farm-other', crop_name: 'Coffee', status: 'PLANNED', version: 1 }, 'event-crop-cycle-foreign', 'CROP_CYCLE'), { DB: db }, context);
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'farm_not_found' });
     expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
