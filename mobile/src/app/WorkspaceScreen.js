@@ -18,7 +18,7 @@ export default function WorkspaceScreen({navigation,demoMode=false,onLogout,onSw
   if(activeTab==='Work')return <WorkScreen navigation={navigation}/>;
   if(activeTab==='Farmers')return <FarmerList navigation={navigation} demoMode={demoMode}/>;
   if(activeTab==='Map')return <MapView route={{params:{}}}/>;
-  return <ProfileScreen demoMode={demoMode} projectLabel={projectLabel} pendingCount={pendingCount} failedCount={failedCount} onLogout={onLogout} onSwitchProject={onSwitchProject}/>;
+  return <ProfileScreen demoMode={demoMode} projectLabel={projectLabel} pendingCount={pendingCount} failedCount={failedCount} onLogout={onLogout} onSwitchProject={onSwitchProject} onOpenSyncDiagnostics={()=>navigation.navigate('LocalQueue')} onOpenConflicts={()=>navigation.navigate('SyncConflicts')}/>;
  },[activeTab,navigation,demoMode,statusLabel,pendingCount,failedCount,projectLabel,onLogout,onSwitchProject]);
  return <SafeAreaView style={styles.safe} edges={['top','bottom']}>
   <View style={styles.header}>
