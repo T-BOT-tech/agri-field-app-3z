@@ -645,6 +645,19 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
             with self.subTest(statement=statement), self.assertRaises(sqlite3.IntegrityError):
                 db.execute(statement)
 
+        db.execute(
+            """INSERT INTO conflicts
+               (conflict_id, organization_id, entity_type, entity_id,
+                incoming_event_id, incoming_payload_json)
+               VALUES ('conflict-applied', 'org-1', 'FARM', 'farm-1', 'event-1', '{}')"""
+        )
+        db.execute(
+            "UPDATE conflicts SET resolution_status = 'APPLIED' WHERE conflict_id = 'conflict-applied'"
+        )
+        self.assertEqual(
+            db.execute("SELECT resolution_status FROM conflicts WHERE conflict_id = 'conflict-applied'").fetchone()[0],
+            "APPLIED",
+        )
         db.close()
 
 
