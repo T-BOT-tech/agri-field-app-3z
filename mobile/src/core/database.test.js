@@ -158,7 +158,7 @@ describe('mobile SQLite adapter', () => {
     expect(writes[1].sql).not.toContain('organization_id');
     expect(writes[1].params).toContain('Server farm');
     expect(writes[1].params).toContain('SYNCED');
-    expect(writes[2].sql).toContain('SERVER_VERSION_RESTORED');
+    expect(writes[2].params).toContain('SERVER_VERSION_RESTORED');
   });
 
   it('preserves later local edits instead of restoring over them after Keep server', async () => {
@@ -247,8 +247,8 @@ describe('mobile SQLite adapter', () => {
     expect(writes[2].params[0]).toBe('FARM');
     expect(writes[3].sql).toContain('INSERT INTO sync_queue');
     expect(writes[3].params[0]).toBe('FARMER_FARM');
-    expect(writes[4].sql).toContain('CREATE_LOCAL');
-    expect(writes[5].sql).toContain('CREATE_LOCAL');
+    expect(writes[4].params).toContain('CREATE_LOCAL');
+    expect(writes[5].params).toContain('CREATE_LOCAL');
   });
 
   it('inserts a farmer and its durable sync event in one exclusive transaction', async () => {
@@ -267,12 +267,13 @@ describe('mobile SQLite adapter', () => {
     const transaction = state.database.withExclusiveTransactionAsync;
     expect(transaction).toHaveBeenCalledTimes(1);
     const writes = state.calls.filter((call) => call.kind === 'run');
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
     expect(writes[0].sql).toContain('INSERT INTO "farmers"');
-    expect(writes[1].sql).toContain('INSERT INTO sync_queue');
-    expect(writes[1].params[0]).toBe('FARMER');
-    expect(writes[1].params[1]).toBe('farmer-1');
-    expect(JSON.parse(writes[1].params[3])).toMatchObject({ farmer_id: 'farmer-1', version: 1 });
+    expect(writes[1].sql).toContain('UPDATE "farmers" SET');
+    expect(writes[2].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[2].params[0]).toBe('FARMER');
+    expect(writes[2].params[1]).toBe('farmer-1');
+    expect(JSON.parse(writes[2].params[3])).toMatchObject({ farmer_id: 'farmer-1', version: 1 });
   });
 
   it('does not create a second sync event for server metadata-only updates', async () => {
