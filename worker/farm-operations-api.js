@@ -223,7 +223,7 @@ async function validateResource(env, context, projectId, resource, body, current
   return null;
 }
 
-function validDate(value) { return value == null || value === '' || /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value)); }
+function validDate(value) { return value == null || value === '' || /^\d{4}-\d{2}-\d{2}$/.test(String(value)); }
 function validPeriod(from, to) { return validDate(from) && validDate(to) && (!from || !to || to >= from); }
 function audit(db, context, projectId, entityType, entityId, action, detail = {}, onlyIfChanged = false) {
   const sql = onlyIfChanged
