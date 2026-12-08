@@ -63,6 +63,7 @@ export default function MapViewScreen({ route }) {
 
   const cameraRef = useRef(null);
   const gpsSubscriptionRef = useRef(null);
+  const gpsCaptureGenerationRef = useRef(0);
   const draftSaveQueueRef = useRef(Promise.resolve());
   const gpsTraceRef = useRef([]);
   const [gpsTrace, setGpsTrace] = useState([]);
@@ -94,6 +95,8 @@ export default function MapViewScreen({ route }) {
   }, [coordinates]);
 
   const stopGpsSubscription = () => {
+    // Invalidate any permission/watch request still awaiting the native API.
+    gpsCaptureGenerationRef.current += 1;
     gpsSubscriptionRef.current?.remove();
     gpsSubscriptionRef.current = null;
   };
@@ -103,8 +106,10 @@ export default function MapViewScreen({ route }) {
       setLocationError(`GPS trace reached its ${MAX_GPS_TRACE_FIXES}-fix limit. Finish and save this boundary before starting another.`);
       return;
     }
+    const generation = ++gpsCaptureGenerationRef.current;
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (generation !== gpsCaptureGenerationRef.current) return;
       if (permission.status !== 'granted') {
         setLocationError('Location permission is off. GPS perimeter recording is unavailable; manual map drawing still works.');
         return;
@@ -121,9 +126,10 @@ export default function MapViewScreen({ route }) {
       setIsDrawing(false);
       setLocationError('');
       setGpsCaptureStatus('RECORDING');
-      gpsSubscriptionRef.current = await Location.watchPositionAsync(
+      const subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 1, timeInterval: 2000 },
         (location) => {
+          if (generation !== gpsCaptureGenerationRef.current) return;
           const fix = normalizeGpsFix(location);
           if (!fix) return;
           const previous = gpsTraceRef.current;
@@ -142,7 +148,15 @@ export default function MapViewScreen({ route }) {
           }
         },
       );
+      // Pause, finish, or unmount may have happened while native watch setup
+      // was pending. Never attach a late subscription after cancellation.
+      if (generation !== gpsCaptureGenerationRef.current) {
+        subscription?.remove();
+        return;
+      }
+      gpsSubscriptionRef.current = subscription;
     } catch (error) {
+      if (generation !== gpsCaptureGenerationRef.current) return;
       stopGpsSubscription();
       setGpsCaptureStatus(resume && gpsTraceRef.current.length ? 'PAUSED' : 'IDLE');
       setLocationError(`GPS recording could not start: ${String(error?.message || error)}. Manual drawing remains available.`);
