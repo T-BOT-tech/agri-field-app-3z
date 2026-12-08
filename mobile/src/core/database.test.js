@@ -111,8 +111,7 @@ describe('mobile SQLite adapter', () => {
   it('rebuilds legacy farmer constraints while preserving records and child references', async () => {
     state.legacyFarmerSchema = true;
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('
-');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
     expect(sql).toContain('PRAGMA foreign_keys = OFF');
     expect(sql).toContain('CREATE TABLE farmers_v2');
     expect(sql).toContain("NULLIF(qr_code_hash,'')");
@@ -123,8 +122,7 @@ describe('mobile SQLite adapter', () => {
 
   it('creates the farm, relationship, plot-link, crop-cycle and production tables as local-only domain records', async () => {
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('
-');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
     for (const table of ['farms','farmer_farms','farm_plots','crop_cycles','production_records']) {
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
     }
@@ -145,6 +143,42 @@ describe('mobile SQLite adapter', () => {
     expect(writes[2].params[0]).toBe('CROP_CYCLE');
     expect(JSON.parse(writes[2].params[3])).not.toHaveProperty('record_state');
     expect(writes[3].sql).toContain('INSERT INTO audit_log');
+  });
+
+  it('restores the server snapshot and rejects the incoming queue item atomically', async () => {
+    const result = await db.restoreKeptServerConflict({
+      queueId: 51, conflictId: 'conflict-51', entityType: 'FARM', entityId: 'farm-51',
+      snapshot: { farm_id: 'farm-51', farm_name: 'Server farm', locality: 'Server locality', version: 7, created_at: '2026-01-01', updated_at: '2026-02-01', organization_id: 'must-not-copy' },
+    });
+    expect(result).toEqual({ queueResolved: true, entityRestored: true, laterOperationsPreserved: false, version: 7 });
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const writes = state.calls.filter(call => call.kind === 'run');
+    expect(writes[0].params).toContain('server_version_restored');
+    expect(writes[1].sql).toContain('UPDATE "farms" SET');
+    expect(writes[1].sql).not.toContain('organization_id');
+    expect(writes[1].params).toContain('Server farm');
+    expect(writes[1].params).toContain('SYNCED');
+    expect(writes[2].sql).toContain('SERVER_VERSION_RESTORED');
+  });
+
+  it('preserves later local edits instead of restoring over them after Keep server', async () => {
+    state.hasLaterUnresolvedQueueOperation = true;
+    const result = await db.restoreKeptServerConflict({
+      queueId: 52, conflictId: 'conflict-52', entityType: 'FARM', entityId: 'farm-52',
+      snapshot: { farm_id: 'farm-52', farm_name: 'Server farm', version: 3 },
+    });
+    expect(result).toEqual({ queueResolved: true, entityRestored: false, laterOperationsPreserved: true });
+    const writes = state.calls.filter(call => call.kind === 'run');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].params).toContain('server_version_kept_later_local_edits_preserved');
+  });
+
+  it('rejects a server snapshot for a different entity before writing', async () => {
+    await expect(db.restoreKeptServerConflict({
+      queueId: 53, conflictId: 'conflict-53', entityType: 'FARM', entityId: 'farm-53',
+      snapshot: { farm_id: 'farm-other', version: 2 },
+    })).rejects.toThrow('server_conflict_snapshot_scope_invalid');
+    expect(state.calls.filter(call => call.kind === 'run')).toHaveLength(0);
   });
 
   it('confirms a queue operation and reconciles its entity in the same SQLite transaction', async () => {

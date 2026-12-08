@@ -295,7 +295,16 @@ async function handleConflicts(request, env, context, url) {
       const results = await env.DB.batch([mutation, auditStatement(env.DB, context, projectId, id, 'CONFLICT_RESOLVED', detail, true)]);
       if (!results[0]?.meta?.changes) return json({ error: 'conflict_already_resolved' }, 409);
     }
-    return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
+    const entitySpec = ENTITY_TABLES[current.entity_type] || FARM_CONFLICT_SPECS[current.entity_type];
+    const serverRecord = entitySpec
+      ? await env.DB.prepare(`SELECT * FROM ${entitySpec.table} WHERE ${entitySpec.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+        .bind(current.entity_id, context.organizationId, projectId).first()
+      : null;
+    return json({
+      conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now,
+      current_payload_json: serverRecord ? JSON.stringify(serverRecord) : null,
+      version: serverRecord?.version ?? null,
+    });
   }
   return json({ error: 'method_not_allowed' }, 405);
 }

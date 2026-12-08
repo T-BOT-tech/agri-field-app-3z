@@ -13,6 +13,11 @@ const PROCESSING_RECOVERY_AFTER_MS = 2 * 60 * 1000;
 const ENTITY_ORDER = { FARMER: 0, FARM: 1, PLOT: 2, FARMER_FARM: 3, FARM_PLOT: 4, CROP_CYCLE: 5, PRODUCTION_RECORD: 6, SURVEY: 7, SCHEMA: 8, MEDIA: 9 };
 const DEPENDENCIES = { FARMER_FARM: p => [['FARMER',p.farmer_id],['FARM',p.farm_id]], FARM_PLOT: p => [['FARM',p.farm_id],['PLOT',p.plot_id]], CROP_CYCLE: p => [['FARM',p.farm_id],...(p.plot_id ? [['FARM_PLOT',`${p.farm_id}:${p.plot_id}`]] : [])], PRODUCTION_RECORD: p => [['FARM',p.farm_id],...(p.cycle_id ? [['CROP_CYCLE',p.cycle_id]] : []),...(p.plot_id ? [['FARM_PLOT',`${p.farm_id}:${p.plot_id}`]] : [])] };
 
+function isResolvedQueueOperation(operation) {
+  return operation?.status === 'SYNCED' ||
+    (operation?.status === 'REJECTED' && operation?.last_error === 'server_version_restored');
+}
+
 function legacyIdempotencyKey(queueId) { return `legacy-sync-${queueId}`; }
 
 export class OfflineSyncManager {
@@ -235,10 +240,10 @@ export class OfflineSyncManager {
           catch { return true; }
         });
         if (!active.length) return { entityType: type, entityId: id, status: 'MISSING' };
-        const unresolved = active.find(row => row.status !== 'SYNCED');
+        const unresolved = active.find(row => !isResolvedQueueOperation(row));
         if (unresolved) return { entityType: type, entityId: id, status: unresolved.status, queueId: unresolved.queue_id };
       } else {
-        const unresolved = matching.find(row => row.status !== 'SYNCED');
+        const unresolved = matching.find(row => !isResolvedQueueOperation(row));
         if (unresolved) return { entityType: type, entityId: id, status: unresolved.status, queueId: unresolved.queue_id };
       }
     }
@@ -263,7 +268,7 @@ export class OfflineSyncManager {
       entity_id: String(item.entity_id),
     });
     return operations
-      .filter(operation => operation.queue_id < item.queue_id && operation.status !== 'SYNCED')
+      .filter(operation => operation.queue_id < item.queue_id && !isResolvedQueueOperation(operation))
       .sort((a, b) => a.queue_id - b.queue_id)[0] || null;
   }
 
@@ -287,7 +292,7 @@ export class OfflineSyncManager {
       entity_id: String(item.entity_id),
     });
     return operations.some(operation =>
-      operation.queue_id > item.queue_id && operation.status !== 'SYNCED'
+      operation.queue_id > item.queue_id && !isResolvedQueueOperation(operation)
     );
   }
 

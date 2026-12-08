@@ -41,6 +41,30 @@ async function reconcileAppliedConflictLocally(result) {
   }
 }
 
+async function reconcileKeptServerConflictLocally(conflict, snapshot) {
+  if (!conflict?.conflict_id || !conflict?.entity_type || !conflict?.entity_id) return { queueFound: false };
+  const rows = await db.query('sync_queue').find({ status: 'CONFLICT' });
+  const item = rows.find(row => row.last_error === `conflict:${conflict.conflict_id}` &&
+    row.entity_type === conflict.entity_type && String(row.entity_id) === String(conflict.entity_id));
+  if (!item) return { queueFound: false };
+  try {
+    return { queueFound: true, ...(await db.restoreKeptServerConflict({
+      queueId: item.queue_id, conflictId: conflict.conflict_id,
+      entityType: conflict.entity_type, entityId: conflict.entity_id, snapshot,
+    })) };
+  } catch (error) {
+    return { queueFound: true, recoveryError: String(error?.message || error) };
+  }
+}
+
+function keptServerConflictMessage(recovery) {
+  if (!recovery?.queueFound) return 'The server kept its current record, but this device has no matching local conflict operation. Its local record was not changed; reload it from the server before continuing.';
+  if (recovery.recoveryError) return `The server kept its current record, but local recovery failed: ${recovery.recoveryError}. The local record was not confirmed as restored.`;
+  if (recovery.laterOperationsPreserved) return 'The server kept its current record. Later local edits were preserved and remain blocked for review; they were not overwritten or sent automatically.';
+  if (recovery.entityRestored) return 'The server version was restored on this device. The incoming operation is recorded as rejected, not as server-applied.';
+  return 'The server kept its current record. Local recovery did not report a completed restore.';
+}
+
 function appliedConflictMessage(recovery) {
   if (!recovery?.queueFound) {
     return 'The server applied the incoming record, but this device has no matching local conflict operation. Its local copy was not changed; reload the record from the server before continuing.';
@@ -237,11 +261,12 @@ export default function ConflictReviewScreen() {
           setResolving(true);
           setError('');
           try {
-            await keepServerConflictVersion(selectedRow.conflict_id);
+            const resolution = await keepServerConflictVersion(selectedRow.conflict_id);
+            const localRecovery = await reconcileKeptServerConflictLocally(selectedRow, resolution?.current_payload_json);
             setSelected(null);
             setDetails(null);
             await load();
-            Alert.alert('Conflict resolved', 'The incoming change was rejected. The server record was kept unchanged.');
+            Alert.alert('Conflict resolved', keptServerConflictMessage(localRecovery));
           } catch (err) {
             setError(String(err?.message || err));
           } finally {

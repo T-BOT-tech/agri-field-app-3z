@@ -69,6 +69,14 @@ describe('OfflineSyncManager', () => {
     expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', where: { farm_id: 'farm-51' }, values: { record_state: 'SYNCED', version: 2 } }));
   });
 
+  it('allows later operations after a Keep-server snapshot has been restored locally', async () => {
+    const earlier = { queue_id: 79, entity_type: 'FARM', entity_id: 'farm-79', action: 'CREATE', payload_json: '{}', status: 'REJECTED', last_error: 'server_version_restored' };
+    const later = { queue_id: 80, entity_type: 'FARM', entity_id: 'farm-79', action: 'UPDATE', payload_json: '{}', status: 'PENDING' };
+    const db = makeDb([earlier, later]);
+    const manager = new OfflineSyncManager(db);
+    await expect(manager._hasUnresolvedDependencies(later)).resolves.toBe(false);
+  });
+
   it('blocks a later entity update until the earlier create is confirmed', async () => {
     const create = { queue_id: 80, entity_type: 'FARM', entity_id: 'farm-80', action: 'CREATE', payload_json: '{"farm_id":"farm-80","version":1}', priority: 3, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-80' };
     const update = { queue_id: 81, entity_type: 'FARM', entity_id: 'farm-80', action: 'UPDATE', payload_json: '{"farm_id":"farm-80","version":2}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-update-80' };

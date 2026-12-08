@@ -530,6 +530,22 @@ describe('farm-domain conflict snapshot application', () => {
     expect(env._calls.some(call => call.batch)).toBe(false);
   });
 
+  it('returns the fresh scoped server snapshot after keeping the server version', async () => {
+    const testCase = cases.find(item => item.type === 'FARM');
+    const env = conflictEnv(testCase);
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(
+      request('PUT', target.pathname + target.search, { resolution_status: 'REJECTED' }),
+      env, context, target,
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.resolution_status).toBe('REJECTED');
+    expect(body.current_payload_json).toBe(JSON.stringify(testCase.current));
+    expect(body.version).toBe(testCase.current.version);
+    expect(env._calls.some(call => call.sql.startsWith('SELECT * FROM farms WHERE farm_id = ? AND organization_id = ? AND project_id = ?'))).toBe(true);
+  });
+
   it('does not apply an already-resolved conflict', async () => {
     const testCase = cases[0];
     const env = conflictEnv(testCase, { conflict: { resolution_status: 'REJECTED' } });

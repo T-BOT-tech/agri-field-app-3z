@@ -348,6 +348,55 @@ class MobileDatabase {
     }));
   }
 
+  async restoreKeptServerConflict({ queueId, conflictId, entityType, entityId, snapshot }) {
+    if (!Number.isSafeInteger(queueId) || queueId < 1 || !conflictId || !entityType || entityId == null) throw new Error('server_conflict_restore_scope_required');
+    const tableName = Object.keys(ENTITY_TYPES).find((name) => ENTITY_TYPES[name] === entityType);
+    if (!tableName || !TABLES[tableName]) throw new Error('server_conflict_restore_entity_unsupported');
+    let serverRecord = snapshot;
+    if (typeof serverRecord === 'string') {
+      try { serverRecord = JSON.parse(serverRecord); } catch { throw new Error('server_conflict_snapshot_invalid'); }
+    }
+    if (!serverRecord || typeof serverRecord !== 'object' || Array.isArray(serverRecord)) throw new Error('server_conflict_snapshot_invalid');
+    const idColumn = TABLES[tableName].id;
+    if (String(serverRecord[idColumn] ?? '') !== String(entityId) || !Number.isSafeInteger(Number(serverRecord.version)) || Number(serverRecord.version) < 1) {
+      throw new Error('server_conflict_snapshot_scope_invalid');
+    }
+    const excluded = new Set([idColumn, 'record_state', 'sync_status', 'national_id', 'biometric_voice_hash', 'credit_score']);
+    const values = TABLES[tableName].columns
+      .filter((column) => !excluded.has(column) && Object.prototype.hasOwnProperty.call(serverRecord, column))
+      .map((column) => [column, serverRecord[column]]);
+    values.push([['FARMER','PLOT','SURVEY'].includes(entityType) ? 'sync_status' : 'record_state', 'SYNCED']);
+    if (!values.some(([column]) => column === 'version')) values.push(['version', Number(serverRecord.version)]);
+    const now = new Date().toISOString();
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const laterOperation = await txn.getFirstAsync(
+        'SELECT queue_id FROM "sync_queue" WHERE entity_type = ? AND entity_id = ? AND queue_id > ? AND status != ? ORDER BY queue_id LIMIT 1',
+        entityType, String(entityId), queueId, 'SYNCED',
+      );
+      const marker = laterOperation ? 'server_version_kept_later_local_edits_preserved' : 'server_version_restored';
+      const queueResult = await txn.runAsync(
+        'UPDATE "sync_queue" SET status = ?, last_error = ?, updated_at = ? WHERE queue_id = ? AND entity_type = ? AND entity_id = ? AND status = ? AND last_error = ?',
+        'REJECTED', marker, now, queueId, entityType, String(entityId), 'CONFLICT', `conflict:${conflictId}`,
+      );
+      if (queueResult.changes !== 1) throw new Error('server_conflict_restore_queue_scope_mismatch');
+      if (laterOperation) return { queueResolved: true, entityRestored: false, laterOperationsPreserved: true };
+      const assignments = values.map(([column]) => `${quote(column)} = ?`).join(', ');
+      const result = await txn.runAsync(
+        `UPDATE ${quote(tableName)} SET ${assignments} WHERE ${quote(idColumn)} = ?`,
+        ...values.map(([, value]) => value), String(entityId),
+      );
+      if (result.changes !== 1) throw new Error('server_conflict_restore_local_entity_missing');
+      if (!['farmers','plots','surveys'].includes(tableName)) {
+        await txn.runAsync(
+          'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
+          entityType, String(entityId), 'SERVER_VERSION_RESTORED',
+          JSON.stringify({ conflict_id: conflictId, version: Number(serverRecord.version) }), now,
+        );
+      }
+      return { queueResolved: true, entityRestored: true, laterOperationsPreserved: false, version: Number(serverRecord.version) };
+    }));
+  }
+
   async createFarmWithRelationship(farm, relationship) {
     if (!farm?.farm_id || !relationship?.relationship_id || !relationship?.farmer_id ||
         String(relationship.farm_id) !== String(farm.farm_id)) throw new Error('farm_relationship_scope_required');
