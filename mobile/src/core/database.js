@@ -90,8 +90,9 @@ const TABLES = Object.freeze({
     columns: ['farm_id','farm_name','local_reference','locality','administrative_area','country_code','approximate_area_ha','area_source','latitude','longitude','notes','record_state','version','created_at','updated_at'],
     sql: `CREATE TABLE IF NOT EXISTS farms (
       farm_id TEXT PRIMARY KEY, farm_name TEXT, local_reference TEXT, locality TEXT,
-      administrative_area TEXT, country_code TEXT, approximate_area_ha REAL, area_source TEXT,
-      latitude REAL, longitude REAL, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+      administrative_area TEXT, country_code TEXT, approximate_area_ha REAL CHECK (approximate_area_ha IS NULL OR approximate_area_ha > 0), area_source TEXT,
+      latitude REAL CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+      longitude REAL CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180), notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
       version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )`,
   },
@@ -104,8 +105,7 @@ const TABLES = Object.freeze({
       relationship_type TEXT NOT NULL CHECK (relationship_type IN ('OPERATOR_MANAGER','TENANT_LESSEE','OWNER_REPORTED','HOUSEHOLD','OTHER')),
       valid_from TEXT, valid_to TEXT, source TEXT, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
       version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      UNIQUE(farmer_id, farm_id, relationship_type)
-    )`,
+          )`,
   },
   farm_plots: {
     id: 'farm_plot_id',
@@ -114,7 +114,7 @@ const TABLES = Object.freeze({
       farm_plot_id TEXT PRIMARY KEY, farm_id TEXT NOT NULL REFERENCES farms(farm_id),
       plot_id TEXT NOT NULL REFERENCES plots(plot_id), valid_from TEXT, valid_to TEXT, source TEXT, notes TEXT,
       record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY', version INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plot_id)
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )`,
   },
   crop_cycles: {
@@ -153,6 +153,10 @@ const TABLES = Object.freeze({
 });
 
 const ENTITY_TYPES = Object.freeze({ farmers: 'FARMER', plots: 'PLOT', surveys: 'SURVEY' });
+const LOCAL_AUDIT_TYPES = Object.freeze({
+  farms: 'FARM', farmer_farms: 'FARMER_FARM', farm_plots: 'FARM_PLOT',
+  crop_cycles: 'CROP_CYCLE', production_records: 'PRODUCTION_RECORD',
+});
 const quote = (identifier) => `"${identifier}"`;
 
 class SQLiteQuery {
@@ -189,6 +193,12 @@ class SQLiteQuery {
       await db.withExclusiveTransactionAsync(async (txn) => {
         await txn.runAsync(sql, ...keys.map((key) => row[key]));
         if (ENTITY_TYPES[this.tableName]) await this._enqueue(txn, row, 'CREATE');
+        if (LOCAL_AUDIT_TYPES[this.tableName]) {
+          await txn.runAsync(
+            'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
+            LOCAL_AUDIT_TYPES[this.tableName], row[this.definition.id], 'CREATE_LOCAL', JSON.stringify({ record_state: 'LOCAL_ONLY' }), now,
+          );
+        }
       });
       return row;
     });
@@ -217,6 +227,13 @@ class SQLiteQuery {
         if (affected && businessChanges.length && ENTITY_TYPES[this.tableName]) {
           const updated = { ...current, ...changes };
           await this._enqueue(txn, updated, 'UPDATE');
+        }
+        if (affected && businessChanges.length && LOCAL_AUDIT_TYPES[this.tableName]) {
+          await txn.runAsync(
+            'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
+            LOCAL_AUDIT_TYPES[this.tableName], current[this.definition.id], 'UPDATE_LOCAL',
+            JSON.stringify({ changed_fields: businessChanges, record_state: 'LOCAL_ONLY' }), new Date().toISOString(),
+          );
         }
       });
       return affected;
@@ -297,10 +314,15 @@ class MobileDatabase {
         const keys = Object.keys(row);
         await txn.runAsync(`INSERT INTO "${table}" (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`, ...keys.map((key) => row[key]));
       }
-      await txn.runAsync(
-        'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
-        'FARM', farmRow.farm_id, 'CREATE_LOCAL', JSON.stringify({ relationship_id: relationshipRow.relationship_id, farmer_id: relationshipRow.farmer_id }), now,
-      );
+      for (const [entityType, entityId, detail] of [
+        ['FARM', farmRow.farm_id, { relationship_id: relationshipRow.relationship_id }],
+        ['FARMER_FARM', relationshipRow.relationship_id, { farmer_id: relationshipRow.farmer_id, farm_id: relationshipRow.farm_id, relationship_type: relationshipRow.relationship_type }],
+      ]) {
+        await txn.runAsync(
+          'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
+          entityType, entityId, 'CREATE_LOCAL', JSON.stringify({ ...detail, record_state: 'LOCAL_ONLY' }), now,
+        );
+      }
       return { farm: farmRow, relationship: relationshipRow, recordState: 'LOCAL_ONLY' };
     }));
   }
@@ -488,6 +510,7 @@ class MobileDatabase {
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farmer ON farmer_farms(farmer_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farm ON farmer_farms(farm_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farm_plots_farm ON farm_plots(farm_id);');
+        await database.execAsync('CREATE UNIQUE INDEX IF NOT EXISTS idx_farm_plots_active_plot ON farm_plots(plot_id) WHERE valid_to IS NULL;');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_crop_cycles_farm ON crop_cycles(farm_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_production_records_farm ON production_records(farm_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_sync_queue_status_priority ON sync_queue(status, priority, created_at);')

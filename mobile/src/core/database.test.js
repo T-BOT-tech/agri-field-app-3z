@@ -87,7 +87,7 @@ describe('mobile SQLite adapter', () => {
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
     }
     expect(sql).toContain("DEFAULT 'LOCAL_ONLY'");
-    expect(sql).toContain('UNIQUE(plot_id)');
+    expect(sql).toContain('idx_farm_plots_active_plot');
   });
 
   it('creates a farm and its farmer relationship atomically without claiming server sync', async () => {
@@ -97,10 +97,11 @@ describe('mobile SQLite adapter', () => {
     );
     expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
     const writes = state.calls.filter((call) => call.kind === 'run');
-    expect(writes).toHaveLength(3);
+    expect(writes).toHaveLength(4);
     expect(writes[0].sql).toContain('INSERT INTO "farms"');
     expect(writes[1].sql).toContain('INSERT INTO "farmer_farms"');
     expect(writes[2].sql).toContain('CREATE_LOCAL');
+    expect(writes[3].sql).toContain('CREATE_LOCAL');
   });
 
   it('inserts a farmer and its durable sync event in one exclusive transaction', async () => {
