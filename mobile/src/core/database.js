@@ -320,11 +320,13 @@ class MobileDatabase {
     const confirmedVersion = Number.isSafeInteger(version) && version >= 1 ? version : null;
 
     return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      // Bind the queue transition to the complete operation identity. A stale or
+      // mismatched caller must never confirm a different entity's queue row.
       const queueResult = await txn.runAsync(
-        'UPDATE "sync_queue" SET status = ?, last_error = NULL, updated_at = ? WHERE queue_id = ?',
-        'SYNCED', now, queueId,
+        'UPDATE "sync_queue" SET status = ?, last_error = NULL, updated_at = ? WHERE queue_id = ? AND entity_type = ? AND entity_id = ?',
+        'SYNCED', now, queueId, entityType, String(entityId),
       );
-      if (queueResult.changes !== 1) throw new Error('sync_confirmation_queue_item_missing');
+      if (queueResult.changes !== 1) throw new Error('sync_confirmation_queue_item_scope_mismatch');
 
       const laterOperation = await txn.getFirstAsync(
         'SELECT queue_id FROM "sync_queue" WHERE entity_type = ? AND entity_id = ? AND queue_id > ? AND status != ? ORDER BY queue_id LIMIT 1',
@@ -336,10 +338,11 @@ class MobileDatabase {
           : { record_state: 'SYNCED' };
         if (confirmedVersion != null) changes.version = confirmedVersion;
         const keys = Object.keys(changes);
-        await txn.runAsync(
+        const entityResult = await txn.runAsync(
           `UPDATE ${quote(tableName)} SET ${keys.map((key) => `${quote(key)} = ?`).join(', ')} WHERE ${quote(idColumn)} = ?`,
           ...keys.map((key) => changes[key]), String(entityId),
         );
+        if (entityResult.changes !== 1) throw new Error('sync_confirmation_local_entity_missing');
       }
       return { queueConfirmed: true, entityReconciled: !laterOperation };
     }));

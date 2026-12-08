@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null, hasLaterUnresolvedQueueOperation: false }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null, hasLaterUnresolvedQueueOperation: false, queueConfirmationChanges: 1, entityConfirmationChanges: 1 }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -29,7 +29,7 @@ vi.mock('expo-sqlite', () => ({
       }),
       runAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'run', sql, params });
-        return { changes: 1, lastInsertRowId: 1 };
+        if (sql.includes('UPDATE "sync_queue" SET status')) return { changes: state.queueConfirmationChanges, lastInsertRowId: 1 };\n        if (sql.startsWith('UPDATE "farms" SET')) return { changes: state.entityConfirmationChanges, lastInsertRowId: 1 };\n        return { changes: 1, lastInsertRowId: 1 };
       }),
       withExclusiveTransactionAsync: vi.fn(async (callback) => callback(database)),
       closeAsync: vi.fn(async () => {}),
@@ -53,7 +53,7 @@ describe('mobile SQLite adapter', () => {
     state.draftRow = null;
     state.plotRow = null;
     state.plotConflict = null;
-    state.hasLaterUnresolvedQueueOperation = false;
+    state.hasLaterUnresolvedQueueOperation = false;\n    state.queueConfirmationChanges = 1;\n    state.entityConfirmationChanges = 1;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -149,11 +149,28 @@ describe('mobile SQLite adapter', () => {
     const writes = state.calls.filter((call) => call.kind === 'run');
     expect(writes).toHaveLength(2);
     expect(writes[0].sql).toContain('UPDATE "sync_queue" SET status');
-    expect(writes[0].params).toEqual(['SYNCED', expect.any(String), 41]);
+    expect(writes[0].sql).toContain('AND entity_type = ? AND entity_id = ?');
+    expect(writes[0].params).toEqual(['SYNCED', expect.any(String), 41, 'FARM', 'farm-41']);
     expect(writes[1].sql).toContain('UPDATE "farms" SET');
     expect(writes[1].sql).toContain('"record_state" = ?');
     expect(writes[1].params).toEqual(['SYNCED', 6, 'farm-41']);
     expect(state.calls.some((call) => call.kind === 'first' && call.sql.includes('FROM "sync_queue"'))).toBe(true);
+  });
+
+  it('does not confirm a queue row whose entity scope does not match', async () => {
+    state.queueConfirmationChanges = 0;
+    await expect(db.confirmSyncOperation({
+      queueId: 43, entityType: 'FARM', entityId: 'different-farm',
+    })).rejects.toThrow('sync_confirmation_queue_item_scope_mismatch');
+    expect(state.calls.some((call) => call.kind === 'run' && call.sql.startsWith('UPDATE "farms" SET'))).toBe(false);
+  });
+
+  it('rolls back confirmation when the local entity row is missing', async () => {
+    state.entityConfirmationChanges = 0;
+    await expect(db.confirmSyncOperation({
+      queueId: 44, entityType: 'FARM', entityId: 'missing-farm', version: 2,
+    })).rejects.toThrow('sync_confirmation_local_entity_missing');
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the entity pending when a newer operation remains queued', async () => {
