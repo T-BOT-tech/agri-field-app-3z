@@ -150,6 +150,20 @@ describe('operational API boundaries', () => {
     expect(createAudit.args[6]).toBe('device-verified');
   });
 
+  it('allows a farmer to be registered with preferred name only', async () => {
+    const env = mockEnv();
+    const target = url('/api/v1/farmers?project_id=project-1');
+    const response = await handleOperationalApi(request('POST', target.pathname + target.search, {
+      farmer_id: 'farmer-minimal', first_name: 'Aster',
+    }), env, context, target);
+    expect(response.status).toBe(201);
+    const insert = env._calls.find(call => call.sql.startsWith('INSERT INTO farmers'));
+    expect(insert.sql).toContain('first_name');
+    expect(insert.sql).not.toContain('last_name');
+    expect(insert.sql).not.toContain('village_name');
+    expect(insert.sql).not.toContain('qr_code_hash');
+  });
+
   it('prevents ordinary write permission from soft-deleting a farmer through PUT', async () => {
     const env = mockEnv({ memberRole: 'FIELD_AGENT' });
     const fieldAgent = { ...context, role: 'FIELD_AGENT' };

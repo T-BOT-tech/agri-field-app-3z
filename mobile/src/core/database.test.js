@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, database: null, draftRow: null, plotRow: null, plotConflict: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, draftRow: null, plotRow: null, plotConflict: null }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -10,9 +10,12 @@ vi.mock('expo-sqlite', () => ({
       getAllAsync: vi.fn(async (sql) => {
         state.calls.push({ kind: 'all', sql });
         if (sql.startsWith('PRAGMA table_info')) {
-          return state.hasVersion
-            ? [{ name: 'farmer_id' }, { name: 'version' }]
-            : [{ name: 'farmer_id' }];
+          if (sql.includes('farmers') && state.legacyFarmerSchema) return [
+            { name: 'farmer_id', notnull: 0 }, { name: 'first_name', notnull: 1 },
+            { name: 'last_name', notnull: 1 }, { name: 'village_name', notnull: 1 },
+            { name: 'qr_code_hash', notnull: 1 }, { name: 'version', notnull: 1 },
+          ];
+          return state.hasVersion ? [{ name: 'farmer_id' }, { name: 'version' }] : [{ name: 'farmer_id' }];
         }
         return [];
       }),
@@ -42,6 +45,7 @@ describe('mobile SQLite adapter', () => {
     state.calls = [];
     state.opened = 0;
     state.hasVersion = false;
+    state.legacyFarmerSchema = false;
     state.database = null;
     state.draftRow = null;
     state.plotRow = null;
@@ -62,6 +66,18 @@ describe('mobile SQLite adapter', () => {
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('CREATE TABLE IF NOT EXISTS mapping_drafts'))).toBe(true);
     expect(versionMigrations).toHaveLength(3);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('DROP TABLE'))).toBe(false);
+  });
+
+  it('rebuilds legacy farmer constraints while preserving records and child references', async () => {
+    state.legacyFarmerSchema = true;
+    await db.initialize();
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
+    expect(sql).toContain('PRAGMA foreign_keys = OFF');
+    expect(sql).toContain('CREATE TABLE farmers_v2');
+    expect(sql).toContain("NULLIF(qr_code_hash, '')");
+    expect(sql).toContain('DROP TABLE farmers');
+    expect(sql).toContain('ALTER TABLE farmers_v2 RENAME TO farmers');
+    expect(sql).toContain('PRAGMA foreign_keys = ON');
   });
 
   it('inserts a farmer and its durable sync event in one exclusive transaction', async () => {

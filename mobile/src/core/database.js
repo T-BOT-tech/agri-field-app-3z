@@ -13,7 +13,7 @@ function hashScopePart(value) {
   }
   return hash.toString(16).padStart(16, '0');
 }
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 
 const TABLES = Object.freeze({
