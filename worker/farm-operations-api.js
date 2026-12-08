@@ -255,5 +255,12 @@ function json(body, status = 200) {
 export async function validateFarmSyncResource(env, context, projectId, entityType, payload, existing = null) {
   const resource = { FARM:'farms', FARMER_FARM:'farmer-farms', FARM_PLOT:'farm-plots', CROP_CYCLE:'crop-cycles', PRODUCTION_RECORD:'production-records' }[entityType];
   if (!resource) return { error:'unsupported_farm_entity' };
-  return validateResource(env, context, projectId, resource, payload, existing);
+  const validation = await validateResource(env, context, projectId, resource, payload, existing);
+  if (validation) return validation;
+  if (entityType === 'FARM_PLOT' && (payload.valid_to ?? null) === null) {
+    const active = await env.DB.prepare('SELECT farm_plot_id FROM farm_plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? AND valid_to IS NULL LIMIT 1')
+      .bind(payload.plot_id, context.organizationId, projectId).first();
+    if (active && active.farm_plot_id !== payload.farm_plot_id) return { error: 'plot_already_linked_to_farm', field: 'plot_id', status: 409 };
+  }
+  return null;
 }

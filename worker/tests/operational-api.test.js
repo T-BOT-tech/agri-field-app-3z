@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleOperationalApi } from '../operational-api.js';
-import { handleFarmOperationsApi } from '../farm-operations-api.js';
+import { handleFarmOperationsApi, validateFarmSyncResource } from '../farm-operations-api.js';
 function mockFarmEnv({ memberRole = 'MANAGER', farmer = { farmer_id: 'farmer-1' }, farm = { farm_id: 'farm-1' }, plot = { plot_id: 'plot-1' }, activePlotLink = { farm_plot_id: 'farmplot-1' }, cycle = { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: 'plot-1' } } = {}) {
   const calls = [];
   const env = {
@@ -291,6 +291,24 @@ describe('operational API boundaries', () => {
 
 });
 
+
+describe('farm operations sync validation', () => {
+  it('rejects a second active farm association for the same plot', async () => {
+    const env = mockFarmEnv({ activePlotLink: { farm_plot_id: 'farmplot-existing' } });
+    const result = await validateFarmSyncResource(env, context, 'project-1', 'FARM_PLOT', {
+      farm_plot_id: 'farmplot-new', farm_id: 'farm-1', plot_id: 'plot-1', valid_to: null,
+    });
+    expect(result).toEqual({ error: 'plot_already_linked_to_farm', field: 'plot_id', status: 409 });
+  });
+
+  it('allows an update to retain its own active farm-plot association', async () => {
+    const env = mockFarmEnv({ activePlotLink: { farm_plot_id: 'farmplot-existing' } });
+    const result = await validateFarmSyncResource(env, context, 'project-1', 'FARM_PLOT', {
+      farm_plot_id: 'farmplot-existing', farm_id: 'farm-1', plot_id: 'plot-1', valid_to: null,
+    });
+    expect(result).toBeNull();
+  });
+});
 
 describe('farm operations API boundaries', () => {
   it('creates a farm within the active organization and project', async () => {
