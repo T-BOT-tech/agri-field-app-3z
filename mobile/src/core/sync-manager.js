@@ -72,7 +72,11 @@ export class OfflineSyncManager {
           await this._recordTerminalOperationBlock(item, earlierOperation);
           continue;
         }
-        if (await this._hasUnresolvedDependencies(item)) continue;
+        const dependencyBlocker = await this._getUnresolvedDependency(item);
+        if (dependencyBlocker) {
+          await this._recordDependencyBlock(item, dependencyBlocker);
+          continue;
+        }
         await this._processItem(item);
         if (this._authBlocked) break;
       }
@@ -199,21 +203,59 @@ export class OfflineSyncManager {
   }
 
   async _hasUnresolvedDependencies(item) {
-    // Operations for one entity are a versioned sequence. Never send UPDATE/DELETE
-    // ahead of an earlier CREATE or UPDATE, regardless of priority.
     if (await this._hasEarlierUnresolvedEntityOperation(item)) return true;
-    const factory = DEPENDENCIES[item.entity_type]; if (!factory) return false;
-    let payload; try { payload = JSON.parse(item.payload_json || '{}'); } catch { return true; }
-    for (const [type,id] of factory(payload)) {
-      if (!id) return true;
-      const rows = await this.db.query('sync_queue').find({ entity_type: type, ...(type === 'FARM_PLOT' ? {} : { entity_id: String(id) }) });
-      const matching = type === 'FARM_PLOT' ? rows.filter(row => { try { const p = JSON.parse(row.payload_json || '{}'); return `${p.farm_id}:${p.plot_id}` === String(id); } catch { return true; } }) : rows;
+    return Boolean(await this._getUnresolvedDependency(item));
+  }
+
+  async _getUnresolvedDependency(item) {
+    const factory = DEPENDENCIES[item.entity_type];
+    if (!factory) return null;
+    let payload;
+    try { payload = JSON.parse(item.payload_json || '{}'); }
+    catch { return { entityType: 'PAYLOAD', entityId: item.entity_id, status: 'INVALID' }; }
+
+    for (const [type, id] of factory(payload)) {
+      if (!id) return { entityType: type, entityId: 'missing-reference', status: 'MISSING' };
+      const rows = await this.db.query('sync_queue').find({
+        entity_type: type,
+        ...(type === 'FARM_PLOT' ? {} : { entity_id: String(id) }),
+      });
+      const matching = type === 'FARM_PLOT'
+        ? rows.filter(row => {
+          try {
+            const dependency = JSON.parse(row.payload_json || '{}');
+            return `${dependency.farm_id}:${dependency.plot_id}` === String(id);
+          } catch { return true; }
+        })
+        : rows;
+
       if (type === 'FARM_PLOT') {
-        const active = matching.filter(row => { try { return JSON.parse(row.payload_json || '{}').valid_to == null; } catch { return true; } });
-        if (!active.length || active.some(row => row.status !== 'SYNCED')) return true;
-      } else if (matching.some(row => row.status !== 'SYNCED')) return true;
+        const active = matching.filter(row => {
+          try { return JSON.parse(row.payload_json || '{}').valid_to == null; }
+          catch { return true; }
+        });
+        if (!active.length) return { entityType: type, entityId: id, status: 'MISSING' };
+        const unresolved = active.find(row => row.status !== 'SYNCED');
+        if (unresolved) return { entityType: type, entityId: id, status: unresolved.status, queueId: unresolved.queue_id };
+      } else {
+        const unresolved = matching.find(row => row.status !== 'SYNCED');
+        if (unresolved) return { entityType: type, entityId: id, status: unresolved.status, queueId: unresolved.queue_id };
+        if (!matching.length) return { entityType: type, entityId: id, status: 'MISSING' };
+      }
     }
-    return false;
+    return null;
+  }
+
+  async _recordDependencyBlock(item, blocker) {
+    const state = ['CONFLICT', 'REJECTED', 'FAILED'].includes(blocker.status)
+      ? blocker.status.toLowerCase()
+      : String(blocker.status || 'unknown').toLowerCase();
+    const reason = `blocked_by_dependency_${state}:${blocker.entityType}:${blocker.entityId}${blocker.queueId ? `:${blocker.queueId}` : ''}`;
+    if (item.last_error === reason) return;
+    await this.db.query('sync_queue').update(
+      { queue_id: item.queue_id },
+      { last_error: reason, updated_at: new Date().toISOString() },
+    );
   }
   async _getEarlierUnresolvedEntityOperation(item) {
     if (!Number.isSafeInteger(item.queue_id)) return null;

@@ -165,6 +165,21 @@ describe('OfflineSyncManager', () => {
     expect(db.updates.filter(update => update.table === 'sync_queue' && update.values.status === 'SYNCED')).toHaveLength(0);
   });
 
+  it('surfaces a failed prerequisite on a dependent operation without sending it', async () => {
+    const farmer = { queue_id: 101, entity_type: 'FARMER', entity_id: 'farmer-101', status: 'SYNCED' };
+    const farm = { queue_id: 102, entity_type: 'FARM', entity_id: 'farm-101', status: 'FAILED' };
+    const relationship = { queue_id: 103, entity_type: 'FARMER_FARM', entity_id: 'relationship-101', payload_json: '{"farmer_id":"farmer-101","farm_id":"farm-101"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'relationship-101' };
+    const db = makeDb([farmer, farm, relationship]);
+    global.fetch = vi.fn();
+    const manager = new OfflineSyncManager(db);
+
+    await manager.runSyncCycle();
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(relationship.status).toBe('PENDING');
+    expect(relationship.last_error).toBe('blocked_by_dependency_failed:FARM:farm-101:102');
+  });
+
   it('holds dependent farmer-farm sync until both farmer and farm prerequisites are confirmed', async () => {
     const queued = [
       { entity_type: 'FARMER', entity_id: 'farmer-1', status: 'PENDING' },
