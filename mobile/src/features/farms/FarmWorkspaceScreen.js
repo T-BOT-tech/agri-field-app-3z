@@ -15,6 +15,8 @@ const UNITS=['kg','quintal','tonne','crate','litre','piece'];
 const makeId=(prefix)=>`${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
 const clean=(value)=>String(value||'').trim();
 const numberOrNull=(value)=>clean(value)===''?null:Number(value);
+const validDate=(value)=>{if(!clean(value))return true;if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(clean(value)))return false;const [y,m,d]=clean(value).split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d;};
+const validPeriod=(from,to)=>validDate(from)&&validDate(to)&&(!clean(from)||!clean(to)||clean(to)>=clean(from));
 
 function Field({label,value,onChange,placeholder,keyboardType='default',multiline=false}) {
  return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} keyboardType={keyboardType} multiline={multiline} style={[s.input,multiline&&s.multiline]}/></View>;
@@ -66,6 +68,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   if(area.trim()&&(!Number.isFinite(Number(area))||Number(area)<=0))return Alert.alert('Check farm area','Enter a positive approximate area in hectares.');
   if(latitude.trim()&&(!Number.isFinite(Number(latitude))||Math.abs(Number(latitude))>90))return Alert.alert('Check latitude','Enter a valid latitude.');
   if(longitude.trim()&&(!Number.isFinite(Number(longitude))||Math.abs(Number(longitude))>180))return Alert.alert('Check longitude','Enter a valid longitude.');
+  if(!validPeriod(relationshipFrom,relationshipTo))return Alert.alert('Check relationship dates','Use valid YYYY-MM-DD dates and ensure the end is not before the start.');
   const id=makeId('farm');
   try {
    await db.createFarmWithRelationship(
@@ -79,6 +82,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const linkExistingFarm=async()=>{
   if(!farmerId)return Alert.alert('Farmer required','Open this workspace from a farmer profile to create a farmer–farm relationship.');
   if(!existingFarmToLink)return Alert.alert('Select a farm','Choose an existing farm in this project.');
+  if(!validPeriod(relationshipFrom,relationshipTo))return Alert.alert('Check relationship dates','Use valid YYYY-MM-DD dates and ensure the end is not before the start.');
   try {
    const existing=await db.query('farmer_farms').find({farmer_id:farmerId,farm_id:existingFarmToLink,relationship_type:relationship});
    if((existing||[]).some(x=>x.valid_to==null))return Alert.alert('Relationship already active','This farmer already has an active relationship of this type with this farm.');
