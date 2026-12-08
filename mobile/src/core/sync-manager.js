@@ -138,12 +138,14 @@ export class OfflineSyncManager {
       if (details?.status === 'CONFLICT' || (res.status === 409 && details?.conflict_id)) {
         const conflictId = details?.conflict_id || details?.conflictId || null;
         await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'CONFLICT', last_error: conflictId ? `conflict:${conflictId}` : 'conflict:409', updated_at: new Date().toISOString() });
+        await this._markLocalDomainState(item, 'CONFLICT');
         if (this.onConflict) await this.onConflict({ item, conflictId, details });
         return;
       }
       if (details?.status === 'REJECTED' || res.status === 400 || res.status === 422) {
         const reason = details?.reason || `sync_rejected_${res.status}`;
         await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'REJECTED', last_error: reason, updated_at: new Date().toISOString() });
+        await this._markLocalDomainState(item, 'REJECTED');
         return;
       }
       if (details?.status === 'RECEIVED' || res.status === 202) {
@@ -187,7 +189,15 @@ export class OfflineSyncManager {
     return false;
   }
   async _safeJson(res) { try { return await res.json(); } catch { return null; } }
-  async _markFailed(queueId, error) { await this.db.query('sync_queue').update({ queue_id: queueId }, { status: 'FAILED', last_error: error, updated_at: new Date().toISOString() }); }
+  async _markFailed(queueId, error) {
+    await this.db.query('sync_queue').update({ queue_id: queueId }, { status: 'FAILED', last_error: error, updated_at: new Date().toISOString() });
+    const item = (await this.db.query('sync_queue').find({ queue_id: queueId }))[0];
+    if (item) await this._markLocalDomainState(item, 'FAILED');
+  }
+  async _markLocalDomainState(item, state) {
+    if (!['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type)) return;
+    await this.db.query(this._tableForEntity(item.entity_type)).update({ [this._idFieldForEntity(item.entity_type)]: item.entity_id }, { record_state: state });
+  }
   _tableForEntity(entityType) { return tableForEntity(entityType); }
   _idFieldForEntity(entityType) { return idFieldForEntity(entityType); }
 }
