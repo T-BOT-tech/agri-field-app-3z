@@ -269,7 +269,7 @@ export default function ConflictReviewScreen() {
               )}
               {['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(selectedRow.entity_type) && (
                 <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={applyIncomingFarmDomain} style={styles.applyButton}>
-                  {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming {selectedRow.entity_type.replaceAll('_', ' ').toLowerCase()} version</Text>}
+                  {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming {selectedRow.entity_type.replace(/_/g, ' ').toLowerCase()} version</Text>}
                 </TouchableOpacity>
               )}
               <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={keepServerVersion} style={styles.resolveButton}>
