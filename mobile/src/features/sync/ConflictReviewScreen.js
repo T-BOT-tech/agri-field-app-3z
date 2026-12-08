@@ -4,7 +4,7 @@ import {
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { applyIncomingFarmerConflict, applyIncomingPlotConflict, applyIncomingSurveyConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
+import { applyIncomingFarmerConflict, applyIncomingPlotConflict, applyIncomingSurveyConflict, applyIncomingFarmDomainConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
 
 function prettyPayload(value) {
   if (!value) return 'No payload snapshot was stored.';
@@ -158,6 +158,32 @@ export default function ConflictReviewScreen() {
     );
   };
 
+  const applyIncomingFarmDomain = () => {
+    if (!selectedRow || !['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(selectedRow.entity_type) || resolving || !details) return;
+    Alert.alert(
+      'Apply incoming farm operations changes?',
+      'The server will revalidate the stored snapshot, its project-scoped farmer/farm/plot/crop-cycle references, and relevant dates and quantities. The current record must still match the conflict version. Relationship data is reported association information, not proof of land title or legal ownership.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Apply incoming', onPress: async () => {
+          setResolving(true);
+          setError('');
+          try {
+            await applyIncomingFarmDomainConflict(selectedRow.conflict_id);
+            setSelected(null);
+            setDetails(null);
+            await load();
+            Alert.alert('Farm operation updated', 'The validated incoming record was applied and the conflict was marked APPLIED.');
+          } catch (err) {
+            setError(String(err?.message || err));
+          } finally {
+            setResolving(false);
+          }
+        } },
+      ],
+    );
+  };
+
   const keepServerVersion = () => {
     if (!selectedRow || resolving) return;
     Alert.alert(
@@ -241,12 +267,17 @@ export default function ConflictReviewScreen() {
                   {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming survey version</Text>}
                 </TouchableOpacity>
               )}
+              {['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(selectedRow.entity_type) && (
+                <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={applyIncomingFarmDomain} style={styles.applyButton}>
+                  {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Apply incoming {selectedRow.entity_type.replaceAll('_', ' ').toLowerCase()} version</Text>}
+                </TouchableOpacity>
+              )}
               <TouchableOpacity accessibilityRole="button" disabled={resolving || !details} onPress={keepServerVersion} style={styles.resolveButton}>
                 {resolving ? <ActivityIndicator color="#fff" /> : <Text style={styles.resolveButtonText}>Keep server version</Text>}
               </TouchableOpacity>
               <View style={styles.notice}>
                 <Text style={styles.noticeTitle}>Version-checked actions</Text>
-                <Text style={styles.noticeText}>{selectedRow.entity_type === 'FARMER' ? 'Applying incoming uses the server-stored snapshot and succeeds only if the current farmer version has not changed. Only approved profile fields are applied.' : selectedRow.entity_type === 'PLOT' ? 'Applying incoming uses the server-stored snapshot and requires an unchanged plot version and active same-project farmer reference. Geometry is validated and polygon area is recalculated on the server; EUDR risk is not accepted from the device.' : selectedRow.entity_type === 'SURVEY' ? 'Applying incoming requires a v2 digest, exact published schema, valid answers, active farmer and original agent, matching plot relationship, and unchanged version. Any photo manifest is checked against tenant-scoped uploaded evidence and actual R2 bytes; separate evidence records are preserved.' : 'Incoming application is not yet supported for this entity type. Keep the server record or leave the conflict open until its entity-specific reconciliation rules are implemented.'}</Text>
+                <Text style={styles.noticeText}>{selectedRow.entity_type === 'FARMER' ? 'Applying incoming uses the server-stored snapshot and succeeds only if the current farmer version has not changed. Only approved profile fields are applied.' : selectedRow.entity_type === 'PLOT' ? 'Applying incoming uses the server-stored snapshot and requires an unchanged plot version and active same-project farmer reference. Geometry is validated and polygon area is recalculated on the server; EUDR risk is not accepted from the device.' : selectedRow.entity_type === 'SURVEY' ? 'Applying incoming requires a v2 digest, exact published schema, valid answers, active farmer and original agent, matching plot relationship, and unchanged version. Any photo manifest is checked against tenant-scoped uploaded evidence and actual R2 bytes; separate evidence records are preserved.' : ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(selectedRow.entity_type) ? 'Applying incoming revalidates all relevant fields and project-scoped references, requires an unchanged server version, and writes the entity update, original sync-event transition, conflict resolution and audit event together. Farmer–farm relationship types such as OWNER_REPORTED are reported associations, not verified land title.' : 'Incoming application is not supported for this entity type. Keep the server record or leave the conflict open until its entity-specific reconciliation rules are implemented.'}</Text>
               </View>
             </View>
           )}
