@@ -7,28 +7,31 @@ function mockFarmEnv({ memberRole = 'MANAGER', farmer = { farmer_id: 'farmer-1' 
   const env = {
     DB: {
       prepare(sql) {
-        return { bind(...args) {
-          calls.push({ sql, args });
-          return {
-            async first() {
-              if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
-              if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
-              if (sql.includes('FROM farmers')) return farmer;
-              if (sql.includes('FROM farms')) return farm;
-              if (sql.includes('FROM plots')) return plot;
-              if (sql.includes('FROM farm_plots')) return activePlotLink;
-              if (sql.includes('FROM crop_cycles')) return cycle;
-              if (sql.includes('COUNT(*)')) return { count: 0 };
-              return null;
-            },
-            async all() { return { results: [] }; },
-            async run() { return { meta: { changes: 1 } }; },
-            sql, args,
-          };
-        }; },
+        return {
+          bind(...args) {
+            calls.push({ sql, args });
+            return {
+              async first() {
+                if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
+                if (sql.includes('FROM farmers')) return farmer;
+                if (sql.includes('FROM farms')) return farm;
+                if (sql.includes('FROM plots')) return plot;
+                if (sql.includes('FROM farm_plots')) return activePlotLink;
+                if (sql.includes('FROM crop_cycles')) return cycle;
+                if (sql.includes('COUNT(*)')) return { count: 0 };
+                return null;
+              },
+              async all() { return { results: [] }; },
+              async run() { return { meta: { changes: 1 } }; },
+              sql,
+              args,
+            };
+          },
+        };
       },
       async batch(statements) {
-        return statements.map((statement, index) => {
+        return statements.map((statement) => {
           calls.push({ sql: statement.sql, args: statement.args, batch: true });
           return { meta: { changes: 1 } };
         });
@@ -38,7 +41,6 @@ function mockFarmEnv({ memberRole = 'MANAGER', farmer = { farmer_id: 'farmer-1' 
   };
   return env;
 }
-
 
 const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
 
@@ -396,34 +398,40 @@ describe('farm-domain conflict snapshot application', () => {
       ...overrides.conflict,
     };
     const current = overrides.current === undefined ? testCase.current : overrides.current;
-    const env = { DB: {
-      prepare(sql) {
-        return { sql, bind(...args) {
-          calls.push({ sql, args });
+    const env = {
+      DB: {
+        prepare(sql) {
           return {
-            async first() {
-              if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
-              if (sql.includes('FROM project_members')) return { role: overrides.memberRole || 'MANAGER', status: 'ACTIVE' };
-              if (sql.includes('FROM conflicts')) return conflict;
-              if (sql.startsWith('SELECT * FROM farms') || sql.startsWith('SELECT * FROM farmer_farms') ||
-                  sql.startsWith('SELECT * FROM farm_plots') || sql.startsWith('SELECT * FROM crop_cycles') ||
-                  sql.startsWith('SELECT * FROM production_records')) return current;
-              if (sql.includes('FROM farms')) return { farm_id: 'farm-1' };
-              if (sql.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
-              if (sql.includes('FROM plots')) return { plot_id: 'plot-1' };
-              if (sql.includes('FROM farm_plots')) return { farm_plot_id: testCase.id };
-              if (sql.includes('FROM crop_cycles')) return { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: null };
-              return null;
+            bind(...args) {
+              calls.push({ sql, args });
+              return {
+                async first() {
+                  if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+                  if (sql.includes('FROM project_members')) return { role: overrides.memberRole || 'MANAGER', status: 'ACTIVE' };
+                  if (sql.includes('FROM conflicts')) return conflict;
+                  if (sql.startsWith('SELECT * FROM farms') || sql.startsWith('SELECT * FROM farmer_farms') ||
+                      sql.startsWith('SELECT * FROM farm_plots') || sql.startsWith('SELECT * FROM crop_cycles') ||
+                      sql.startsWith('SELECT * FROM production_records')) return current;
+                  if (sql.includes('FROM farms')) return { farm_id: 'farm-1' };
+                  if (sql.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
+                  if (sql.includes('FROM plots')) return { plot_id: 'plot-1' };
+                  if (sql.includes('FROM farm_plots')) return { farm_plot_id: testCase.id };
+                  if (sql.includes('FROM crop_cycles')) return { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: null };
+                  return null;
+                },
+                async all() { return { results: [] }; },
+                async run() { return { meta: { changes: 1 } }; },
+              };
             },
-            async all() { return { results: [] }; },
-            async run() { return { meta: { changes: 1 } }; },
           };
-        }; },
-      async batch(statements) {
-        calls.push(...statements.map(statement => ({ sql: statement.sql, args: statement.args, batch: true })));
-        return statements.map(() => ({ meta: { changes: 1 } }));
+        },
+        async batch(statements) {
+          calls.push(...statements.map(statement => ({ sql: statement.sql, args: statement.args, batch: true })));
+          return statements.map(() => ({ meta: { changes: 1 } }));
+        },
       },
-    }, _calls: calls };
+      _calls: calls,
+    };
     return env;
   }
 
