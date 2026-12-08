@@ -1,67 +1,20 @@
 import React from 'react';
-import { SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-
-
-
-export default function HomeDashboard({ navigation, demoMode = false }) {
-  const modules = [
-    { title: 'Farmers', detail: 'Register, search and update farmer profiles', route: 'FarmerList', icon: '👩🏽‍🌾' },
-    { title: 'Field mapping', detail: 'Browse saved plots and map a farmer’s field boundary', route: 'PlotWorkspace', icon: '🗺️' },
-    { title: 'Surveys', detail: 'Open saved surveys or start one from a farmer profile', route: 'SurveyList', icon: '📝' },
-    { title: 'Evidence capture', detail: 'Capture photos from a farmer, plot or survey', route: 'FarmerList', icon: '📷' },
-    { title: 'Sync review', detail: demoMode ? 'Inspect local-only queued work' : 'Review server conflicts and queued changes', route: demoMode ? 'LocalQueue' : 'SyncConflicts', icon: '🔄' },
-    { title: 'Settings', detail: 'Device, project and demo information', route: 'Settings', icon: '⚙️' },
-  ];
-  return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>AGRI FIELD</Text>
-        <Text style={styles.title}>Field workspace</Text>
-        <Text style={styles.subtitle}>Your field activities, records and tools in one place.</Text>
-        {demoMode && <View style={styles.banner}><Text style={styles.bannerText}>DEMO MODE · SAMPLE DATA ONLY · OFFLINE</Text></View>}
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Get started</Text>
-          <Text style={styles.summaryText}>Select a tool below. Mapping, surveys and evidence are opened in the context of a farmer or field record.</Text>
-        </View>
-        <View style={styles.grid}>
-          {modules.map(item => (
-            <TouchableOpacity key={item.title} accessibilityRole="button" style={styles.card} onPress={() => navigation.navigate(item.route)}>
-              <Text style={styles.icon}>{item.icon}</Text>
-              <Text style={styles.cardTitle}>{item.title}</Text>
-              <Text style={styles.cardText}>{item.detail}</Text>
-              <Text style={styles.open}>Open ›</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </ScrollView>
-      <View style={styles.nav}>
-        <TouchableOpacity style={styles.navItem} onPress={() => navigation.navigate('Home')}><Text style={styles.navActive}>⌂  Home</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => navigation.navigate('FarmerList')}><Text style={styles.navText}>♙  Farmers</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => navigation.navigate('SurveyList')}><Text style={styles.navText}>▤  Surveys</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => navigation.navigate('Settings')}><Text style={styles.navText}>⚙  More</Text></TouchableOpacity>
-      </View>
-    </SafeAreaView>
-  );
+import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {colors,radius,space,type} from '../../theme/tokens';
+function Action({title,detail,icon,onPress,tint=colors.brandTint}){return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>[styles.action,pressed&&styles.pressed]}><View style={[styles.actionIcon,{backgroundColor:tint}]}><Text style={styles.actionIconText}>{icon}</Text></View><View style={styles.actionCopy}><Text style={styles.actionTitle}>{title}</Text><Text style={styles.actionDetail}>{detail}</Text></View><Text style={styles.chevron}>›</Text></Pressable>;}
+export default function HomeDashboard({navigation,demoMode=false,onNavigateTab=()=>{},statusLabel='Device ready',pendingCount=0,failedCount=0}){
+ return <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+  <View style={styles.greetingRow}><View style={styles.greetingCopy}><Text style={styles.eyebrow}>FIELD OPERATIONS</Text><Text style={styles.title}>Your field day</Text><Text style={styles.subtitle}>A clear view of what is next, what is active and what needs attention.</Text></View><View style={styles.dayMark}><Text style={styles.dayMarkIcon}>☀</Text></View></View>
+  <View style={styles.modeBanner}><View style={styles.modeDot}/><View style={{flex:1}}><Text style={styles.modeTitle}>{demoMode?'Demonstration workspace':'Workspace experience preview'}</Text><Text style={styles.modeText}>{demoMode?'Sample records only. No server sync is performed.':'Assignment and team services are not connected yet. The complete operational screens are being built ahead of backend integration.'}</Text></View><Text style={styles.previewTag}>PREVIEW</Text></View>
+  <View style={styles.sectionHeading}><View><Text style={styles.sectionTitle}>Next actions</Text><Text style={styles.sectionHint}>Start from the work that matters today</Text></View><Pressable onPress={()=>onNavigateTab('Work')}><Text style={styles.link}>View all</Text></Pressable></View>
+  <Pressable onPress={()=>onNavigateTab('Work')} style={({pressed})=>[styles.featureCard,pressed&&styles.pressed]}><View style={styles.featureTop}><View style={styles.featureIcon}><Text style={styles.featureIconText}>▣</Text></View><Text style={styles.featurePill}>WORKSPACE</Text></View><Text style={styles.featureTitle}>Open your work</Text><Text style={styles.featureText}>Assignments, field activities, saved progress and submitted work belong together here.</Text><View style={styles.featureFooter}><Text style={styles.featureCta}>Go to Work</Text><Text style={styles.featureArrow}>→</Text></View></Pressable>
+  <View style={styles.sectionHeading}><View><Text style={styles.sectionTitle}>Workspace overview</Text><Text style={styles.sectionHint}>Local device state, not server totals</Text></View></View>
+  <View style={styles.metrics}><View style={styles.metricCard}><Text style={styles.metricValue}>—</Text><Text style={styles.metricLabel}>Assigned work</Text><Text style={styles.metricFoot}>Awaiting service</Text></View><View style={styles.metricCard}><Text style={styles.metricValue}>{pendingCount}</Text><Text style={styles.metricLabel}>Waiting to sync</Text><Text style={styles.metricFoot}>Local queue</Text></View><View style={styles.metricCard}><Text style={[styles.metricValue,failedCount>0&&{color:colors.danger}]}>{failedCount}</Text><Text style={styles.metricLabel}>Needs attention</Text><Text style={styles.metricFoot}>Failed local items</Text></View></View>
+  <View style={styles.sectionHeading}><View><Text style={styles.sectionTitle}>Quick access</Text><Text style={styles.sectionHint}>Your core field tools</Text></View></View>
+  <View style={styles.actions}><Action title="Farmers" detail="Find, register and update farmer records" icon="♧" onPress={()=>onNavigateTab('Farmers')}/><Action title="Map" detail="Explore mapped fields and capture boundaries" icon="⌖" onPress={()=>onNavigateTab('Map')} tint={colors.infoTint}/><Action title="Field readiness" detail="Check local data, storage and sync status" icon="✓" onPress={()=>onNavigateTab('Profile')}/><Action title="Sync and conflicts" detail={statusLabel} icon="↻" onPress={()=>navigation.navigate(failedCount?'SyncConflicts':'LocalQueue')} tint={failedCount?colors.dangerTint:colors.warningTint}/></View>
+  <View style={styles.sectionHeading}><View><Text style={styles.sectionTitle}>How your workspace connects</Text><Text style={styles.sectionHint}>One operational journey</Text></View></View>
+  <View style={styles.journey}>{['Prepare assigned work','Identify farmer, farm and plot','Complete activities and forms','Capture evidence and save offline','Submit, sync and resolve review'].map((item,index)=><View key={item} style={styles.journeyRow}><View style={styles.journeyNumber}><Text style={styles.journeyNumberText}>{index+1}</Text></View><Text style={styles.journeyText}>{item}</Text>{index<4&&<View style={styles.journeyLine}/>}</View>)}</View>
+  <Text style={styles.footerNote}>Saved locally, pending sync, received, awaiting review, accepted and returned are distinct states. A completed activity is not automatically a synced submission.</Text>
+ </ScrollView>;
 }
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f4f7f2' },
-  content: { padding: 20, paddingBottom: 28 },
-  eyebrow: { color: '#247a43', fontWeight: '800', letterSpacing: 2, fontSize: 12, marginTop: 10 },
-  title: { color: '#17251b', fontSize: 30, fontWeight: '800', marginTop: 8 },
-  subtitle: { color: '#526157', fontSize: 15, lineHeight: 22, marginTop: 6, marginBottom: 18 },
-  banner: { backgroundColor: '#fff1cc', borderRadius: 9, padding: 11, marginBottom: 16 },
-  bannerText: { color: '#805b12', fontSize: 11, fontWeight: '800', textAlign: 'center' },
-  summary: { backgroundColor: '#e5f1e7', borderRadius: 14, padding: 16, marginBottom: 16 },
-  summaryTitle: { color: '#1e3a2f', fontSize: 17, fontWeight: '800' },
-  summaryText: { color: '#526157', fontSize: 13, lineHeight: 19, marginTop: 5 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: { width: '48%', minHeight: 164, backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e7ebe7' },
-  icon: { fontSize: 24, marginBottom: 10 },
-  cardTitle: { color: '#1e3a2f', fontSize: 15, fontWeight: '800' },
-  cardText: { color: '#68756c', fontSize: 12, lineHeight: 17, marginTop: 5, flex: 1 },
-  open: { color: '#247a43', fontSize: 13, fontWeight: '800', marginTop: 10 },
-  nav: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e5e9e5', paddingVertical: 12, paddingHorizontal: 4 },
-  navItem: { flex: 1, alignItems: 'center' },
-  navText: { color: '#657168', fontSize: 12, fontWeight: '600' },
-  navActive: { color: '#247a43', fontSize: 12, fontWeight: '800' },
-});
+const styles=StyleSheet.create({container:{flex:1,backgroundColor:colors.canvas},content:{padding:space.md,paddingBottom:space.xxl,gap:space.md},greetingRow:{flexDirection:'row',alignItems:'center',gap:space.sm,paddingTop:space.xs},greetingCopy:{flex:1},eyebrow:{color:colors.brand,fontSize:type.caption,fontWeight:'900',letterSpacing:1.3},title:{color:colors.ink,fontSize:type.display,fontWeight:'900',marginTop:4},subtitle:{color:colors.inkMuted,fontSize:type.body,lineHeight:21,marginTop:5},dayMark:{width:54,height:54,borderRadius:18,backgroundColor:colors.warningTint,alignItems:'center',justifyContent:'center'},dayMarkIcon:{fontSize:27,color:colors.warning},modeBanner:{flexDirection:'row',alignItems:'flex-start',gap:9,padding:13,borderRadius:radius.md,backgroundColor:colors.infoTint,borderWidth:1,borderColor:'#D5E4F7'},modeDot:{width:8,height:8,borderRadius:4,backgroundColor:colors.info,marginTop:4},modeTitle:{color:colors.info,fontSize:type.body,fontWeight:'800'},modeText:{color:'#48627F',fontSize:type.small,lineHeight:17,marginTop:3},previewTag:{color:colors.info,fontSize:9,fontWeight:'900',letterSpacing:.6},sectionHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:3},sectionTitle:{color:colors.ink,fontSize:type.bodyLarge,fontWeight:'900'},sectionHint:{color:colors.inkSoft,fontSize:type.small,marginTop:2},link:{color:colors.brand,fontSize:type.small,fontWeight:'800'},featureCard:{backgroundColor:colors.brandDark,borderRadius:radius.xl,padding:space.lg,gap:9},pressed:{opacity:.72},featureTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},featureIcon:{width:38,height:38,borderRadius:13,backgroundColor:'#FFFFFF22',alignItems:'center',justifyContent:'center'},featureIconText:{color:colors.white,fontSize:20,fontWeight:'800'},featurePill:{color:'#D9EBDD',fontSize:9,fontWeight:'900',letterSpacing:1},featureTitle:{color:colors.white,fontSize:22,fontWeight:'900'},featureText:{color:'#D8E6DA',fontSize:type.body,lineHeight:21},featureFooter:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingTop:6},featureCta:{color:colors.white,fontSize:type.body,fontWeight:'900'},featureArrow:{color:colors.white,fontSize:22},metrics:{flexDirection:'row',gap:8},metricCard:{flex:1,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:11,minHeight:100,justifyContent:'space-between'},metricValue:{color:colors.ink,fontSize:23,fontWeight:'900'},metricLabel:{color:colors.ink,fontSize:11,fontWeight:'800'},metricFoot:{color:colors.inkSoft,fontSize:10},actions:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.lg,paddingHorizontal:13},action:{flexDirection:'row',alignItems:'center',minHeight:68,gap:11,borderBottomWidth:1,borderBottomColor:colors.border},actionIcon:{width:38,height:38,borderRadius:13,alignItems:'center',justifyContent:'center'},actionIconText:{fontSize:20,color:colors.brandDark,fontWeight:'800'},actionCopy:{flex:1,gap:3},actionTitle:{color:colors.ink,fontSize:type.body,fontWeight:'800'},actionDetail:{color:colors.inkMuted,fontSize:type.small},chevron:{color:colors.inkSoft,fontSize:24},journey:{backgroundColor:colors.surface,borderRadius:radius.lg,borderWidth:1,borderColor:colors.border,padding:space.md},journeyRow:{flexDirection:'row',alignItems:'center',minHeight:38,gap:10},journeyNumber:{width:24,height:24,borderRadius:12,backgroundColor:colors.brandTint,alignItems:'center',justifyContent:'center'},journeyNumberText:{color:colors.brandDark,fontSize:11,fontWeight:'900'},journeyText:{color:colors.ink,fontSize:type.small,fontWeight:'600',flex:1},journeyLine:{position:'absolute',left:11,top:31,height:13,width:2,backgroundColor:colors.surfaceStrong},footerNote:{color:colors.inkSoft,fontSize:type.caption,lineHeight:17,paddingHorizontal:2}});
