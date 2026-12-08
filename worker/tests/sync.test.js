@@ -22,7 +22,7 @@ function request(payload, key = 'event-1', entityType = 'FARMER') {
   });
 }
 
-function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLatestAfterRace = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
+function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLatestAfterRace = null, latestAfterRace = null, farmerReference = { farmer_id: 'farmer-1' }, farmReference = null, farmPlotReference = null, memberRole = 'FIELD_AGENT', surveySchema = null } = {}) {
   const calls = [];
   let farmerReads = 0;
   let schemaReads = 0;
@@ -44,6 +44,8 @@ function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLat
               if (query.includes('FROM survey_schemas')) return surveySchema;
               if (query.includes('FROM sync_events')) return replay;
               if (query.includes('SELECT farmer_id FROM farmers')) return farmerReference;
+              if (query.includes('FROM farm_plots')) return farmPlotReference;
+              if (query.includes('FROM farms')) return farmReference;
               if (query.includes('FROM plots')) return existing;
               if (query.includes('FROM farmers')) {
                 farmerReads += 1;
@@ -66,6 +68,35 @@ function mockDb({ replay = null, existing = null, schemaLatest = null, schemaLat
 }
 
 describe('handleSyncIngest', () => {
+  it('applies a farm record with server-owned tenant and actor fields', async () => {
+    const db = mockDb();
+    const response = await handleSyncIngest(request({ farm_id: 'farm-sync-1', farm_name: 'Coffee holding', country_code: 'ET', version: 1 }, 'event-farm-sync', 'FARM'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    const insert = db.calls.find(call => typeof call === 'object' && call.query?.includes('INSERT INTO farms'));
+    expect(insert).toBeTruthy();
+    expect(insert.query).toContain('organization_id');
+    expect(insert.query).toContain('project_id');
+    expect(insert.args).toContain('org-1');
+    expect(insert.args).toContain('project-1');
+  });
+
+  it('applies a farmer-farm relationship only when both records are in the same project', async () => {
+    const db = mockDb({ farmReference: { farm_id: 'farm-1' }, farmerReference: { farmer_id: 'farmer-1' } });
+    const response = await handleSyncIngest(request({ relationship_id: 'rel-1', farmer_id: 'farmer-1', farm_id: 'farm-1', relationship_type: 'OPERATOR_MANAGER', version: 1 }, 'event-farmer-farm', 'FARMER_FARM'), { DB: db }, context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'SUCCESS', version: 1 });
+    expect(db.calls.some(call => typeof call === 'object' && call.query?.includes('INSERT INTO farmer_farms'))).toBe(true);
+  });
+
+  it('rejects a farmer-farm relationship when its farm is not in the active project', async () => {
+    const db = mockDb({ farmReference: null, farmerReference: { farmer_id: 'farmer-1' } });
+    const response = await handleSyncIngest(request({ relationship_id: 'rel-foreign', farmer_id: 'farmer-1', farm_id: 'farm-other', relationship_type: 'OPERATOR_MANAGER', version: 1 }, 'event-farmer-farm-foreign', 'FARMER_FARM'), { DB: db }, context);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ status: 'REJECTED', reason: 'farm_not_found' });
+    expect(db.calls.some(call => typeof call === 'object' && call.batch)).toBe(false);
+  });
+
   it('rejects client-selected initial entity versions before persistence', async () => {
     const payload = { farmer_id: 'farmer-versioned', first_name: 'A', last_name: 'B', village_name: 'Village', version: 99 };
     const db = mockDb();
