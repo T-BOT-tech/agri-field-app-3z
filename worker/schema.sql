@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS conflicts (
   incoming_version INTEGER,
   current_payload_json TEXT,
   incoming_payload_json TEXT NOT NULL,
-  resolution_status TEXT NOT NULL DEFAULT 'OPEN' CHECK (resolution_status IN ('OPEN', 'ACCEPTED', 'REJECTED', 'MERGED')),
+  resolution_status TEXT NOT NULL DEFAULT 'OPEN' CHECK (resolution_status IN ('OPEN', 'ACCEPTED', 'REJECTED', 'MERGED', 'APPLIED')),
   resolved_by TEXT,
   resolved_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

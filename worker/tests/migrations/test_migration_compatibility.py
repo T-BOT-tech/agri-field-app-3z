@@ -95,6 +95,55 @@ class D1MigrationCompatibilityTests(unittest.TestCase):
         )
         db.close()
 
+    def test_conflict_resolution_migration_adds_applied_and_preserves_existing_rows(self):
+        db = sqlite3.connect(":memory:")
+        run_sql(db, FIXTURES / "legacy_schema.sql")
+        run_sql(db, MIGRATIONS / "0001_platform_foundation.sql")
+        run_sql(db, MIGRATIONS / "0002_evidence_storage_hardening.sql")
+        run_sql(db, MIGRATIONS / "0003_sync_event_tenant_idempotency.sql")
+
+        db.execute(
+            """INSERT INTO conflicts
+               (conflict_id, organization_id, project_id, entity_type, entity_id,
+                incoming_event_id, current_version, incoming_version,
+                current_payload_json, incoming_payload_json, resolution_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("conflict-existing", "org-1", "project-1", "FARM", "farm-1",
+             "event-1", 2, 3, '{"farm_name":"Current"}',
+             '{"farm_name":"Incoming"}', "OPEN"),
+        )
+        db.commit()
+
+        run_sql(db, MIGRATIONS / "0006_applied_conflict_resolution.sql")
+        preserved = db.execute(
+            """SELECT organization_id, project_id, entity_type, entity_id,
+                      incoming_event_id, current_version, incoming_version,
+                      current_payload_json, incoming_payload_json, resolution_status
+               FROM conflicts WHERE conflict_id = ?""",
+            ("conflict-existing",),
+        ).fetchone()
+        self.assertEqual(
+            preserved,
+            ("org-1", "project-1", "FARM", "farm-1", "event-1", 2, 3,
+             '{"farm_name":"Current"}', '{"farm_name":"Incoming"}', "OPEN"),
+        )
+
+        db.execute(
+            "UPDATE conflicts SET resolution_status = 'APPLIED' WHERE conflict_id = ?",
+            ("conflict-existing",),
+        )
+        self.assertEqual(
+            db.execute("SELECT resolution_status FROM conflicts WHERE conflict_id = ?",
+                       ("conflict-existing",)).fetchone()[0],
+            "APPLIED",
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                "UPDATE conflicts SET resolution_status = 'INVALID' WHERE conflict_id = ?",
+                ("conflict-existing",),
+            )
+        db.close()
+
     def test_sync_idempotency_is_unique_within_tenant_and_project_only(self):
         db = sqlite3.connect(":memory:")
         run_sql(db, FIXTURES / "legacy_schema.sql")

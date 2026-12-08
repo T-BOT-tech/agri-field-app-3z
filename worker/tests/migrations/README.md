@@ -163,3 +163,8 @@ unknown records, relationship mismatches, timezone validation, and byte-for-byte
 proof that the source database remains unchanged after valid and invalid dry-runs.
 Passing tests validate the local read-only contract only; they do not approve any
 real ownership mapping.
+
+
+### Migration 0006 — applied conflict resolution
+
+Migration 0006 rebuilds the conflicts table with all existing columns and rows preserved while extending the resolution-state constraint to include `APPLIED`. It does not auto-resolve existing conflicts. The canonical `worker/schema.sql` uses the same allowed-state set.
