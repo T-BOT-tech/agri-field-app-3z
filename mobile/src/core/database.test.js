@@ -90,6 +90,19 @@ describe('mobile SQLite adapter', () => {
     expect(sql).toContain('idx_farm_plots_active_plot');
   });
 
+  it('audits local farm-domain inserts without enqueueing unsupported sync entities', async () => {
+    await db.query('crop_cycles').insert({
+      cycle_id: 'cycle-1', farm_id: 'farm-1', crop_name: 'Coffee', status: 'PLANNED',
+      record_state: 'LOCAL_ONLY', version: 1,
+    });
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes).toHaveLength(2);
+    expect(writes[0].sql).toContain('INSERT INTO "crop_cycles"');
+    expect(writes[1].sql).toContain('INSERT INTO audit_log');
+    expect(writes[1].params[0]).toBe('CROP_CYCLE');
+    expect(writes.some((call) => call.sql.includes('INSERT INTO sync_queue'))).toBe(false);
+  });
+
   it('creates a farm and its farmer relationship atomically without claiming server sync', async () => {
     await db.createFarmWithRelationship(
       { farm_id: 'farm-1', farm_name: 'Coffee farm', locality: 'Kebele 04' },
