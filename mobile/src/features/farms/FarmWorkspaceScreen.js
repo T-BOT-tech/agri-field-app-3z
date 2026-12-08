@@ -55,9 +55,10 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  useFocusEffect(useCallback(()=>{void load();},[load]));
 
  const selectedFarm=farms.find(x=>x.farm_id===selectedFarmId)||null;
- const selectedRelationship=relationships.find(x=>x.farm_id===selectedFarmId)||null;
+ const selectedRelationship=relationships.find(x=>x.farm_id===selectedFarmId&&x.valid_to==null)||relationships.find(x=>x.farm_id===selectedFarmId)||null;
  const farmerRelationshipsForFarm=relationships.filter(x=>x.farm_id===selectedFarmId);
  const linkedPlots=farmPlots.filter(x=>x.farm_id===selectedFarmId&&x.valid_to==null);
+ const farmPlotHistory=farmPlots.filter(x=>x.farm_id===selectedFarmId&&x.valid_to!=null);
  const linkedPlotIds=new Set(linkedPlots.map(x=>x.plot_id));
  const selectedCycles=cycles.filter(x=>x.farm_id===selectedFarmId);
  const selectedProduction=production.filter(x=>x.farm_id===selectedFarmId);
@@ -188,6 +189,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   </View>}
   {tab==='Plots'&&<View><Text style={s.section}>Farm plots</Text>{!selectedFarm?<Empty title="Select or create a farm" detail="Choose a farm before linking plots."/>:<>
    {linkedPlots.length?linkedPlots.map(link=>{const p=plots.find(x=>x.plot_id===link.plot_id);return <View key={link.farm_plot_id} style={s.record}><TouchableOpacity style={{flex:1}} onPress={()=>navigation.navigate('PlotDetail',{farmerId,plotId:link.plot_id})}><Text style={s.recordTitle}>{p?.plot_name||p?.plot_code||'Linked plot'}</Text><Text style={s.muted}>{p?.area_hectares??'Area not recorded'} ha · {p?.geometry_type||'Geometry unavailable'}</Text></TouchableOpacity><TouchableOpacity style={s.endAction} onPress={()=>endFarmPlotLink(link)}><Text style={s.endActionText}>End link</Text></TouchableOpacity></View>}):<Empty title="No plots linked" detail="Link existing mapped plots. This does not move their farmer association or alter their boundaries."/>}
+   {farmPlotHistory.length>0&&<View style={s.panel}><Text style={s.panelTitle}>Previous plot links</Text>{farmPlotHistory.map(link=>{const p=plots.find(x=>x.plot_id===link.plot_id);return <View key={link.farm_plot_id} style={s.record}><View style={{flex:1}}><Text style={s.recordTitle}>{p?.plot_name||p?.plot_code||'Historical plot link'}</Text><Text style={s.muted}>Ended {link.valid_to} · Started {link.valid_from||'date not recorded'}</Text><Text style={s.muted}>The plot boundary and farmer record remain unchanged.</Text></View><Text style={s.localOnly}>HISTORY</Text></View>})}</View>}
    <Text style={s.label}>Available plots belonging to this farmer</Text><ChoiceRow items={availablePlots.map(p=>({value:p.plot_id,label:p.plot_name||p.plot_code||p.plot_id}))} value={plotToLink} onChange={setPlotToLink}/>
    {availablePlots.length===0&&<Text style={s.muted}>No unlinked plots are currently available for this farmer.</Text>}
    <TouchableOpacity style={s.primary} onPress={linkPlot}><Text style={s.primaryText}>Link selected plot to farm</Text></TouchableOpacity>
