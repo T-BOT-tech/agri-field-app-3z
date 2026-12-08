@@ -4,7 +4,7 @@
 import { derivePlotRisk, idFieldForEntity, normalizePlotGeometry, sha256Hex, surveyMerklePayload, surveyProofV2Payload, tableForEntity, validateSurveyAnswers, validateSurveyAnswerProjection } from '@agri-field/shared';
 import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
-import { handleFarmOperationsApi } from './farm-operations-api.js';
+import { handleFarmOperationsApi, validateFarmSyncResource } from './farm-operations-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
 
 const corsHeaders = {
@@ -13,7 +13,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Entity-Type, X-Project-ID, Idempotency-Key, X-Device-ID, If-Match-Version, X-Content-SHA256',
 };
 
-const SUPPORTED_ENTITIES = ['FARMER', 'PLOT', 'SURVEY', 'SCHEMA'];
+const SUPPORTED_ENTITIES = ['FARMER', 'PLOT', 'SURVEY', 'SCHEMA', 'FARM', 'FARMER_FARM', 'FARM_PLOT', 'CROP_CYCLE', 'PRODUCTION_RECORD'];
 
 export default {
   async fetch(request, env) {
@@ -113,6 +113,10 @@ export async function handleSyncIngest(request, env, context) {
     if (!geometry.ok) return json({ status: 'REJECTED', reason: geometry.reason }, 422);
     payload.geojson_data = geometry.geojsonData;
     payload.area_hectares = geometry.areaHectares;
+  }
+  if (['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(entityType)) {
+    const validation = await validateFarmSyncResource(env, context, projectId, entityType, payload);
+    if (validation) return json({ status: 'REJECTED', reason: validation.error, field: validation.field }, validation.status || 422);
   }
   try {
     const replay = await env.DB.prepare(`SELECT sync_event_id, status, client_version, error_json, payload_json, entity_type, entity_id FROM sync_events WHERE organization_id = ? AND project_id = ? AND idempotency_key = ? LIMIT 1`).bind(context.organizationId, projectId, idempotencyKey).first();
@@ -258,6 +262,27 @@ export async function syncReferencesBelongToProject(env, context, projectId, ent
     }
   }
 
+  if (entityType === 'FARMER_FARM') {
+    const farmer = await env.DB.prepare('SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1').bind(entity.farmer_id,context.organizationId,projectId).first();
+    const farm = await env.DB.prepare('SELECT farm_id FROM farms WHERE farm_id = ? AND organization_id = ? AND project_id = ? LIMIT 1').bind(entity.farm_id,context.organizationId,projectId).first();
+    if (!farmer || !farm) return false;
+  }
+  if (['FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(entityType)) {
+    const farm = await env.DB.prepare('SELECT farm_id FROM farms WHERE farm_id = ? AND organization_id = ? AND project_id = ? LIMIT 1').bind(entity.farm_id,context.organizationId,projectId).first();
+    if (!farm) return false;
+    if (entity.plot_id) {
+      const plot = await env.DB.prepare('SELECT plot_id FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1').bind(entity.plot_id,context.organizationId,projectId).first();
+      if (!plot) return false;
+      if (entityType !== 'FARM_PLOT') {
+        const link = await env.DB.prepare('SELECT farm_plot_id FROM farm_plots WHERE farm_id = ? AND plot_id = ? AND organization_id = ? AND project_id = ? AND valid_to IS NULL LIMIT 1').bind(entity.farm_id,entity.plot_id,context.organizationId,projectId).first();
+        if (!link) return false;
+      }
+    }
+    if (entityType === 'PRODUCTION_RECORD' && entity.cycle_id) {
+      const cycle = await env.DB.prepare('SELECT cycle_id,farm_id,plot_id FROM crop_cycles WHERE cycle_id = ? AND organization_id = ? AND project_id = ? LIMIT 1').bind(entity.cycle_id,context.organizationId,projectId).first();
+      if (!cycle || cycle.farm_id !== entity.farm_id || (entity.plot_id && cycle.plot_id && cycle.plot_id !== entity.plot_id)) return false;
+    }
+  }
   if (entityType === 'SURVEY') {
     if (entity.plot_id) {
       const plot = await env.DB.prepare(`SELECT plot_id, farmer_id FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
@@ -303,6 +328,11 @@ const ALLOWED_COLUMNS = {
   PLOT: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
   SURVEY: ['survey_id','plot_id','farmer_id','agent_id','schema_id','schema_version','estimated_yield_kg','actual_harvest_kg','pest_infestation_level','survey_duration_seconds','form_data_json','confidence_rating','photo_manifest_json','merkle_proof_hash','gps_latitude','gps_longitude','gps_accuracy_meters','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],
   SCHEMA: ['schema_id','version','title','description','schema_json','is_active','created_at','updated_at','organization_id','project_id','created_by'],
+  FARM: ['farm_id','farm_name','local_reference','locality','administrative_area','country_code','approximate_area_ha','area_source','latitude','longitude','notes','version','created_by','updated_by','device_id','created_at','updated_at'],
+  FARMER_FARM: ['relationship_id','farmer_id','farm_id','relationship_type','valid_from','valid_to','source','notes','version','created_by','updated_by','device_id','created_at','updated_at'],
+  FARM_PLOT: ['farm_plot_id','farm_id','plot_id','valid_from','valid_to','source','notes','version','created_by','updated_by','device_id','created_at','updated_at'],
+  CROP_CYCLE: ['cycle_id','farm_id','plot_id','crop_name','variety','season_label','planting_date','expected_harvest_date','actual_harvest_date','status','source','notes','version','created_by','updated_by','device_id','created_at','updated_at'],
+  PRODUCTION_RECORD: ['production_id','cycle_id','farm_id','plot_id','record_type','product_name','quantity','unit','period_start','period_end','quality_grade','source','evidence_reference','notes','recorded_at','version','created_by','updated_by','device_id','created_at','updated_at'],
 };
 
 function auditStatement(db, context, projectId, entityType, entityId, action, detail, onlyIfEventApplied = false) {

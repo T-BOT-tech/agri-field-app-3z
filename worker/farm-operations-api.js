@@ -251,3 +251,9 @@ function withCors(response) {
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
 }
+
+export async function validateFarmSyncResource(env, context, projectId, entityType, payload, existing = null) {
+  const resource = { FARM:'farms', FARMER_FARM:'farmer-farms', FARM_PLOT:'farm-plots', CROP_CYCLE:'crop-cycles', PRODUCTION_RECORD:'production-records' }[entityType];
+  if (!resource) return { error:'unsupported_farm_entity' };
+  return validateResource(env, context, projectId, resource, payload, existing);
+}

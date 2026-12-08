@@ -104,17 +104,19 @@ describe('mobile SQLite adapter', () => {
     expect(sql).toContain('idx_farm_plots_active_plot');
   });
 
-  it('audits local farm-domain inserts without enqueueing unsupported sync entities', async () => {
+  it('enqueues farm-domain inserts atomically and excludes local-only metadata from payloads', async () => {
     await db.query('crop_cycles').insert({
       cycle_id: 'cycle-1', farm_id: 'farm-1', crop_name: 'Coffee', status: 'PLANNED',
       record_state: 'LOCAL_ONLY', version: 1,
     });
     const writes = state.calls.filter((call) => call.kind === 'run');
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(4);
     expect(writes[0].sql).toContain('INSERT INTO "crop_cycles"');
-    expect(writes[1].sql).toContain('INSERT INTO audit_log');
-    expect(writes[1].params[0]).toBe('CROP_CYCLE');
-    expect(writes.some((call) => call.sql.includes('INSERT INTO sync_queue'))).toBe(false);
+    expect(writes[1].sql).toContain('UPDATE "crop_cycles" SET record_state');
+    expect(writes[2].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[2].params[0]).toBe('CROP_CYCLE');
+    expect(JSON.parse(writes[2].params[3])).not.toHaveProperty('record_state');
+    expect(writes[3].sql).toContain('INSERT INTO audit_log');
   });
 
   it('creates a farm and its farmer relationship atomically without claiming server sync', async () => {
@@ -124,11 +126,15 @@ describe('mobile SQLite adapter', () => {
     );
     expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
     const writes = state.calls.filter((call) => call.kind === 'run');
-    expect(writes).toHaveLength(4);
+    expect(writes).toHaveLength(6);
     expect(writes[0].sql).toContain('INSERT INTO "farms"');
     expect(writes[1].sql).toContain('INSERT INTO "farmer_farms"');
-    expect(writes[2].sql).toContain('CREATE_LOCAL');
-    expect(writes[3].sql).toContain('CREATE_LOCAL');
+    expect(writes[2].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[2].params[0]).toBe('FARM');
+    expect(writes[3].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[3].params[0]).toBe('FARMER_FARM');
+    expect(writes[4].sql).toContain('CREATE_LOCAL');
+    expect(writes[5].sql).toContain('CREATE_LOCAL');
   });
 
   it('inserts a farmer and its durable sync event in one exclusive transaction', async () => {

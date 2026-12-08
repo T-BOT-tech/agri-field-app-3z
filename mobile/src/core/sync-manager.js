@@ -10,6 +10,8 @@ const BASE_DELAY_MS = 2000;
 const MAX_DELAY_MS = 5 * 60 * 1000;
 const RECEIVED_RETRY_AFTER_MS = 60 * 1000;
 const PROCESSING_RECOVERY_AFTER_MS = 2 * 60 * 1000;
+const ENTITY_ORDER = { FARMER: 0, FARM: 1, PLOT: 2, FARMER_FARM: 3, FARM_PLOT: 4, CROP_CYCLE: 5, PRODUCTION_RECORD: 6, SURVEY: 7, SCHEMA: 8, MEDIA: 9 };
+const DEPENDENCIES = { FARMER_FARM: p => [['FARMER',p.farmer_id],['FARM',p.farm_id]], FARM_PLOT: p => [['FARM',p.farm_id],['PLOT',p.plot_id]], CROP_CYCLE: p => [['FARM',p.farm_id],...(p.plot_id ? [['FARM_PLOT',`${p.farm_id}:${p.plot_id}`]] : [])], PRODUCTION_RECORD: p => [['FARM',p.farm_id],...(p.cycle_id ? [['CROP_CYCLE',p.cycle_id]] : []),...(p.plot_id ? [['FARM_PLOT',`${p.farm_id}:${p.plot_id}`]] : [])] };
 
 function legacyIdempotencyKey(queueId) { return `legacy-sync-${queueId}`; }
 
@@ -62,7 +64,10 @@ export class OfflineSyncManager {
     try {
       await this.recoverInterruptedQueue();
       const pending = await this.db.query('sync_queue').find({ status: 'PENDING' });
-      for (const item of pending.sort((a, b) => a.priority - b.priority)) await this._processItem(item);
+      for (const item of pending.sort((a,b) => a.priority-b.priority || (ENTITY_ORDER[a.entity_type] ?? 99)-(ENTITY_ORDER[b.entity_type] ?? 99) || a.queue_id-b.queue_id)) {
+        if (await this._hasUnresolvedDependencies(item)) continue;
+        await this._processItem(item);
+      }
       if (this.evidenceQueueProcessor) await this.evidenceQueueProcessor(this.db, process.env);
     } catch (err) {
       console.error('[SyncManager] cycle failed', err);
@@ -148,7 +153,8 @@ export class OfflineSyncManager {
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
       if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
-      const entityChanges = { sync_status: 'SYNCED' };
+      const localDomain = ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type);
+      const entityChanges = localDomain ? { record_state: 'SYNCED' } : { sync_status: 'SYNCED' };
       if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
       await this.db.query(this._tableForEntity(item.entity_type)).update(
         { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
@@ -169,6 +175,17 @@ export class OfflineSyncManager {
     }
   }
 
+  async _hasUnresolvedDependencies(item) {
+    const factory = DEPENDENCIES[item.entity_type]; if (!factory) return false;
+    let payload; try { payload = JSON.parse(item.payload_json || '{}'); } catch { return true; }
+    for (const [type,id] of factory(payload)) {
+      if (!id) return true;
+      const rows = await this.db.query('sync_queue').find({ entity_type: type, ...(type === 'FARM_PLOT' ? {} : { entity_id: String(id) }) });
+      const matching = type === 'FARM_PLOT' ? rows.filter(row => { try { const p = JSON.parse(row.payload_json || '{}'); return `${p.farm_id}:${p.plot_id}` === String(id); } catch { return true; } }) : rows;
+      if (matching.some(row => row.status !== 'SYNCED')) return true;
+    }
+    return false;
+  }
   async _safeJson(res) { try { return await res.json(); } catch { return null; } }
   async _markFailed(queueId, error) { await this.db.query('sync_queue').update({ queue_id: queueId }, { status: 'FAILED', last_error: error, updated_at: new Date().toISOString() }); }
   _tableForEntity(entityType) { return tableForEntity(entityType); }

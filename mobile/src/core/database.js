@@ -13,7 +13,7 @@ function hashScopePart(value) {
   }
   return hash.toString(16).padStart(16, '0');
 }
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 
 const TABLES = Object.freeze({
@@ -64,7 +64,7 @@ const TABLES = Object.freeze({
     columns: ['queue_id', 'entity_type', 'entity_id', 'action', 'priority', 'payload_json', 'idempotency_key', 'status', 'retry_count', 'last_error', 'created_at', 'updated_at'],
     sql: `CREATE TABLE IF NOT EXISTS sync_queue (
       queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entity_type TEXT NOT NULL CHECK (entity_type IN ('FARMER','PLOT','SURVEY','MEDIA','SCHEMA')),
+      entity_type TEXT NOT NULL CHECK (entity_type IN ('FARMER','PLOT','SURVEY','MEDIA','SCHEMA','FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD')),
       entity_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('CREATE','UPDATE','DELETE')),
       priority INTEGER NOT NULL DEFAULT 2 CHECK (priority IN (1,2,3)), payload_json TEXT NOT NULL,
       idempotency_key TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING'
@@ -104,8 +104,8 @@ const TABLES = Object.freeze({
       farm_id TEXT NOT NULL REFERENCES farms(farm_id),
       relationship_type TEXT NOT NULL CHECK (relationship_type IN ('OPERATOR_MANAGER','TENANT_LESSEE','OWNER_REPORTED','HOUSEHOLD','OTHER')),
       valid_from TEXT, valid_to TEXT, source TEXT, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
-      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-          )`,
+      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
   },
   farm_plots: {
     id: 'farm_plot_id',
@@ -152,7 +152,7 @@ const TABLES = Object.freeze({
   },
 });
 
-const ENTITY_TYPES = Object.freeze({ farmers: 'FARMER', plots: 'PLOT', surveys: 'SURVEY' });
+const ENTITY_TYPES = Object.freeze({ farmers: 'FARMER', plots: 'PLOT', surveys: 'SURVEY', farms: 'FARM', farmer_farms: 'FARMER_FARM', farm_plots: 'FARM_PLOT', crop_cycles: 'CROP_CYCLE', production_records: 'PRODUCTION_RECORD' });
 const LOCAL_AUDIT_TYPES = Object.freeze({
   farms: 'FARM', farmer_farms: 'FARMER_FARM', farm_plots: 'FARM_PLOT',
   crop_cycles: 'CROP_CYCLE', production_records: 'PRODUCTION_RECORD',
@@ -192,7 +192,11 @@ class SQLiteQuery {
     return this.database._run(async (db) => {
       await db.withExclusiveTransactionAsync(async (txn) => {
         await txn.runAsync(sql, ...keys.map((key) => row[key]));
-        if (ENTITY_TYPES[this.tableName]) await this._enqueue(txn, row, 'CREATE');
+        if (ENTITY_TYPES[this.tableName]) {
+          row.record_state = 'PENDING_SYNC';
+          await txn.runAsync(`UPDATE ${quote(this.tableName)} SET record_state = ? WHERE ${quote(this.definition.id)} = ?`, 'PENDING_SYNC', row[this.definition.id]);
+          await this._enqueue(txn, row, 'CREATE');
+        }
         if (LOCAL_AUDIT_TYPES[this.tableName]) {
           await txn.runAsync(
             'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -226,6 +230,11 @@ class SQLiteQuery {
         const businessChanges = keys.filter((key) => key !== 'sync_status' && key !== 'version');
         if (affected && businessChanges.length && ENTITY_TYPES[this.tableName]) {
           const updated = { ...current, ...changes };
+          if (LOCAL_AUDIT_TYPES[this.tableName]) {
+            updated.version = Number(current.version || 1) + 1;
+            updated.record_state = 'PENDING_SYNC';
+            await txn.runAsync(`UPDATE ${quote(this.tableName)} SET version = ?, record_state = ? WHERE ${quote(this.definition.id)} = ?`, updated.version, updated.record_state, current[this.definition.id]);
+          }
           await this._enqueue(txn, updated, 'UPDATE');
         }
         if (affected && businessChanges.length && LOCAL_AUDIT_TYPES[this.tableName]) {
@@ -244,7 +253,8 @@ class SQLiteQuery {
     const now = new Date().toISOString();
     const entityType = ENTITY_TYPES[this.tableName];
     const id = row[this.definition.id];
-    const payload = { ...row, version: row.version || 1 };
+    const payload = Object.fromEntries(this.definition.columns.filter((column) => column !== 'record_state' && row[column] !== undefined).map((column) => [column, row[column]]));
+    payload.version = row.version || 1;
     const idempotencyKey = `mobile-${entityType.toLowerCase()}-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     await txn.runAsync(
       `INSERT INTO sync_queue (entity_type, entity_id, action, priority, payload_json, idempotency_key, status, retry_count, created_at, updated_at)
@@ -307,13 +317,15 @@ class MobileDatabase {
     farmQuery._assertColumns(farm);
     relationshipQuery._assertColumns(relationship);
     const now = new Date().toISOString();
-    const farmRow = { ...farm, record_state: 'LOCAL_ONLY', version: 1, created_at: now, updated_at: now };
+    const farmRow = { ...farm, record_state: 'PENDING_SYNC', version: 1, created_at: now, updated_at: now };
     const relationshipRow = { ...relationship, record_state: 'LOCAL_ONLY', version: 1, created_at: now, updated_at: now };
     return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
       for (const [table, row] of [['farms', farmRow], ['farmer_farms', relationshipRow]]) {
         const keys = Object.keys(row);
         await txn.runAsync(`INSERT INTO "${table}" (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`, ...keys.map((key) => row[key]));
       }
+      await farmQuery._enqueue(txn, farmRow, 'CREATE');
+      await relationshipQuery._enqueue(txn, relationshipRow, 'CREATE');
       for (const [entityType, entityId, detail] of [
         ['FARM', farmRow.farm_id, { relationship_id: relationshipRow.relationship_id }],
         ['FARMER_FARM', relationshipRow.relationship_id, { farmer_id: relationshipRow.farmer_id, farm_id: relationshipRow.farm_id, relationship_type: relationshipRow.relationship_type }],
@@ -323,7 +335,7 @@ class MobileDatabase {
           entityType, entityId, 'CREATE_LOCAL', JSON.stringify({ ...detail, record_state: 'PENDING_SYNC' }), now,
         );
       }
-      return { farm: farmRow, relationship: relationshipRow, recordState: 'LOCAL_ONLY' };
+      return { farm: farmRow, relationship: relationshipRow, recordState: 'PENDING_SYNC' };
     }));
   }
 
@@ -506,6 +518,15 @@ class MobileDatabase {
           if (!columns.some((column) => column.name === 'version')) {
             await database.execAsync(`ALTER TABLE \"${tableName}\" ADD COLUMN version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`);
           }
+        }
+        const schemaVersionRow = await database.getFirstAsync('PRAGMA user_version');
+        if (Number(schemaVersionRow?.user_version || 0) < 4) {
+          await database.withExclusiveTransactionAsync(async (txn) => {
+            await txn.execAsync(`CREATE TABLE sync_queue_v4 (queue_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL CHECK (entity_type IN ('FARMER','PLOT','SURVEY','MEDIA','SCHEMA','FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD')), entity_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('CREATE','UPDATE','DELETE')), priority INTEGER NOT NULL DEFAULT 2 CHECK (priority IN (1,2,3)), payload_json TEXT NOT NULL, idempotency_key TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PROCESSING','RECEIVED','CONFLICT','REJECTED','FAILED','SYNCED')), retry_count INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+            await txn.execAsync('INSERT INTO sync_queue_v4 (queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at) SELECT queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at FROM sync_queue');
+            await txn.execAsync('DROP TABLE sync_queue');
+            await txn.execAsync('ALTER TABLE sync_queue_v4 RENAME TO sync_queue');
+          });
         }
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farmer ON farmer_farms(farmer_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farm ON farmer_farms(farm_id);');
