@@ -4,7 +4,7 @@ import { derivePlotRisk, normalizePlotGeometry } from '@agri-field/shared';
 const RESOURCE_CONFIG = {
   farmers: {
     table: 'farmers', id: 'farmer_id', fields: ['farmer_id','national_id','first_name','last_name','phone_number','gender','date_of_birth','village_name','cooperative_id','qr_code_hash','biometric_voice_hash','credit_score','sync_status','created_at','updated_at','deleted_at','organization_id','project_id','created_by','updated_by','device_id','version'],
-    required: ['first_name','last_name','village_name'],
+    required: ['first_name'],
   },
   plots: {
     table: 'plots', id: 'plot_id', fields: ['plot_id','farmer_id','plot_code','plot_name','area_hectares','elevation_meters','slope_percentage','geometry_type','geojson_data','eudr_deforestation_risk','primary_crop','planting_year','sync_status','created_at','updated_at','organization_id','project_id','created_by','updated_by','device_id','version'],

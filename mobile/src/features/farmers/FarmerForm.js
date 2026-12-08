@@ -1,15 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  ActivityIndicator,
-  Alert,
-  StyleSheet,
-  SafeAreaView,
-} from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, StyleSheet, SafeAreaView } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { db } from '../../core/database';
 
@@ -18,22 +8,20 @@ export default function FarmerForm() {
   const route = useRoute();
   const { farmerId, qrCodeHash, plotData, plotId, mappingDraftId } = route.params || {};
   const plotSaveStarted = useRef(false);
-
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ first_name: '', last_name: '', village_name: '', phone_number: '', gender: '', qr_code_hash: qrCodeHash || '' });
 
   useEffect(() => {
-    if (farmerId) {
-      setLoading(true);
-      db.query('farmers').findOne({ farmer_id: farmerId })
-        .then((farmer) => {
-          if (farmer) setForm({ first_name: farmer.first_name || '', last_name: farmer.last_name || '', village_name: farmer.village_name || '', phone_number: farmer.phone_number || '', gender: farmer.gender || '', qr_code_hash: farmer.qr_code_hash || '' });
-          else { Alert.alert('Error', 'Farmer not found.'); navigation.goBack(); }
-        })
-        .catch((err) => { console.error('Load farmer error:', err); Alert.alert('Error', 'Failed to load farmer.'); })
-        .finally(() => setLoading(false));
-    }
+    if (!farmerId) return;
+    setLoading(true);
+    db.query('farmers').findOne({ farmer_id: farmerId })
+      .then((farmer) => {
+        if (farmer) setForm({ first_name: farmer.first_name || '', last_name: farmer.last_name || '', village_name: farmer.village_name || '', phone_number: farmer.phone_number || '', gender: farmer.gender || '', qr_code_hash: farmer.qr_code_hash || '' });
+        else { Alert.alert('Error', 'Farmer not found.'); navigation.goBack(); }
+      })
+      .catch((err) => { console.error('Load farmer error:', err); Alert.alert('Error', 'Failed to load farmer.'); })
+      .finally(() => setLoading(false));
   }, [farmerId]);
 
   useEffect(() => {
@@ -41,93 +29,69 @@ export default function FarmerForm() {
     plotSaveStarted.current = true;
     (async () => {
       const now = new Date().toISOString();
-      // Geometry capture alone is not a deforestation assessment. Keep the
-      // regulatory risk UNKNOWN until a trusted assessment supplies evidence.
       const values = { farmer_id: farmerId, area_hectares: plotData.areaHectares, geometry_type: 'Polygon', geojson_data: JSON.stringify(plotData.geojson), eudr_deforestation_risk: 'UNKNOWN', sync_status: 'PENDING', updated_at: now };
       const stablePlotId = plotId || `plot_${mappingDraftId || `new-${Date.now()}`}`;
-      await db.savePlotAndDeleteMappingDraft({
-        ...values,
-        plot_id: stablePlotId,
-        version: 1,
-        created_at: now,
-      }, mappingDraftId, farmerId, Boolean(plotId));
+      await db.savePlotAndDeleteMappingDraft({ ...values, plot_id: stablePlotId, version: 1, created_at: now }, mappingDraftId, farmerId, Boolean(plotId));
       Alert.alert('Plot Saved', `Boundary saved locally · ${plotData.areaHectares.toFixed(4)} ha`);
-    })().catch(err => {
-      plotSaveStarted.current = false;
-      Alert.alert('Plot save failed', String(err?.message || err));
-    });
+    })().catch(err => { plotSaveStarted.current = false; Alert.alert('Plot save failed', String(err?.message || err)); });
   }, [plotData, farmerId, plotId]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
-
   const handleSave = async () => {
-    if (!form.first_name.trim() || !form.last_name.trim()) return Alert.alert('Validation', 'First and last name are required.');
-    if (!form.village_name.trim()) return Alert.alert('Validation', 'Village name is required.');
+    if (!form.first_name.trim()) return Alert.alert('Validation', 'A preferred name is required.');
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const data = { ...form, first_name: form.first_name.trim(), last_name: form.last_name.trim(), village_name: form.village_name.trim(), phone_number: form.phone_number.trim(), updated_at: now };
+      const data = {
+        first_name: form.first_name.trim(),
+        last_name: form.last_name.trim() || null,
+        village_name: form.village_name.trim() || null,
+        phone_number: form.phone_number.trim() || null,
+        gender: form.gender || null,
+        qr_code_hash: form.qr_code_hash.trim() || null,
+        updated_at: now,
+      };
       if (farmerId) {
         await db.query('farmers').update({ farmer_id: farmerId }, { ...data, sync_status: 'PENDING' });
-        Alert.alert('Success', 'Farmer updated.');
+        Alert.alert('Saved locally', 'Farmer changes are saved on this device and queued for sync.');
       } else {
         const newFarmerId = `farmer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         await db.query('farmers').insert({ ...data, farmer_id: newFarmerId, created_at: now, sync_status: 'PENDING', deleted_at: null });
-        Alert.alert('Success', 'Farmer created.');
+        Alert.alert('Saved locally', 'Farmer record is saved on this device and queued for sync.');
       }
       navigation.goBack();
     } catch (err) {
       console.error('Save error:', err);
-      Alert.alert('Error', 'Failed to save farmer. Please try again.');
+      Alert.alert('Save failed', String(err?.message || 'Unable to save farmer.'));
     } finally { setSaving(false); }
   };
 
   if (loading) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" /><Text style={{ marginTop: 12 }}>Loading farmer…</Text></SafeAreaView>;
+  const field = (label, key, placeholder, props = {}) => <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={form[key]} onChangeText={(value) => handleChange(key, value)} placeholder={placeholder} {...props} /></View>;
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.title}>{farmerId ? 'Edit Farmer' : 'New Farmer'}</Text>
-        <View style={styles.field}><Text style={styles.label}>First Name *</Text><TextInput style={styles.input} value={form.first_name} onChangeText={(v) => handleChange('first_name', v)} placeholder="e.g., John" /></View>
-        <View style={styles.field}><Text style={styles.label}>Last Name *</Text><TextInput style={styles.input} value={form.last_name} onChangeText={(v) => handleChange('last_name', v)} placeholder="e.g., Doe" /></View>
-        <View style={styles.field}><Text style={styles.label}>Village *</Text><TextInput style={styles.input} value={form.village_name} onChangeText={(v) => handleChange('village_name', v)} placeholder="e.g., Mwanga" /></View>
-        <View style={styles.field}><Text style={styles.label}>Phone Number</Text><TextInput style={styles.input} value={form.phone_number} onChangeText={(v) => handleChange('phone_number', v)} placeholder="e.g., +251 9xx xxx xxx" keyboardType="phone-pad" /></View>
-        <View style={styles.field}><Text style={styles.label}>Gender</Text><View style={styles.genderRow}>{['M', 'F', 'O'].map((g) => <TouchableOpacity key={g} style={[styles.genderButton, form.gender === g && styles.genderButtonActive]} onPress={() => handleChange('gender', g)}><Text style={[styles.genderText, form.gender === g && styles.genderTextActive]}>{g === 'M' ? 'Male' : g === 'F' ? 'Female' : 'Other'}</Text></TouchableOpacity>)}</View></View>
-        <View style={styles.field}><Text style={styles.label}>QR Code Hash</Text><TextInput style={styles.input} value={form.qr_code_hash} onChangeText={(v) => handleChange('qr_code_hash', v)} placeholder="Scanned QR or manual" /><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('QRScanner', { returnTo: 'FarmerForm' })}><Text style={styles.scanButtonText}>📷 Scan QR</Text></TouchableOpacity></View>
-
-        {farmerId && <>
-          <TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('MapView', { farmerId })}><Text style={styles.scanButtonText}>🗺️ Draw Plot Boundary</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('FormRenderer', { farmerId })}><Text style={styles.scanButtonText}>📝 Start Survey</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.evidenceButton} onPress={() => navigation.navigate('EvidenceCapture', { entityType: 'FARMER', entityId: farmerId, evidenceType: 'PHOTO' })}><Text style={styles.evidenceButtonText}>📸 Capture Farmer Evidence</Text></TouchableOpacity>
-        </>}
-
-        <TouchableOpacity style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : farmerId ? 'Update Farmer' : 'Create Farmer'}</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.cancelButton} onPress={() => navigation.goBack()}><Text style={styles.cancelButtonText}>Cancel</Text></TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
-  );
+  return <SafeAreaView style={styles.container}><ScrollView contentContainerStyle={styles.scroll}>
+    <Text style={styles.eyebrow}>FARMER REGISTRATION · OFFLINE READY</Text>
+    <Text style={styles.title}>{farmerId ? 'Update farmer' : 'Register farmer'}</Text>
+    <Text style={styles.intro}>Register the person using the information available during this visit. A phone, government ID, QR code or farmer account is not required.</Text>
+    {field('Preferred name *', 'first_name', 'Name the farmer uses')}
+    {field('Family name (optional)', 'last_name', 'Add if provided')}
+    {field('Locality / village (optional)', 'village_name', 'Village, kebele or locality')}
+    {field('Phone number (optional)', 'phone_number', '+251…', { keyboardType: 'phone-pad' })}
+    <View style={styles.field}><Text style={styles.label}>Gender (optional)</Text><View style={styles.genderRow}>{['M', 'F', 'O'].map((g) => <TouchableOpacity key={g} style={[styles.genderButton, form.gender === g && styles.genderButtonActive]} onPress={() => handleChange('gender', form.gender === g ? '' : g)}><Text style={[styles.genderText, form.gender === g && styles.genderTextActive]}>{g === 'M' ? 'Female' : g === 'F' ? 'Male' : 'Other'}</Text></TouchableOpacity>)}</View></View>
+    <View style={styles.field}><Text style={styles.label}>QR reference (optional)</Text><Text style={styles.helper}>{form.qr_code_hash ? 'A QR reference is attached.' : 'You can add a QR reference later; it is not an identity requirement.'}</Text><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('QRScanner', { returnTo: 'FarmerForm' })}><Text style={styles.scanButtonText}>Scan QR code</Text></TouchableOpacity></View>
+    {farmerId && <><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('MapView', { farmerId })}><Text style={styles.scanButtonText}>Map a plot boundary</Text></TouchableOpacity><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('FormRenderer', { farmerId })}><Text style={styles.scanButtonText}>Start field survey</Text></TouchableOpacity><TouchableOpacity style={styles.evidenceButton} onPress={() => navigation.navigate('EvidenceCapture', { entityType: 'FARMER', entityId: farmerId, evidenceType: 'PHOTO' })}><Text style={styles.evidenceButtonText}>Capture farmer evidence</Text></TouchableOpacity></>}
+    <TouchableOpacity style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : farmerId ? 'Save changes' : 'Save farmer locally'}</Text></TouchableOpacity>
+    <TouchableOpacity style={styles.cancelButton} onPress={() => navigation.goBack()}><Text style={styles.cancelButtonText}>Cancel</Text></TouchableOpacity>
+  </ScrollView></SafeAreaView>;
 }
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  scroll: { padding: 20, paddingBottom: 40 },
-  title: { fontSize: 24, fontWeight: '700', color: '#1e3a2f', marginBottom: 24 },
-  field: { marginBottom: 18 },
-  label: { fontSize: 16, fontWeight: '500', color: '#333', marginBottom: 6 },
-  input: { backgroundColor: '#fff', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, borderColor: '#ddd', borderWidth: 1 },
-  genderRow: { flexDirection: 'row', gap: 10 },
-  genderButton: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, backgroundColor: '#eee', marginRight: 8 },
-  genderButtonActive: { backgroundColor: '#2e7d32' },
-  genderText: { fontSize: 16, color: '#333' },
-  genderTextActive: { color: '#fff' },
-  scanButton: { marginTop: 8, backgroundColor: '#2196f3', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 8, alignSelf: 'flex-start' },
-  scanButtonText: { color: '#fff', fontWeight: '600' },
-  evidenceButton: { marginTop: 10, backgroundColor: '#6a1b9a', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 8, alignSelf: 'flex-start' },
-  evidenceButtonText: { color: '#fff', fontWeight: '700' },
-  saveButton: { backgroundColor: '#2e7d32', paddingVertical: 14, borderRadius: 8, alignItems: 'center', marginTop: 20 },
-  saveButtonDisabled: { opacity: 0.6 },
-  saveButtonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  cancelButton: { marginTop: 12, paddingVertical: 14, borderRadius: 8, alignItems: 'center' },
-  cancelButtonText: { color: '#666', fontSize: 16 },
+ container:{flex:1,backgroundColor:'#f5f7f5'},center:{flex:1,justifyContent:'center',alignItems:'center'},scroll:{padding:20,paddingBottom:40},
+ eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1,color:'#287447'},title:{fontSize:25,fontWeight:'800',color:'#19392d',marginTop:6,marginBottom:8},
+ intro:{fontSize:13,lineHeight:19,color:'#68766f',marginBottom:17},field:{marginBottom:15},label:{fontSize:13,fontWeight:'700',color:'#34483a',marginBottom:6},
+ input:{backgroundColor:'#fff',borderRadius:9,paddingHorizontal:14,paddingVertical:12,fontSize:15,borderColor:'#dfe7e0',borderWidth:1,color:'#19392d'},
+ helper:{fontSize:11,color:'#68766f',marginBottom:7},genderRow:{flexDirection:'row',gap:8},genderButton:{paddingVertical:10,paddingHorizontal:17,borderRadius:20,backgroundColor:'#e9efea'},genderButtonActive:{backgroundColor:'#287447'},genderText:{fontSize:13,color:'#34483a'},genderTextActive:{color:'#fff',fontWeight:'700'},
+ scanButton:{marginTop:7,backgroundColor:'#e9f3ec',paddingVertical:11,paddingHorizontal:15,borderRadius:9,alignSelf:'flex-start'},scanButtonText:{color:'#287447',fontWeight:'700',fontSize:13},
+ evidenceButton:{marginTop:9,backgroundColor:'#e9f3ec',paddingVertical:11,paddingHorizontal:15,borderRadius:9,alignSelf:'flex-start'},evidenceButtonText:{color:'#287447',fontWeight:'700'},
+ saveButton:{backgroundColor:'#287447',paddingVertical:14,borderRadius:9,alignItems:'center',marginTop:18},saveButtonDisabled:{opacity:0.6},saveButtonText:{color:'#fff',fontWeight:'800',fontSize:15},
+ cancelButton:{marginTop:10,paddingVertical:13,alignItems:'center'},cancelButtonText:{color:'#68766f',fontSize:14}
 });

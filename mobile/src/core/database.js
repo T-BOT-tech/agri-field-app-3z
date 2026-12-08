@@ -22,9 +22,9 @@ const TABLES = Object.freeze({
     columns: ['farmer_id', 'national_id', 'first_name', 'last_name', 'phone_number', 'gender', 'date_of_birth', 'village_name', 'cooperative_id', 'qr_code_hash', 'biometric_voice_hash', 'credit_score', 'version', 'sync_status', 'created_at', 'updated_at', 'deleted_at'],
     sql: `CREATE TABLE IF NOT EXISTS farmers (
       farmer_id TEXT PRIMARY KEY, national_id TEXT UNIQUE, first_name TEXT NOT NULL,
-      last_name TEXT NOT NULL, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
-      date_of_birth TEXT, village_name TEXT NOT NULL, cooperative_id TEXT,
-      qr_code_hash TEXT UNIQUE NOT NULL, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
+      last_name TEXT, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
+      date_of_birth TEXT, village_name TEXT, cooperative_id TEXT,
+      qr_code_hash TEXT UNIQUE, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
       version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
       sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
@@ -363,6 +363,34 @@ class MobileDatabase {
         const database = await SQLite.openDatabaseAsync(this._databaseName);
         await database.execAsync('PRAGMA foreign_keys = ON;');
         for (const definition of Object.values(TABLES)) await database.execAsync(definition.sql);
+        // Upgrade legacy farmer rows without discarding records. A blank QR hash
+        // becomes NULL so optional QR registration does not collide on UNIQUE.
+        const farmerColumns = await database.getAllAsync('PRAGMA table_info("farmers")');
+        const legacyRequired = ['last_name', 'village_name', 'qr_code_hash'].some((name) =>
+          farmerColumns.some((column) => column.name === name && Number(column.notnull) === 1)
+        );
+        if (legacyRequired) {
+          await database.execAsync('PRAGMA foreign_keys = OFF;');
+          await database.execAsync(`CREATE TABLE farmers_v2 (
+            farmer_id TEXT PRIMARY KEY, national_id TEXT UNIQUE, first_name TEXT NOT NULL,
+            last_name TEXT, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
+            date_of_birth TEXT, village_name TEXT, cooperative_id TEXT,
+            qr_code_hash TEXT UNIQUE, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
+            version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+            sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+          )`);
+          await database.execAsync(`INSERT INTO farmers_v2 (
+            farmer_id,national_id,first_name,last_name,phone_number,gender,date_of_birth,
+            village_name,cooperative_id,qr_code_hash,biometric_voice_hash,credit_score,
+            version,sync_status,created_at,updated_at,deleted_at
+          ) SELECT farmer_id,national_id,first_name,NULLIF(last_name,''),phone_number,gender,date_of_birth,
+            NULLIF(village_name,''),cooperative_id,NULLIF(qr_code_hash,''),biometric_voice_hash,credit_score,
+            version,sync_status,created_at,updated_at,deleted_at FROM farmers`);
+          await database.execAsync('DROP TABLE farmers;');
+          await database.execAsync('ALTER TABLE farmers_v2 RENAME TO farmers;');
+          await database.execAsync('PRAGMA foreign_keys = ON;');
+        }
         await database.execAsync(`CREATE TABLE IF NOT EXISTS mapping_drafts (draft_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL, plot_id TEXT, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
         // Upgrade databases created by earlier app versions without discarding
         // local records. The version is server-owned after the first sync.
