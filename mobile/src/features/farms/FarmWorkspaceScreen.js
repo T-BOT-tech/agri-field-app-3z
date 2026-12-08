@@ -144,9 +144,9 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const saveCycle=async()=>{
   if(!selectedFarmId)return Alert.alert('Select a farm','Choose a farm before adding a crop cycle.');
   if(!clean(crop))return Alert.alert('Crop required','Enter the crop being grown.');
-  if(plantingDate.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(plantingDate.trim()))return Alert.alert('Check planting date','Use YYYY-MM-DD.');
-  if(expectedHarvest.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(expectedHarvest.trim()))return Alert.alert('Check expected harvest','Use YYYY-MM-DD.');
-  if(actualHarvest.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(actualHarvest.trim()))return Alert.alert('Check actual harvest','Use YYYY-MM-DD.');
+  if(!isValidOptionalISODate(plantingDate))return Alert.alert('Check planting date','Use a real calendar date in YYYY-MM-DD format.');
+  if(!isValidOptionalISODate(expectedHarvest))return Alert.alert('Check expected harvest','Use a real calendar date in YYYY-MM-DD format.');
+  if(!isValidOptionalISODate(actualHarvest))return Alert.alert('Check actual harvest','Use a real calendar date in YYYY-MM-DD format.');
   if(cycleStatus==='HARVESTED'&&!actualHarvest.trim())return Alert.alert('Harvest date required','Record the actual harvest date when marking a crop cycle as harvested.');
   try {
    await db.query('crop_cycles').insert({cycle_id:makeId('cycle'),farm_id:selectedFarmId,plot_id:cyclePlotId||null,crop_name:clean(crop),variety:clean(variety)||null,season_label:clean(season)||null,planting_date:clean(plantingDate)||null,expected_harvest_date:clean(expectedHarvest)||null,actual_harvest_date:clean(actualHarvest)||null,status:cycleStatus,source:'FIELD_TEAM_RECORDED',notes:clean(cycleNotes)||null,record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
@@ -156,8 +156,9 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const saveProduction=async()=>{
   if(!selectedFarmId)return Alert.alert('Select a farm','Choose a farm before recording production.');
   if(!clean(product)||!clean(quantity)||!Number.isFinite(Number(quantity))||Number(quantity)<0)return Alert.alert('Check production values','Enter a product and a non-negative quantity.');
-  if(periodStart.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(periodStart.trim()))return Alert.alert('Check period start','Use YYYY-MM-DD.');
-  if(periodEnd.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd.trim()))return Alert.alert('Check period end','Use YYYY-MM-DD.');
+  if(!isValidOptionalISODate(periodStart))return Alert.alert('Check period start','Use a real calendar date in YYYY-MM-DD format.');
+  if(!isValidOptionalISODate(periodEnd))return Alert.alert('Check period end','Use a real calendar date in YYYY-MM-DD format.');
+  if(!isValidOptionalISODatePeriod(periodStart,periodEnd))return Alert.alert('Check production period','Ensure the end date is not before the start date.');
   try {
    const cycle=selectedCycles.find(x=>x.cycle_id===productionCycleId)||null;
    await db.query('production_records').insert({production_id:makeId('production'),cycle_id:cycle?.cycle_id||null,farm_id:selectedFarmId,plot_id:cycle?.plot_id||null,record_type:recordType,product_name:clean(product),quantity:Number(quantity),unit,period_start:clean(periodStart)||null,period_end:clean(periodEnd)||null,quality_grade:clean(quality)||null,source:clean(productionSource)||null,evidence_reference:null,notes:clean(productionNotes)||null,recorded_at:new Date().toISOString(),record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
