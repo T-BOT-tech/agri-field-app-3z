@@ -403,7 +403,7 @@ describe('farm-domain conflict snapshot application', () => {
           return {
             async first() {
               if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
-              if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
+              if (sql.includes('FROM project_members')) return { role: overrides.memberRole || 'MANAGER', status: 'ACTIVE' };
               if (sql.includes('FROM conflicts')) return conflict;
               if (sql.startsWith('SELECT * FROM farms') || sql.startsWith('SELECT * FROM farmer_farms') ||
                   sql.startsWith('SELECT * FROM farm_plots') || sql.startsWith('SELECT * FROM crop_cycles') ||
@@ -482,6 +482,41 @@ describe('farm-domain conflict snapshot application', () => {
     const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
     expect(response.status).toBe(404);
     expect((await response.json()).error).toBe('farmer_not_found');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('blocks field agents from applying incoming conflict snapshots', async () => {
+    const testCase = cases[0];
+    const env = conflictEnv(testCase, { memberRole: 'FIELD_AGENT' });
+    const fieldAgent = { ...context, role: 'FIELD_AGENT' };
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, fieldAgent, target);
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe('forbidden');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('rejects invalid farmer-farm relationship types before writing', async () => {
+    const testCase = cases[1];
+    const env = conflictEnv(testCase, {
+      conflict: { incoming_payload_json: JSON.stringify({ ...testCase.incoming, relationship_type: 'LAND_TITLE_VERIFIED' }) },
+    });
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('invalid_relationship_type');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('rejects negative production quantities before writing', async () => {
+    const testCase = cases[4];
+    const env = conflictEnv(testCase, {
+      conflict: { incoming_payload_json: JSON.stringify({ ...testCase.incoming, quantity: -1 }) },
+    });
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('invalid_quantity');
     expect(env._calls.some(call => call.batch)).toBe(false);
   });
 
