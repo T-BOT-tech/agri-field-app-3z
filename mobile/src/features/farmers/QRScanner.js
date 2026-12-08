@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
+import * as Crypto from 'expo-crypto';
 import { useNavigation } from '@react-navigation/native';
 import { db } from '../../core/database';
 
@@ -36,19 +37,26 @@ export default function QRScanner() {
     setLoading(true);
 
     try {
-      const farmer = await db.query('farmers')
-        .findOne({ qr_code_hash: data, deleted_at: null });
+      // Persist only a stable hash, never the raw QR payload.
+      const qrHash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, data);
+      let farmer = await db.query('farmers').findOne({ qr_code_hash: qrHash, deleted_at: null });
+      // Upgrade legacy records that stored the raw QR value in earlier builds.
+      if (!farmer) {
+        const legacyFarmer = await db.query('farmers').findOne({ qr_code_hash: data, deleted_at: null });
+        if (legacyFarmer) {
+          await db.query('farmers').update({ farmer_id: legacyFarmer.farmer_id }, { qr_code_hash: qrHash, sync_status: 'PENDING' });
+          farmer = { ...legacyFarmer, qr_code_hash: qrHash };
+        }
+      }
 
       if (farmer) {
         Alert.alert(
           'Farmer Found',
-          `${farmer.first_name} ${farmer.last_name} (${farmer.village_name})`,
+          [farmer.first_name, farmer.last_name].filter(Boolean).join(' '),
           [
             {
               text: 'View Farmer',
-              onPress: () => {
-                navigation.navigate('FarmerForm', { farmerId: farmer.farmer_id });
-              },
+              onPress: () => navigation.navigate('FarmerForm', { farmerId: farmer.farmer_id }),
             },
             { text: 'Go Back', onPress: () => navigation.goBack() },
           ]
@@ -56,13 +64,11 @@ export default function QRScanner() {
       } else {
         Alert.alert(
           'New Farmer',
-          `QR code not registered.\nHash: ${data.slice(0, 12)}…`,
+          'QR code not registered. You can attach this reference to a new farmer record.',
           [
             {
               text: 'Create Farmer',
-              onPress: () => {
-                navigation.navigate('FarmerForm', { qrCodeHash: data });
-              },
+              onPress: () => navigation.navigate('FarmerForm', { qrCodeHash: qrHash }),
             },
             { text: 'Rescan', onPress: () => setScanned(false) },
           ]
