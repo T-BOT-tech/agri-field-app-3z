@@ -1,5 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { handleOperationalApi } from '../operational-api.js';
+import { handleFarmOperationsApi } from '../farm-operations-api.js';
+function mockFarmEnv({ memberRole = 'MANAGER', farmer = { farmer_id: 'farmer-1' }, farm = { farm_id: 'farm-1' }, plot = { plot_id: 'plot-1' }, activePlotLink = { farm_plot_id: 'farmplot-1' }, cycle = { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: 'plot-1' } } = {}) {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return { bind(...args) {
+          calls.push({ sql, args });
+          return {
+            async first() {
+              if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+              if (sql.includes('FROM project_members')) return { user_id: 'user-1', project_id: 'project-1', status: 'ACTIVE', role: memberRole };
+              if (sql.includes('FROM farmers')) return farmer;
+              if (sql.includes('FROM farms')) return farm;
+              if (sql.includes('FROM plots')) return plot;
+              if (sql.includes('FROM farm_plots')) return activePlotLink;
+              if (sql.includes('FROM crop_cycles')) return cycle;
+              if (sql.includes('COUNT(*)')) return { count: 0 };
+              return null;
+            },
+            async all() { return { results: [] }; },
+            async run() { return { meta: { changes: 1 } }; },
+            sql, args,
+          };
+        }; },
+      },
+      async batch(statements) {
+        return statements.map((statement, index) => {
+          calls.push({ sql: statement.sql, args: statement.args, batch: true });
+          return { meta: { changes: 1 } };
+        });
+      },
+    },
+    _calls: calls,
+  };
+  return env;
+}
+
 
 const context = { userId: 'user-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
 
@@ -251,4 +289,58 @@ describe('operational API boundaries', () => {
     expect(env._calls.some(call => call.sql.startsWith('UPDATE plots SET'))).toBe(false);
   });
 
+});
+
+
+describe('farm operations API boundaries', () => {
+  it('creates a farm within the active organization and project', async () => {
+    const env = mockFarmEnv();
+    const target = url('/api/v1/farms?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('POST', target.pathname + target.search, {
+      farm_id: 'farm-new', farm_name: 'Coffee holding', approximate_area_ha: 2.5, country_code: 'ET',
+    }), env, context, target);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body).toMatchObject({ farm_id: 'farm-new', organization_id: 'org-1', project_id: 'project-1', version: 1 });
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO farms'))).toBe(true);
+  });
+
+  it('rejects a farmer–farm relationship when the farmer is outside the active project', async () => {
+    const env = mockFarmEnv({ farmer: null });
+    const target = url('/api/v1/farmer-farms?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('POST', target.pathname + target.search, {
+      relationship_id: 'rel-1', farmer_id: 'farmer-outside', farm_id: 'farm-1', relationship_type: 'TENANT_LESSEE',
+    }), env, context, target);
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe('farmer_not_found');
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO farmer_farms'))).toBe(false);
+  });
+
+  it('requires a plot to be actively linked to its farm before creating a crop cycle', async () => {
+    const env = mockFarmEnv({ activePlotLink: null });
+    const target = url('/api/v1/crop-cycles?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('POST', target.pathname + target.search, {
+      cycle_id: 'cycle-new', farm_id: 'farm-1', plot_id: 'plot-1', crop_name: 'Coffee', status: 'PLANTED',
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('plot_not_linked_to_farm');
+  });
+
+  it('rejects stale farm edits using optimistic version checks', async () => {
+    const env = mockFarmEnv({ farm: { farm_id: 'farm-1', farm_name: 'Old name', version: 3 } });
+    const target = url('/api/v1/farms/farm-1?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('PUT', target.pathname + target.search, {
+      farm_name: 'New name', version: 2,
+    }), env, context, target);
+    expect(response.status).toBe(409);
+    expect((await response.json()).current_version).toBe(3);
+    expect(env._calls.some(call => call.sql.startsWith('UPDATE farms SET'))).toBe(false);
+  });
+
+  it('requires manager permission to delete farm domain records', async () => {
+    const env = mockFarmEnv({ memberRole: 'FIELD_AGENT' });
+    const target = url('/api/v1/farms/farm-1?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('DELETE', target.pathname + target.search), env, { ...context, role: 'FIELD_AGENT' }, target);
+    expect(response.status).toBe(403);
+  });
 });

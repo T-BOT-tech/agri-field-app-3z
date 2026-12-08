@@ -96,7 +96,7 @@ async function update(request, env, context, config, projectId, resource, id) {
   const parsed = await parseJson(request);
   if (!parsed.ok) return parsed.response;
   const body = parsed.value;
-  const unknown = Object.keys(body).find(field => !config.fields.includes(field) || SERVER_FIELDS.has(field) || field === config.id);
+  const unknown = Object.keys(body).find(field => !config.fields.includes(field) || (SERVER_FIELDS.has(field) && field !== 'version') || field === config.id);
   if (unknown) return json({ error: 'field_not_allowed', field: unknown }, 400);
   const current = await env.DB.prepare(`SELECT ${config.fields.join(', ')} FROM ${config.table} WHERE ${config.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
     .bind(id, context.organizationId, projectId).first();
@@ -173,6 +173,7 @@ async function validateResource(env, context, projectId, resource, body, current
   }
   if (resource === 'farmer-farms') {
     if (!RELATIONSHIP_TYPES.has(value('relationship_type'))) return { error: 'invalid_relationship_type', field: 'relationship_type' };
+    if (!validPeriod(value('valid_from'), value('valid_to'))) return { error: 'invalid_relationship_period', field: 'valid_to' };
     const farmer = await env.DB.prepare('SELECT farmer_id FROM farmers WHERE farmer_id = ? AND organization_id = ? AND project_id = ? AND deleted_at IS NULL LIMIT 1')
       .bind(farmerId, context.organizationId, projectId).first();
     if (!farmer) return { error: 'farmer_not_found', field: 'farmer_id', status: 404 };
@@ -191,6 +192,8 @@ async function validateResource(env, context, projectId, resource, body, current
     if (value('valid_from') && value('valid_to') && value('valid_to') < value('valid_from')) return { error: 'invalid_relationship_period', field: 'valid_to' };
   }
   if (resource === 'crop-cycles') {
+    if (!validDate(value('planting_date')) || !validDate(value('expected_harvest_date')) || !validDate(value('actual_harvest_date'))) return { error: 'invalid_crop_cycle_date', field: 'planting_date' };
+    if (value('planting_date') && value('expected_harvest_date') && value('expected_harvest_date') < value('planting_date')) return { error: 'invalid_harvest_window', field: 'expected_harvest_date' };
     const status = value('status') || 'PLANNED';
     if (!CYCLE_STATES.has(status)) return { error: 'invalid_crop_cycle_status', field: 'status' };
     if (status === 'HARVESTED' && !value('actual_harvest_date')) return { error: 'actual_harvest_date_required', field: 'actual_harvest_date' };
@@ -201,19 +204,27 @@ async function validateResource(env, context, projectId, resource, body, current
     }
   }
   if (resource === 'production-records') {
+    if (!validDate(value('period_start')) || !validDate(value('period_end'))) return { error: 'invalid_reporting_period', field: 'period_start' };
     if (!PRODUCTION_TYPES.has(value('record_type'))) return { error: 'invalid_production_record_type', field: 'record_type' };
     if (!Number.isFinite(Number(value('quantity'))) || Number(value('quantity')) < 0) return { error: 'invalid_quantity', field: 'quantity' };
     if (!value('unit')) return { error: 'unit_required', field: 'unit' };
     if (value('period_start') && value('period_end') && value('period_end') < value('period_start')) return { error: 'invalid_reporting_period', field: 'period_end' };
+    if (plotId) {
+      const link = await env.DB.prepare('SELECT farm_plot_id FROM farm_plots WHERE farm_id = ? AND plot_id = ? AND organization_id = ? AND project_id = ? AND valid_to IS NULL LIMIT 1')
+        .bind(farmId, plotId, context.organizationId, projectId).first();
+      if (!link) return { error: 'plot_not_linked_to_farm', field: 'plot_id' };
+    }
     if (value('cycle_id')) {
       const cycle = await env.DB.prepare('SELECT cycle_id, farm_id, plot_id FROM crop_cycles WHERE cycle_id = ? AND organization_id = ? AND project_id = ? LIMIT 1')
         .bind(value('cycle_id'), context.organizationId, projectId).first();
-      if (!cycle || cycle.farm_id !== farmId) return { error: 'crop_cycle_not_in_farm', field: 'cycle_id', status: 404 };
+      if (!cycle || cycle.farm_id !== farmId || (plotId && cycle.plot_id && cycle.plot_id !== plotId)) return { error: 'crop_cycle_not_in_farm', field: 'cycle_id', status: 404 };
     }
   }
   return null;
 }
 
+function validDate(value) { return value == null || value === '' || /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value)); }
+function validPeriod(from, to) { return validDate(from) && validDate(to) && (!from || !to || to >= from); }
 function audit(db, context, projectId, entityType, entityId, action, detail = {}, onlyIfChanged = false) {
   const sql = onlyIfChanged
     ? 'INSERT INTO audit_log (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1'
