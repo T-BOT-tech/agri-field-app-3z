@@ -1,13 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OfflineSyncManager } from './sync-manager';
 
-function makeDb(item) {
+function makeDb(input) {
+  const items = Array.isArray(input) ? input : [input];
   const updates = [];
   const query = vi.fn((table) => ({
-    find: vi.fn(async (where = {}) => table === 'sync_queue' && Object.entries(where).every(([key, value]) => item[key] === value) ? [item] : []),
+    find: vi.fn(async (where = {}) => table === 'sync_queue'
+      ? items.filter(item => Object.entries(where).every(([key, value]) => item[key] === value))
+      : []),
     update: vi.fn(async (where, values) => {
       updates.push({ table, where, values });
-      if (table === 'sync_queue' && where.queue_id === item.queue_id) Object.assign(item, values);
+      if (table === 'sync_queue') {
+        for (const item of items) {
+          if (Object.entries(where).every(([key, value]) => item[key] === value)) Object.assign(item, values);
+        }
+      }
     }),
   }));
   return { query, syncEndpoint: 'https://worker.example/api/sync/ingest', updates };
@@ -60,6 +67,38 @@ describe('OfflineSyncManager', () => {
     await manager.runSyncCycle();
     expect(global.fetch.mock.calls[0][1].headers['X-Entity-Type']).toBe('FARM');
     expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', where: { farm_id: 'farm-51' }, values: { record_state: 'SYNCED', version: 2 } }));
+  });
+
+  it('blocks a later entity update until the earlier create is confirmed', async () => {
+    const create = { queue_id: 80, entity_type: 'FARM', entity_id: 'farm-80', action: 'CREATE', payload_json: '{"farm_id":"farm-80","version":1}', priority: 3, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-80' };
+    const update = { queue_id: 81, entity_type: 'FARM', entity_id: 'farm-80', action: 'UPDATE', payload_json: '{"farm_id":"farm-80","version":2}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-update-80' };
+    const db = makeDb([create, update]);
+    const manager = new OfflineSyncManager(db);
+    await expect(manager._hasUnresolvedDependencies(update)).resolves.toBe(true);
+    create.status = 'SYNCED';
+    await expect(manager._hasUnresolvedDependencies(update)).resolves.toBe(false);
+  });
+
+  it('does not mark a create synced locally while a newer update is pending, then applies the final server version', async () => {
+    const create = { queue_id: 90, entity_type: 'FARM', entity_id: 'farm-90', action: 'CREATE', payload_json: '{"farm_id":"farm-90","version":1,"farm_name":"Initial"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-90' };
+    const update = { queue_id: 91, entity_type: 'FARM', entity_id: 'farm-90', action: 'UPDATE', payload_json: '{"farm_id":"farm-90","version":2,"farm_name":"Revised"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-update-90' };
+    const db = makeDb([create, update]);
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'SUCCESS', version: 1 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'SUCCESS', version: 2 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ version: 1, farm_name: 'Initial' });
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toMatchObject({ version: 2, farm_name: 'Revised' });
+    expect(create.status).toBe('SYNCED');
+    expect(update.status).toBe('SYNCED');
+    const localFarmUpdates = db.updates.filter(entry => entry.table === 'farms');
+    expect(localFarmUpdates).toEqual([
+      expect.objectContaining({ values: { record_state: 'SYNCED', version: 2 } }),
+    ]);
   });
 
   it('holds dependent farmer-farm sync until both farmer and farm prerequisites are confirmed', async () => {

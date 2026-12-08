@@ -158,13 +158,17 @@ export class OfflineSyncManager {
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
       if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
       await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
-      const localDomain = ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type);
-      const entityChanges = localDomain ? { record_state: 'SYNCED' } : { sync_status: 'SYNCED' };
-      if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
-      await this.db.query(this._tableForEntity(item.entity_type)).update(
-        { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
-        entityChanges,
-      );
+      // A successful older operation must not overwrite the local status/version
+      // while a newer snapshot for this same entity is still queued.
+      if (!(await this._hasLaterUnresolvedEntityOperation(item))) {
+        const localDomain = ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type);
+        const entityChanges = localDomain ? { record_state: 'SYNCED' } : { sync_status: 'SYNCED' };
+        if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
+        await this.db.query(this._tableForEntity(item.entity_type)).update(
+          { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
+          entityChanges,
+        );
+      }
     } catch (err) {
       const message = String(err?.message || err);
       if (err instanceof SyncAuthError) { await this._deferForAuthentication(item, message, 0); return; }
@@ -181,6 +185,9 @@ export class OfflineSyncManager {
   }
 
   async _hasUnresolvedDependencies(item) {
+    // Operations for one entity are a versioned sequence. Never send UPDATE/DELETE
+    // ahead of an earlier CREATE or UPDATE, regardless of priority.
+    if (await this._hasEarlierUnresolvedEntityOperation(item)) return true;
     const factory = DEPENDENCIES[item.entity_type]; if (!factory) return false;
     let payload; try { payload = JSON.parse(item.payload_json || '{}'); } catch { return true; }
     for (const [type,id] of factory(payload)) {
@@ -194,6 +201,27 @@ export class OfflineSyncManager {
     }
     return false;
   }
+  async _hasEarlierUnresolvedEntityOperation(item) {
+    if (!Number.isSafeInteger(item.queue_id)) return false;
+    const operations = await this.db.query('sync_queue').find({
+      entity_type: item.entity_type,
+      entity_id: String(item.entity_id),
+    });
+    return operations.some(operation =>
+      operation.queue_id < item.queue_id && operation.status !== 'SYNCED'
+    );
+  }
+
+  async _hasLaterUnresolvedEntityOperation(item) {
+    const operations = await this.db.query('sync_queue').find({
+      entity_type: item.entity_type,
+      entity_id: String(item.entity_id),
+    });
+    return operations.some(operation =>
+      operation.queue_id > item.queue_id && operation.status !== 'SYNCED'
+    );
+  }
+
   async _safeJson(res) { try { return await res.json(); } catch { return null; } }
   async _deferForAuthentication(item, error, status) {
     this._authBlocked = true;
