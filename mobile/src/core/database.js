@@ -371,25 +371,30 @@ class MobileDatabase {
         );
         if (legacyRequired) {
           await database.execAsync('PRAGMA foreign_keys = OFF;');
-          await database.execAsync(`CREATE TABLE farmers_v2 (
-            farmer_id TEXT PRIMARY KEY, national_id TEXT UNIQUE, first_name TEXT NOT NULL,
-            last_name TEXT, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
-            date_of_birth TEXT, village_name TEXT, cooperative_id TEXT,
-            qr_code_hash TEXT UNIQUE, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
-            version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
-            sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
-          )`);
-          await database.execAsync(`INSERT INTO farmers_v2 (
-            farmer_id,national_id,first_name,last_name,phone_number,gender,date_of_birth,
-            village_name,cooperative_id,qr_code_hash,biometric_voice_hash,credit_score,
-            version,sync_status,created_at,updated_at,deleted_at
-          ) SELECT farmer_id,national_id,first_name,NULLIF(last_name,''),phone_number,gender,date_of_birth,
-            NULLIF(village_name,''),cooperative_id,NULLIF(qr_code_hash,''),biometric_voice_hash,credit_score,
-            version,sync_status,created_at,updated_at,deleted_at FROM farmers`);
-          await database.execAsync('DROP TABLE farmers;');
-          await database.execAsync('ALTER TABLE farmers_v2 RENAME TO farmers;');
-          await database.execAsync('PRAGMA foreign_keys = ON;');
+          try {
+            await database.withExclusiveTransactionAsync(async (txn) => {
+              await txn.execAsync(`CREATE TABLE farmers_v2 (
+                farmer_id TEXT PRIMARY KEY, national_id TEXT UNIQUE, first_name TEXT NOT NULL,
+                last_name TEXT, phone_number TEXT, gender TEXT CHECK (gender IN ('M','F','O')),
+                date_of_birth TEXT, village_name TEXT, cooperative_id TEXT,
+                qr_code_hash TEXT UNIQUE, biometric_voice_hash TEXT, credit_score REAL NOT NULL DEFAULT 0,
+                version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (sync_status IN ('PENDING','SYNCED','FAILED')),
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+              )`);
+              await txn.execAsync(`INSERT INTO farmers_v2 (
+                farmer_id,national_id,first_name,last_name,phone_number,gender,date_of_birth,
+                village_name,cooperative_id,qr_code_hash,biometric_voice_hash,credit_score,
+                version,sync_status,created_at,updated_at,deleted_at
+              ) SELECT farmer_id,national_id,first_name,NULLIF(last_name,''),phone_number,gender,date_of_birth,
+                NULLIF(village_name,''),cooperative_id,NULLIF(qr_code_hash,''),biometric_voice_hash,credit_score,
+                version,sync_status,created_at,updated_at,deleted_at FROM farmers`);
+              await txn.execAsync('DROP TABLE farmers;');
+              await txn.execAsync('ALTER TABLE farmers_v2 RENAME TO farmers;');
+            });
+          } finally {
+            await database.execAsync('PRAGMA foreign_keys = ON;');
+          }
         }
         await database.execAsync(`CREATE TABLE IF NOT EXISTS mapping_drafts (draft_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL, plot_id TEXT, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
         // Upgrade databases created by earlier app versions without discarding

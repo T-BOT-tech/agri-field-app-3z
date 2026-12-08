@@ -1,6 +1,5 @@
 -- Allow field teams to register a farmer using a preferred name only.
 -- Last name, locality and QR are optional; empty QR hashes are normalized to NULL.
-PRAGMA foreign_keys = OFF;
 CREATE TABLE farmers_v2 (
   farmer_id TEXT PRIMARY KEY, organization_id TEXT, project_id TEXT, national_id TEXT UNIQUE,
   first_name TEXT NOT NULL, last_name TEXT, phone_number TEXT, gender TEXT, date_of_birth TEXT,
@@ -21,4 +20,3 @@ SELECT farmer_id,organization_id,project_id,national_id,first_name,NULLIF(last_n
 DROP TABLE farmers;
 ALTER TABLE farmers_v2 RENAME TO farmers;
 CREATE INDEX IF NOT EXISTS idx_farmers_org_project ON farmers(organization_id,project_id);
-PRAGMA foreign_keys = ON;
