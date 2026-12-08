@@ -2,6 +2,7 @@ import { derivePlotRisk, normalizePlotGeometry, parseSurveyEvidenceManifest, sha
 import { requireProjectAccess } from './auth.js';
 import { EVIDENCE_REJECTION_MANIFEST_GUARD_SQL } from './lib/evidence-review-sql.js';
 import { buildSurveyConflictBatch } from './lib/survey-conflict-batch.js';
+import { validateFarmSyncResource } from './farm-operations-api.js';
 
 const EVIDENCE_TYPES = new Set(['PHOTO', 'VIDEO', 'DOCUMENT', 'GPS', 'SIGNATURE', 'OTHER']);
 const CONFLICT_STATUSES = new Set(['OPEN', 'ACCEPTED', 'REJECTED', 'MERGED', 'APPLIED']);
@@ -270,6 +271,7 @@ async function handleConflicts(request, env, context, url) {
       if (target.entity_type === 'FARMER') return applyFarmerConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
       if (target.entity_type === 'PLOT') return applyPlotConflictSnapshot(id, parsed.value, request, env, context, projectId, target);
       if (target.entity_type === 'SURVEY') return applySurveyConflictSnapshot(id, request, env, context, projectId, target);
+      if (['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(target.entity_type)) return applyFarmDomainConflictSnapshot(id, request, env, context, projectId, target);
       return json({ error: 'entity_apply_not_supported', entity_type: target.entity_type }, 400);
     }
     const status = String(parsed.value.resolution_status || '').toUpperCase();
@@ -296,6 +298,96 @@ async function handleConflicts(request, env, context, url) {
     return json({ conflict_id: id, resolution_status: status, resolved_by: context.userId, resolved_at: now });
   }
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+
+
+const FARM_CONFLICT_SPECS = {
+  FARM: { table: 'farms', id: 'farm_id', resource: 'farms', fields: ['farm_name','local_reference','locality','administrative_area','country_code','approximate_area_ha','area_source','latitude','longitude','notes'] },
+  FARMER_FARM: { table: 'farmer_farms', id: 'relationship_id', resource: 'farmer-farms', fields: ['farmer_id','farm_id','relationship_type','valid_from','valid_to','source','notes'] },
+  FARM_PLOT: { table: 'farm_plots', id: 'farm_plot_id', resource: 'farm-plots', fields: ['farm_id','plot_id','valid_from','valid_to','source','notes'] },
+  CROP_CYCLE: { table: 'crop_cycles', id: 'cycle_id', resource: 'crop-cycles', fields: ['farm_id','plot_id','crop_name','variety','season_label','planting_date','expected_harvest_date','actual_harvest_date','status','source','notes'] },
+  PRODUCTION_RECORD: { table: 'production_records', id: 'production_id', resource: 'production-records', fields: ['cycle_id','farm_id','plot_id','record_type','product_name','quantity','unit','period_start','period_end','quality_grade','source','evidence_reference','notes','recorded_at'] },
+};
+
+async function applyFarmDomainConflictSnapshot(conflictId, request, env, context, projectId, conflict) {
+  const spec = FARM_CONFLICT_SPECS[conflict.entity_type];
+  if (!spec) return json({ error: 'entity_apply_not_supported', entity_type: conflict.entity_type }, 400);
+  if (conflict.resolution_status !== 'OPEN') return json({ error: 'already_resolved', resolution_status: conflict.resolution_status }, 409);
+  if (!Number.isInteger(Number(conflict.current_version)) || !Number.isInteger(Number(conflict.incoming_version))) return json({ error: 'conflict_version_invalid' }, 409);
+
+  let incoming;
+  try { incoming = JSON.parse(conflict.incoming_payload_json); } catch { return json({ error: 'incoming_snapshot_invalid' }, 422); }
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) ||
+      incoming[spec.id] !== conflict.entity_id || Number(incoming.version) !== Number(conflict.incoming_version)) {
+    return json({ error: 'incoming_snapshot_invalid' }, 422);
+  }
+
+  const current = await env.DB.prepare(`SELECT * FROM ${spec.table} WHERE ${spec.id} = ? AND organization_id = ? AND project_id = ? LIMIT 1`)
+    .bind(conflict.entity_id, context.organizationId, projectId).first();
+  if (!current) return json({ error: 'entity_not_found', entity_type: conflict.entity_type }, 404);
+  const currentVersion = Number(current.version || 1);
+  const expectedVersion = Number(conflict.current_version);
+  if (currentVersion !== expectedVersion) return json({ error: 'version_conflict', current_version: currentVersion }, 409);
+
+  const changes = spec.fields.filter(field => Object.prototype.hasOwnProperty.call(incoming, field));
+  if (!changes.length) return json({ error: 'incoming_snapshot_has_no_applicable_fields' }, 422);
+  const merged = { ...current, ...Object.fromEntries(changes.map(field => [field, incoming[field]])) };
+  const validation = await validateFarmSyncResource(env, context, projectId, conflict.entity_type, merged, current);
+  if (validation) return json({ error: validation.error, field: validation.field }, validation.status || 422);
+
+  const now = new Date().toISOString();
+  const nextVersion = currentVersion + 1;
+  const assignments = [...changes.map(field => `${field} = ?`), 'updated_by = ?', 'updated_at = ?', 'version = ?'];
+  const values = [...changes.map(field => incoming[field]), context.userId, now, nextVersion,
+    conflict.entity_id, context.organizationId, projectId, expectedVersion, conflictId,
+    context.organizationId, projectId, conflict.entity_type, conflict.entity_id];
+  const updateEntity = env.DB.prepare(`UPDATE ${spec.table} SET ${assignments.join(', ')}
+    WHERE ${spec.id} = ? AND organization_id = ? AND project_id = ? AND version = ?
+    AND EXISTS (
+      SELECT 1 FROM conflicts c JOIN sync_events e ON e.sync_event_id = c.incoming_event_id
+      WHERE c.conflict_id = ? AND c.organization_id = ? AND c.project_id = ?
+        AND c.entity_type = ? AND c.entity_id = ? AND c.resolution_status = 'OPEN'
+        AND e.status = 'CONFLICT' AND e.entity_type = c.entity_type
+        AND e.entity_id = c.entity_id AND e.organization_id = c.organization_id AND e.project_id = c.project_id
+    )`).bind(...values);
+  const applyEvent = env.DB.prepare(`UPDATE sync_events SET status = 'APPLIED', applied_at = ?, error_json = NULL
+    WHERE sync_event_id = ? AND organization_id = ? AND project_id = ? AND status = 'CONFLICT'
+      AND entity_type = ? AND entity_id = ? AND changes() = 1`)
+    .bind(now, conflict.incoming_event_id, context.organizationId, projectId, conflict.entity_type, conflict.entity_id);
+  const resolveConflict = env.DB.prepare(`UPDATE conflicts SET resolution_status = 'APPLIED', resolved_by = ?, resolved_at = ?
+    WHERE conflict_id = ? AND organization_id = ? AND project_id = ? AND entity_type = ? AND entity_id = ?
+      AND resolution_status = 'OPEN' AND EXISTS (
+        SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED'
+          AND entity_type = ? AND entity_id = ? AND organization_id = ? AND project_id = ?
+      )`).bind(context.userId, now, conflictId, context.organizationId, projectId,
+        conflict.entity_type, conflict.entity_id, conflict.incoming_event_id, conflict.entity_type,
+        conflict.entity_id, context.organizationId, projectId);
+  const audit = env.DB.prepare(`INSERT INTO audit_log
+    (entity_type, entity_id, action, actor_id, organization_id, project_id, device_id, detail_json)
+    SELECT ?, ?, 'CONFLICT_INCOMING_APPLIED', ?, ?, ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM conflicts WHERE conflict_id = ? AND resolution_status = 'APPLIED'
+      AND entity_type = ? AND entity_id = ?)
+      AND EXISTS (SELECT 1 FROM sync_events WHERE sync_event_id = ? AND status = 'APPLIED'
+      AND entity_type = ? AND entity_id = ? AND organization_id = ? AND project_id = ?)`)
+    .bind(conflict.entity_type, conflict.entity_id, context.userId, context.organizationId, projectId,
+      request.headers.get('X-Device-ID') || null,
+      JSON.stringify({ conflict_id: conflictId, sync_event_id: conflict.incoming_event_id,
+        previous_version: currentVersion, version: nextVersion }), conflictId,
+      conflict.entity_type, conflict.entity_id, conflict.incoming_event_id, conflict.entity_type,
+      conflict.entity_id, context.organizationId, projectId);
+
+  let results;
+  try {
+    results = await env.DB.batch([updateEntity, applyEvent, resolveConflict, audit]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || error))) return json({ error: 'entity_field_conflict' }, 409);
+    return json({ error: 'conflict_apply_failed' }, 500);
+  }
+  const changed = result => Number(result?.meta?.changes ?? result?.changes ?? 0) > 0;
+  if (!changed(results[0]) || !changed(results[1]) || !changed(results[2])) return json({ error: 'conflict_apply_race' }, 409);
+  return json({ conflict_id: conflictId, resolution_status: 'APPLIED', entity_type: conflict.entity_type,
+    entity_id: conflict.entity_id, version: nextVersion });
 }
 
 
