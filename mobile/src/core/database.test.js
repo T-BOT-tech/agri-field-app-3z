@@ -57,7 +57,7 @@ describe('mobile SQLite adapter', () => {
     await db.close();
   });
 
-  it('creates the six application tables and adds version columns to existing installs', async () => {
+  it('creates the core application and farm-domain tables and adds version columns to existing installs', async () => {
     await db.initialize();
 
     const createStatements = state.calls.filter((call) => call.kind === 'exec' && call.sql.startsWith('CREATE TABLE'));

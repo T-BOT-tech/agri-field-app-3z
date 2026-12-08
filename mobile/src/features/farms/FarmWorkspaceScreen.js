@@ -20,7 +20,7 @@ function Field({label,value,onChange,placeholder,keyboardType='default',multilin
  return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} keyboardType={keyboardType} multiline={multiline} style={[s.input,multiline&&s.multiline]}/></View>;
 }
 function ChoiceRow({items,value,onChange}) {
- return <View style={s.choiceRow}>{items.map(item=>{const key=typeof item==='string'?item:item.value;const label=typeof item==='string'?item:item.label;return <TouchableOpacity key={key} onPress={()=>onChange(key)} style={[s.choice,value===key&&s.choiceActive]}><Text style={[s.choiceText,value===key&&s.choiceTextActive]}>{label}</Text></TouchableOpacity>;})}</View>;
+ return <View style={s.choiceRow}>{items.map(item=>{const key=typeof item==='string'?item:item.value;const label=typeof item==='string'?item:item.label;return <TouchableOpacity key={String(key??'none')} onPress={()=>onChange(key)} style={[s.choice,value===key&&s.choiceActive]}><Text style={[s.choiceText,value===key&&s.choiceTextActive]}>{label}</Text></TouchableOpacity>;})}</View>;
 }
 function Empty({title,detail}) {return <View style={s.empty}><Text style={s.emptyTitle}>{title}</Text><Text style={s.muted}>{detail}</Text></View>;}
 
@@ -73,7 +73,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
     {farm_id:id,farm_name:clean(farmName)||null,local_reference:clean(localReference)||null,locality:clean(locality)||null,administrative_area:clean(adminArea)||null,country_code:clean(countryCode).toUpperCase()||null,approximate_area_ha:numberOrNull(area),area_source:clean(areaSource)||null,latitude:numberOrNull(latitude),longitude:numberOrNull(longitude),notes:clean(farmNotes)||null},
     {relationship_id:makeId('farmerfarm'),farmer_id:farmerId,farm_id:id,relationship_type:relationship,valid_from:clean(relationshipFrom)||null,valid_to:clean(relationshipTo)||null,source:clean(relationshipSource)||null,notes:clean(relationshipNotes)||null}
    );
-   resetFarmForm();setSelectedFarmId(id);setTab('Overview');await load();
+   resetFarmForm();setTab('Overview');await load();setSelectedFarmId(id);
    Alert.alert('Saved on this device','Farm and farmer relationship were saved together. They are not synced to the server yet.');
   } catch(error){Alert.alert('Could not save farm',String(error?.message||error));}
  };
@@ -89,8 +89,8 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const saveCycle=async()=>{
   if(!selectedFarmId)return Alert.alert('Select a farm','Choose a farm before adding a crop cycle.');
   if(!clean(crop))return Alert.alert('Crop required','Enter the crop being grown.');
-  if(plantingDate.trim()&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(plantingDate.trim()))return Alert.alert('Check planting date','Use YYYY-MM-DD.');
-  if(expectedHarvest.trim()&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(expectedHarvest.trim()))return Alert.alert('Check expected harvest','Use YYYY-MM-DD.');
+  if(plantingDate.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(plantingDate.trim()))return Alert.alert('Check planting date','Use YYYY-MM-DD.');
+  if(expectedHarvest.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(expectedHarvest.trim()))return Alert.alert('Check expected harvest','Use YYYY-MM-DD.');
   try {
    await db.query('crop_cycles').insert({cycle_id:makeId('cycle'),farm_id:selectedFarmId,plot_id:cyclePlotId||null,crop_name:clean(crop),variety:clean(variety)||null,season_label:clean(season)||null,planting_date:clean(plantingDate)||null,expected_harvest_date:clean(expectedHarvest)||null,actual_harvest_date:null,status:cycleStatus,source:'FIELD_TEAM_RECORDED',notes:clean(cycleNotes)||null,record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
    setCrop('');setVariety('');setSeason('');setPlantingDate('');setExpectedHarvest('');setCycleNotes('');setCyclePlotId(null);await load();Alert.alert('Crop cycle saved locally','The record is stored on this device and is not synced yet.');
@@ -99,8 +99,8 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const saveProduction=async()=>{
   if(!selectedFarmId)return Alert.alert('Select a farm','Choose a farm before recording production.');
   if(!clean(product)||!clean(quantity)||!Number.isFinite(Number(quantity))||Number(quantity)<0)return Alert.alert('Check production values','Enter a product and a non-negative quantity.');
-  if(periodStart.trim()&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(periodStart.trim()))return Alert.alert('Check period start','Use YYYY-MM-DD.');
-  if(periodEnd.trim()&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(periodEnd.trim()))return Alert.alert('Check period end','Use YYYY-MM-DD.');
+  if(periodStart.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(periodStart.trim()))return Alert.alert('Check period start','Use YYYY-MM-DD.');
+  if(periodEnd.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd.trim()))return Alert.alert('Check period end','Use YYYY-MM-DD.');
   try {
    const cycle=selectedCycles.find(x=>x.cycle_id===productionCycleId)||null;
    await db.query('production_records').insert({production_id:makeId('production'),cycle_id:cycle?.cycle_id||null,farm_id:selectedFarmId,plot_id:cycle?.plot_id||null,record_type:recordType,product_name:clean(product),quantity:Number(quantity),unit,period_start:clean(periodStart)||null,period_end:clean(periodEnd)||null,quality_grade:clean(quality)||null,source:clean(productionSource)||null,evidence_reference:null,notes:clean(productionNotes)||null,recorded_at:new Date().toISOString(),record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
