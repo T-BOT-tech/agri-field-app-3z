@@ -13,7 +13,7 @@ function hashScopePart(value) {
   }
   return hash.toString(16).padStart(16, '0');
 }
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 
 const TABLES = Object.freeze({
@@ -83,6 +83,63 @@ const TABLES = Object.freeze({
       metadata_json TEXT NOT NULL, file_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING','UPLOADING','UPLOADED','FAILED')),
       retry_count INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  farms: {
+    id: 'farm_id',
+    columns: ['farm_id','farm_name','local_reference','locality','administrative_area','country_code','approximate_area_ha','area_source','latitude','longitude','notes','record_state','version','created_at','updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS farms (
+      farm_id TEXT PRIMARY KEY, farm_name TEXT, local_reference TEXT, locality TEXT,
+      administrative_area TEXT, country_code TEXT, approximate_area_ha REAL, area_source TEXT,
+      latitude REAL, longitude REAL, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  farmer_farms: {
+    id: 'relationship_id',
+    columns: ['relationship_id','farmer_id','farm_id','relationship_type','valid_from','valid_to','source','notes','record_state','version','created_at','updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS farmer_farms (
+      relationship_id TEXT PRIMARY KEY, farmer_id TEXT NOT NULL REFERENCES farmers(farmer_id),
+      farm_id TEXT NOT NULL REFERENCES farms(farm_id),
+      relationship_type TEXT NOT NULL CHECK (relationship_type IN ('OPERATOR_MANAGER','TENANT_LESSEE','OWNER_REPORTED','HOUSEHOLD','OTHER')),
+      valid_from TEXT, valid_to TEXT, source TEXT, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      UNIQUE(farmer_id, farm_id, relationship_type)
+    )`,
+  },
+  farm_plots: {
+    id: 'farm_plot_id',
+    columns: ['farm_plot_id','farm_id','plot_id','valid_from','valid_to','source','notes','record_state','version','created_at','updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS farm_plots (
+      farm_plot_id TEXT PRIMARY KEY, farm_id TEXT NOT NULL REFERENCES farms(farm_id),
+      plot_id TEXT NOT NULL REFERENCES plots(plot_id), valid_from TEXT, valid_to TEXT, source TEXT, notes TEXT,
+      record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY', version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plot_id)
+    )`,
+  },
+  crop_cycles: {
+    id: 'cycle_id',
+    columns: ['cycle_id','farm_id','plot_id','crop_name','variety','season_label','planting_date','expected_harvest_date','actual_harvest_date','status','source','notes','record_state','version','created_at','updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS crop_cycles (
+      cycle_id TEXT PRIMARY KEY, farm_id TEXT NOT NULL REFERENCES farms(farm_id),
+      plot_id TEXT REFERENCES plots(plot_id), crop_name TEXT NOT NULL, variety TEXT, season_label TEXT,
+      planting_date TEXT, expected_harvest_date TEXT, actual_harvest_date TEXT,
+      status TEXT NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED','PLANTED','GROWING','HARVESTED','CLOSED')),
+      source TEXT, notes TEXT, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`,
+  },
+  production_records: {
+    id: 'production_id',
+    columns: ['production_id','cycle_id','farm_id','plot_id','record_type','product_name','quantity','unit','period_start','period_end','quality_grade','source','evidence_reference','notes','recorded_at','record_state','version','created_at','updated_at'],
+    sql: `CREATE TABLE IF NOT EXISTS production_records (
+      production_id TEXT PRIMARY KEY, cycle_id TEXT REFERENCES crop_cycles(cycle_id),
+      farm_id TEXT NOT NULL REFERENCES farms(farm_id), plot_id TEXT REFERENCES plots(plot_id),
+      record_type TEXT NOT NULL CHECK (record_type IN ('ESTIMATE','ACTUAL')),
+      product_name TEXT NOT NULL, quantity REAL NOT NULL CHECK (quantity >= 0), unit TEXT NOT NULL,
+      period_start TEXT, period_end TEXT, quality_grade TEXT, source TEXT, evidence_reference TEXT, notes TEXT,
+      recorded_at TEXT NOT NULL, record_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+      version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )`,
   },
   audit_log: {
@@ -223,6 +280,29 @@ class MobileDatabase {
 
   query(tableName) {
     return new SQLiteQuery(this, tableName);
+  }
+
+  async createFarmWithRelationship(farm, relationship) {
+    if (!farm?.farm_id || !relationship?.relationship_id || !relationship?.farmer_id ||
+        String(relationship.farm_id) !== String(farm.farm_id)) throw new Error('farm_relationship_scope_required');
+    const farmQuery = new SQLiteQuery(this, 'farms');
+    const relationshipQuery = new SQLiteQuery(this, 'farmer_farms');
+    farmQuery._assertColumns(farm);
+    relationshipQuery._assertColumns(relationship);
+    const now = new Date().toISOString();
+    const farmRow = { ...farm, record_state: 'LOCAL_ONLY', version: 1, created_at: now, updated_at: now };
+    const relationshipRow = { ...relationship, record_state: 'LOCAL_ONLY', version: 1, created_at: now, updated_at: now };
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      for (const [table, row] of [['farms', farmRow], ['farmer_farms', relationshipRow]]) {
+        const keys = Object.keys(row);
+        await txn.runAsync(`INSERT INTO "${table}" (${keys.map(quote).join(',')}) VALUES (${keys.map(() => '?').join(',')})`, ...keys.map((key) => row[key]));
+      }
+      await txn.runAsync(
+        'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
+        'FARM', farmRow.farm_id, 'CREATE_LOCAL', JSON.stringify({ relationship_id: relationshipRow.relationship_id, farmer_id: relationshipRow.farmer_id }), now,
+      );
+      return { farm: farmRow, relationship: relationshipRow, recordState: 'LOCAL_ONLY' };
+    }));
   }
 
   async saveMappingDraft(draftId, farmerId, plotId, payload) {
@@ -405,6 +485,11 @@ class MobileDatabase {
             await database.execAsync(`ALTER TABLE \"${tableName}\" ADD COLUMN version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1)`);
           }
         }
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farmer ON farmer_farms(farmer_id);');
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farm ON farmer_farms(farm_id);');
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farm_plots_farm ON farm_plots(farm_id);');
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_crop_cycles_farm ON crop_cycles(farm_id);');
+        await database.execAsync('CREATE INDEX IF NOT EXISTS idx_production_records_farm ON production_records(farm_id);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_sync_queue_status_priority ON sync_queue(status, priority, created_at);')
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_evidence_queue_status_created ON evidence_queue(status, created_at);');
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_surveys_farmer ON surveys(farmer_id);');

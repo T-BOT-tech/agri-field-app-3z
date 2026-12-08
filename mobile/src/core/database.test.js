@@ -62,7 +62,7 @@ describe('mobile SQLite adapter', () => {
 
     const createStatements = state.calls.filter((call) => call.kind === 'exec' && call.sql.startsWith('CREATE TABLE'));
     const versionMigrations = state.calls.filter((call) => call.kind === 'exec' && call.sql.includes('ADD COLUMN version'));
-    expect(createStatements).toHaveLength(7);
+    expect(createStatements).toHaveLength(12);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('CREATE TABLE IF NOT EXISTS mapping_drafts'))).toBe(true);
     expect(versionMigrations).toHaveLength(3);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('DROP TABLE'))).toBe(false);
@@ -78,6 +78,29 @@ describe('mobile SQLite adapter', () => {
     expect(sql).toContain('DROP TABLE farmers');
     expect(sql).toContain('ALTER TABLE farmers_v2 RENAME TO farmers');
     expect(sql).toContain('PRAGMA foreign_keys = ON');
+  });
+
+  it('creates the farm, relationship, plot-link, crop-cycle and production tables as local-only domain records', async () => {
+    await db.initialize();
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
+    for (const table of ['farms','farmer_farms','farm_plots','crop_cycles','production_records']) {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
+    }
+    expect(sql).toContain("DEFAULT 'LOCAL_ONLY'");
+    expect(sql).toContain('UNIQUE(plot_id)');
+  });
+
+  it('creates a farm and its farmer relationship atomically without claiming server sync', async () => {
+    await db.createFarmWithRelationship(
+      { farm_id: 'farm-1', farm_name: 'Coffee farm', locality: 'Kebele 04' },
+      { relationship_id: 'rel-1', farmer_id: 'farmer-1', farm_id: 'farm-1', relationship_type: 'OPERATOR_MANAGER' },
+    );
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes).toHaveLength(3);
+    expect(writes[0].sql).toContain('INSERT INTO "farms"');
+    expect(writes[1].sql).toContain('INSERT INTO "farmer_farms"');
+    expect(writes[2].sql).toContain('CREATE_LOCAL');
   });
 
   it('inserts a farmer and its durable sync event in one exclusive transaction', async () => {
