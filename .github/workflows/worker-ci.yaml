@@ -1,4 +1,5 @@
 name: Worker CI
+# Keep worker and D1 validation active on the current mobile implementation branch.
 
 on:
   pull_request:
