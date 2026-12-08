@@ -227,7 +227,7 @@ class SQLiteQuery {
           ...keys.map((key) => changes[key]), ...condition.values,
         );
         affected = result.changes;
-        const businessChanges = keys.filter((key) => key !== 'sync_status' && key !== 'version');
+        const businessChanges = keys.filter((key) => !['sync_status','record_state','version'].includes(key));
         if (affected && businessChanges.length && ENTITY_TYPES[this.tableName]) {
           const updated = { ...current, ...changes };
           if (LOCAL_AUDIT_TYPES[this.tableName]) {
@@ -241,7 +241,7 @@ class SQLiteQuery {
           await txn.runAsync(
             'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
             LOCAL_AUDIT_TYPES[this.tableName], current[this.definition.id], 'UPDATE_LOCAL',
-            JSON.stringify({ changed_fields: businessChanges, record_state: 'LOCAL_ONLY' }), new Date().toISOString(),
+            JSON.stringify({ changed_fields: businessChanges, record_state: 'PENDING_SYNC' }), new Date().toISOString(),
           );
         }
       });
@@ -318,7 +318,7 @@ class MobileDatabase {
     relationshipQuery._assertColumns(relationship);
     const now = new Date().toISOString();
     const farmRow = { ...farm, record_state: 'PENDING_SYNC', version: 1, created_at: now, updated_at: now };
-    const relationshipRow = { ...relationship, record_state: 'LOCAL_ONLY', version: 1, created_at: now, updated_at: now };
+    const relationshipRow = { ...relationship, record_state: 'PENDING_SYNC', version: 1, created_at: now, updated_at: now };
     return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
       for (const [table, row] of [['farms', farmRow], ['farmer_farms', relationshipRow]]) {
         const keys = Object.keys(row);
@@ -526,6 +526,12 @@ class MobileDatabase {
             await txn.execAsync('INSERT INTO sync_queue_v4 (queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at) SELECT queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at FROM sync_queue');
             await txn.execAsync('DROP TABLE sync_queue');
             await txn.execAsync('ALTER TABLE sync_queue_v4 RENAME TO sync_queue');
+            await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'FARM',farm_id,'CREATE',2,json_object('farm_id',farm_id,'farm_name',farm_name,'local_reference',local_reference,'locality',locality,'administrative_area',administrative_area,'country_code',country_code,'approximate_area_ha',approximate_area_ha,'area_source',area_source,'latitude',latitude,'longitude',longitude,'notes',notes,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-farm-' || farm_id,'PENDING',0,created_at,updated_at FROM farms WHERE record_state = 'LOCAL_ONLY'`);
+            await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'FARMER_FARM',relationship_id,'CREATE',2,json_object('relationship_id',relationship_id,'farmer_id',farmer_id,'farm_id',farm_id,'relationship_type',relationship_type,'valid_from',valid_from,'valid_to',valid_to,'source',source,'notes',notes,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-farmer-farm-' || relationship_id,'PENDING',0,created_at,updated_at FROM farmer_farms WHERE record_state = 'LOCAL_ONLY'`);
+            await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'FARM_PLOT',farm_plot_id,'CREATE',2,json_object('farm_plot_id',farm_plot_id,'farm_id',farm_id,'plot_id',plot_id,'valid_from',valid_from,'valid_to',valid_to,'source',source,'notes',notes,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-farm-plot-' || farm_plot_id,'PENDING',0,created_at,updated_at FROM farm_plots WHERE record_state = 'LOCAL_ONLY'`);
+            await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'CROP_CYCLE',cycle_id,'CREATE',2,json_object('cycle_id',cycle_id,'farm_id',farm_id,'plot_id',plot_id,'crop_name',crop_name,'variety',variety,'season_label',season_label,'planting_date',planting_date,'expected_harvest_date',expected_harvest_date,'actual_harvest_date',actual_harvest_date,'status',status,'source',source,'notes',notes,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-crop-cycle-' || cycle_id,'PENDING',0,created_at,updated_at FROM crop_cycles WHERE record_state = 'LOCAL_ONLY'`);
+            await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'PRODUCTION_RECORD',production_id,'CREATE',2,json_object('production_id',production_id,'cycle_id',cycle_id,'farm_id',farm_id,'plot_id',plot_id,'record_type',record_type,'product_name',product_name,'quantity',quantity,'unit',unit,'period_start',period_start,'period_end',period_end,'quality_grade',quality_grade,'source',source,'evidence_reference',evidence_reference,'notes',notes,'recorded_at',recorded_at,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-production-' || production_id,'PENDING',0,created_at,updated_at FROM production_records WHERE record_state = 'LOCAL_ONLY'`);
+            for (const table of ['farms','farmer_farms','farm_plots','crop_cycles','production_records']) await txn.execAsync(`UPDATE ${table} SET record_state = 'PENDING_SYNC' WHERE record_state = 'LOCAL_ONLY'`);
           });
         }
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farmer ON farmer_farms(farmer_id);');

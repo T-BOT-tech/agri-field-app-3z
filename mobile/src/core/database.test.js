@@ -79,6 +79,8 @@ describe('mobile SQLite adapter', () => {
     expect(sql).toContain('SELECT queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at FROM sync_queue');
     expect(sql).toContain('DROP TABLE sync_queue');
     expect(sql).toContain('ALTER TABLE sync_queue_v4 RENAME TO sync_queue');
+    for (const entity of ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD']) expect(sql).toContain(`SELECT '${entity}'`);
+    expect(sql).toContain("SET record_state = 'PENDING_SYNC'");
     expect(sql).toContain("'PRODUCTION_RECORD'");
   });
 
