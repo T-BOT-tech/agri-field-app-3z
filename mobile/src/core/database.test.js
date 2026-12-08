@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null, hasLaterUnresolvedQueueOperation: false, queueConfirmationChanges: 1, entityConfirmationChanges: 1 }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 5, draftRow: null, plotRow: null, plotConflict: null, hasLaterUnresolvedQueueOperation: false, queueConfirmationChanges: 1, entityConfirmationChanges: 1 }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -48,7 +48,7 @@ describe('mobile SQLite adapter', () => {
     await db.close();
     state.calls = [];
     state.opened = 0;
-    state.schemaVersion = 4;
+    state.schemaVersion = 5;
     state.hasVersion = false;
     state.legacyFarmerSchema = false;
     state.database = null;
@@ -386,7 +386,7 @@ describe('mobile SQLite adapter', () => {
       created_at: '2026-12-04T10:00:00.000Z', updated_at: '2026-12-04T10:01:00.000Z',
     };
     await expect(db.loadMappingDraft('farmer-1:new', 'farmer-2')).resolves.toBeNull();
-    expect(state.calls.find((call) => call.kind === 'first').params).toEqual(['farmer-1:new', 'farmer-2']);
+    expect(state.calls.find((call) => call.kind === 'first' && call.sql.includes('FROM mapping_drafts')).params).toEqual(['farmer-1:new', 'farmer-2']);
   });
 
   it('deletes a mapping draft by its scoped draft identifier', async () => {

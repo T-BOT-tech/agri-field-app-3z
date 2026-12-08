@@ -514,8 +514,9 @@ describe('farm-domain server conflict and rejection states', () => {
   });
 
   it('marks a farm record as REJECTED without claiming it synchronized', async () => {
-    const item = { queue_id: 72, entity_type: 'PRODUCTION_RECORD', entity_id: 'production-72', payload_json: '{"production_id":"production-72","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'production-reject-72' };
-    const db = makeDb(item);
+    const prerequisite = { queue_id: 71, entity_type: 'FARM', entity_id: 'farm-72', payload_json: '{"farm_id":"farm-72","version":1}', status: 'SYNCED' };
+    const item = { queue_id: 72, entity_type: 'PRODUCTION_RECORD', entity_id: 'production-72', payload_json: '{"production_id":"production-72","farm_id":"farm-72","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'production-reject-72' };
+    const db = makeDb([prerequisite, item]);
     global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'REJECTED', reason: 'invalid_reporting_period' }), { status: 422 }));
     const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
     await manager.runSyncCycle();
