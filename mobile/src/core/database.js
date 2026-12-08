@@ -13,7 +13,7 @@ function hashScopePart(value) {
   }
   return hash.toString(16).padStart(16, '0');
 }
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 
 const TABLES = Object.freeze({
@@ -532,6 +532,36 @@ class MobileDatabase {
             await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'CROP_CYCLE',cycle_id,'CREATE',2,json_object('cycle_id',cycle_id,'farm_id',farm_id,'plot_id',plot_id,'crop_name',crop_name,'variety',variety,'season_label',season_label,'planting_date',planting_date,'expected_harvest_date',expected_harvest_date,'actual_harvest_date',actual_harvest_date,'status',status,'source',source,'notes',notes,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-crop-cycle-' || cycle_id,'PENDING',0,created_at,updated_at FROM crop_cycles WHERE record_state = 'LOCAL_ONLY'`);
             await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at) SELECT 'PRODUCTION_RECORD',production_id,'CREATE',2,json_object('production_id',production_id,'cycle_id',cycle_id,'farm_id',farm_id,'plot_id',plot_id,'record_type',record_type,'product_name',product_name,'quantity',quantity,'unit',unit,'period_start',period_start,'period_end',period_end,'quality_grade',quality_grade,'source',source,'evidence_reference',evidence_reference,'notes',notes,'recorded_at',recorded_at,'version',version,'created_at',created_at,'updated_at',updated_at),'migration-production-' || production_id,'PENDING',0,created_at,updated_at FROM production_records WHERE record_state = 'LOCAL_ONLY'`);
             for (const table of ['farms','farmer_farms','farm_plots','crop_cycles','production_records']) await txn.execAsync(`UPDATE ${table} SET record_state = 'PENDING_SYNC' WHERE record_state = 'LOCAL_ONLY'`);
+          });
+        }
+
+        // Reconcile farm-domain records after interrupted writes/upgrades. Queue
+        // entries are the durable source of sync intent; this repair is idempotent.
+        if (Number(schemaVersionRow?.user_version || 0) < 5) {
+          await database.withExclusiveTransactionAsync(async (txn) => {
+            const repairs = [
+              { table: 'farms', type: 'FARM', id: 'farm_id', fields: ['farm_id','farm_name','local_reference','locality','administrative_area','country_code','approximate_area_ha','area_source','latitude','longitude','notes','version','created_at','updated_at'], key: 'migration-v5-farm-' },
+              { table: 'farmer_farms', type: 'FARMER_FARM', id: 'relationship_id', fields: ['relationship_id','farmer_id','farm_id','relationship_type','valid_from','valid_to','source','notes','version','created_at','updated_at'], key: 'migration-v5-farmer-farm-' },
+              { table: 'farm_plots', type: 'FARM_PLOT', id: 'farm_plot_id', fields: ['farm_plot_id','farm_id','plot_id','valid_from','valid_to','source','notes','version','created_at','updated_at'], key: 'migration-v5-farm-plot-' },
+              { table: 'crop_cycles', type: 'CROP_CYCLE', id: 'cycle_id', fields: ['cycle_id','farm_id','plot_id','crop_name','variety','season_label','planting_date','expected_harvest_date','actual_harvest_date','status','source','notes','version','created_at','updated_at'], key: 'migration-v5-crop-cycle-' },
+              { table: 'production_records', type: 'PRODUCTION_RECORD', id: 'production_id', fields: ['production_id','cycle_id','farm_id','plot_id','record_type','product_name','quantity','unit','period_start','period_end','quality_grade','source','evidence_reference','notes','recorded_at','version','created_at','updated_at'], key: 'migration-v5-production-' },
+            ];
+            for (const item of repairs) {
+              const json = item.fields.map((field) => `'${field}', "${field}"`).join(',');
+              await txn.execAsync(`INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at)
+                SELECT '${item.type}', "${item.id}", 'CREATE', 2, json_object(${json}), '${item.key}' || "${item.id}", 'PENDING', 0, created_at, updated_at
+                FROM "${item.table}" local_record
+                WHERE local_record.record_state IN ('LOCAL_ONLY','PENDING_SYNC')
+                  AND NOT EXISTS (SELECT 1 FROM sync_queue queued WHERE queued.entity_type = '${item.type}' AND queued.entity_id = local_record."${item.id}")`);
+              await txn.execAsync(`UPDATE "${item.table}" SET record_state = CASE (
+                SELECT status FROM sync_queue queued WHERE queued.entity_type = '${item.type}'
+                  AND queued.entity_id = "${item.table}"."${item.id}" ORDER BY queue_id DESC LIMIT 1
+              ) WHEN 'SYNCED' THEN 'SYNCED' WHEN 'CONFLICT' THEN 'CONFLICT'
+                WHEN 'REJECTED' THEN 'REJECTED' WHEN 'FAILED' THEN 'FAILED'
+                ELSE 'PENDING_SYNC' END
+                WHERE EXISTS (SELECT 1 FROM sync_queue queued WHERE queued.entity_type = '${item.type}'
+                  AND queued.entity_id = "${item.table}"."${item.id}")`);
+            }
           });
         }
         await database.execAsync('CREATE INDEX IF NOT EXISTS idx_farmer_farms_farmer ON farmer_farms(farmer_id);');

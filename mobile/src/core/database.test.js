@@ -84,6 +84,22 @@ describe('mobile SQLite adapter', () => {
     expect(sql).toContain("'PRODUCTION_RECORD'");
   });
 
+  it('repairs orphaned pending farm records and reconciles local state from the latest queue operation in schema v5', async () => {
+    state.schemaVersion = 4;
+    await db.initialize();
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\\n');
+    expect(sql).toContain("INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at)");
+    expect(sql).toContain("WHERE local_record.record_state IN ('LOCAL_ONLY','PENDING_SYNC')");
+    expect(sql).toContain("NOT EXISTS (SELECT 1 FROM sync_queue queued");
+    expect(sql).toContain("ORDER BY queue_id DESC LIMIT 1");
+    expect(sql).toContain("WHEN 'CONFLICT' THEN 'CONFLICT'");
+    expect(sql).toContain("WHEN 'REJECTED' THEN 'REJECTED'");
+    expect(sql).toContain("PRAGMA user_version = 5");
+    for (const type of ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD']) {
+      expect(sql).toContain(`'${type}'`);
+    }
+  });
+
   it('rebuilds legacy farmer constraints while preserving records and child references', async () => {
     state.legacyFarmerSchema = true;
     await db.initialize();
