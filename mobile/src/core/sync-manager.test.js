@@ -80,7 +80,7 @@ describe('OfflineSyncManager', () => {
   });
 
   it('does not mark a create synced locally while a newer update is pending, then applies the final server version', async () => {
-    const create = { queue_id: 90, entity_type: 'FARM', entity_id: 'farm-90', action: 'CREATE', payload_json: '{"farm_id":"farm-90","version":1,"farm_name":"Initial"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-90' };
+    const create = { queue_id: 90, entity_type: 'FARM', entity_id: 'farm-90', action: 'CREATE', payload_json: '{"farm_id":"farm-90","version":1,"farm_name":"Initial"}', priority: 3, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-create-90' };
     const update = { queue_id: 91, entity_type: 'FARM', entity_id: 'farm-90', action: 'UPDATE', payload_json: '{"farm_id":"farm-90","version":2,"farm_name":"Revised"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-update-90' };
     const db = makeDb([create, update]);
     global.fetch = vi.fn()
@@ -90,8 +90,15 @@ describe('OfflineSyncManager', () => {
 
     await manager.runSyncCycle();
 
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    // The higher-priority update is encountered first but remains blocked.
+    expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ version: 1, farm_name: 'Initial' });
+    expect(create.status).toBe('SYNCED');
+    expect(update.status).toBe('PENDING');
+
+    await manager.runSyncCycle();
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toMatchObject({ version: 2, farm_name: 'Revised' });
     expect(create.status).toBe('SYNCED');
     expect(update.status).toBe('SYNCED');
