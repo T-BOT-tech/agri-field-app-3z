@@ -4,6 +4,9 @@
 
 const EARTH_RADIUS_M = 6371008.8;
 
+// Keep the closed GeoJSON ring within PolygonDrawer's 2,000-position limit.
+export const MAX_GPS_TRACE_FIXES = 1999;
+
 export function normalizeGpsFix(location) {
   const latitude = location?.coords?.latitude;
   const longitude = location?.coords?.longitude;
@@ -42,8 +45,10 @@ function distanceMeters(a, b) {
 export function appendGpsFix(trace, fix, {
   minDistanceMeters = 1,
   minIntervalMs = 1000,
+  maxFixes = MAX_GPS_TRACE_FIXES,
 } = {}) {
   if (!Array.isArray(trace) || !fix?.coordinate || !Array.isArray(fix.coordinate)) return trace || [];
+  if (trace.length >= maxFixes) return trace;
   const previous = trace[trace.length - 1];
   if (previous) {
     const elapsed = Date.parse(fix.capturedAt) - Date.parse(previous.capturedAt);

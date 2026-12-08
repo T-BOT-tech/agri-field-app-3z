@@ -20,7 +20,7 @@ import { useNavigation } from '@react-navigation/native';
 import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
 import { db } from '../../core/database';
 import { parsePlotBoundaryGeoJSON } from './plot-geometry';
-import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
+import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace, MAX_GPS_TRACE_FIXES } from './gps-trace';
 
 // Temporary development style only. Select and validate a production style/tile
 // provider, attribution and offline rights before a production release.
@@ -99,6 +99,10 @@ export default function MapViewScreen({ route }) {
   };
 
   const startGpsCapture = async ({ resume = false } = {}) => {
+    if (resume && gpsTraceRef.current.length >= MAX_GPS_TRACE_FIXES) {
+      setLocationError(`GPS trace reached its ${MAX_GPS_TRACE_FIXES}-fix limit. Finish and save this boundary before starting another.`);
+      return;
+    }
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
@@ -131,6 +135,11 @@ export default function MapViewScreen({ route }) {
           setCurrentLocation({
             longitude: fix.coordinate[0], latitude: fix.coordinate[1], accuracy: fix.accuracyMeters,
           });
+          if (next.length >= MAX_GPS_TRACE_FIXES) {
+            stopGpsSubscription();
+            setGpsCaptureStatus('PAUSED');
+            setLocationError(`GPS trace reached its ${MAX_GPS_TRACE_FIXES}-fix limit and was paused. Finish and save this boundary to avoid exceeding the supported polygon size.`);
+          }
         },
       );
     } catch (error) {
@@ -300,6 +309,10 @@ export default function MapViewScreen({ route }) {
     if (!lngLat || !lngLat.every(Number.isFinite)) return;
     const [longitude, latitude] = lngLat;
     if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return;
+    if (!movingVertex && coordinates.length >= 1999) {
+      setLocationError('Boundary reached the 1,999-vertex limit. Save this boundary before adding more points.');
+      return;
+    }
     if (movingVertex && selectedVertex != null) {
       setCoordinates(previous => previous.map((point, index) =>
         index === selectedVertex ? [longitude, latitude] : point));

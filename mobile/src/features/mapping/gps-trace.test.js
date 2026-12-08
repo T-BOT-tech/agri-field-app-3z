@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace } from './gps-trace';
+import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace, MAX_GPS_TRACE_FIXES } from './gps-trace';
 
 describe('GPS perimeter trace', () => {
   it('normalizes valid fixes in GeoJSON coordinate order and retains accuracy', () => {
@@ -32,6 +32,22 @@ describe('GPS perimeter trace', () => {
     const trace = appendGpsFix(appendGpsFix([], first), duplicate);
     expect(trace).toHaveLength(1);
     expect(appendGpsFix(trace, next)).toHaveLength(2);
+  });
+
+  it('bounds GPS traces so the closed polygon remains within the supported position limit', () => {
+    const trace = Array.from({ length: MAX_GPS_TRACE_FIXES }, (_, index) => ({
+      coordinate: [38 + index / 100000, 9],
+      accuracyMeters: 5,
+      capturedAt: new Date(1000 + index * 2000).toISOString(),
+      quality: 'GOOD',
+    }));
+    const next = appendGpsFix(trace, {
+      coordinate: [39, 9], accuracyMeters: 5,
+      capturedAt: new Date(1000 + MAX_GPS_TRACE_FIXES * 2000).toISOString(), quality: 'GOOD',
+    });
+    expect(trace).toHaveLength(1999);
+    expect(next).toBe(trace);
+    expect(next.length + 1).toBe(2000); // closing coordinate included
   });
 
   it('summarizes capture interval and median accuracy', () => {
