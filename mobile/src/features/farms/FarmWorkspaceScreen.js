@@ -130,7 +130,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
     record_state:'PENDING_SYNC',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
    });
    await load();setSelectedFarmId(existingFarmToLink);setTab('Overview');
-   Alert.alert('Relationship saved locally','The existing farm is now associated with this farmer in the active project database. This relationship is queued for synchronization; server confirmation is still pending.');
+   Alert.alert('Relationship saved','The existing farm is now associated with this farmer in the active project database and queued for synchronization. Server confirmation is still pending.');
   } catch(error){Alert.alert('Relationship not saved',String(error?.message||error));}
  };
  const linkPlot=async()=>{
@@ -138,7 +138,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   const existing=farmPlots.find(x=>x.plot_id===plotToLink&&x.valid_to==null);
   if(existing&&existing.farm_id!==selectedFarmId)return Alert.alert('Plot already linked','This plot is already linked to another farm. Review that farm relationship before changing it; no reassignment was made.');
   try {
-   if(!existing)await db.query('farm_plots').insert({farm_plot_id:makeId('farmplot'),farm_id:selectedFarmId,plot_id:plotToLink,source:'FIELD_TEAM_RECORDED',notes:null,record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
+   if(!existing)await db.query('farm_plots').insert({farm_plot_id:makeId('farmplot'),farm_id:selectedFarmId,plot_id:plotToLink,source:'FIELD_TEAM_RECORDED',notes:null,record_state:'PENDING_SYNC',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
    setPlotToLink(null);await load();
   } catch(error){Alert.alert('Plot link not saved',String(error?.message||error));}
  };
