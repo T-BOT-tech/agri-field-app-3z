@@ -10,9 +10,9 @@ import ProfileScreen from '../features/profile/ProfileScreen';
 import {colors,radius,space,type} from '../theme/tokens';
 const TABS=[{key:'Home',label:'Home',icon:'⌂'},{key:'Work',label:'Work',icon:'▣'},{key:'Farmers',label:'Farmers',icon:'♧'},{key:'Map',label:'Map',icon:'⌖'},{key:'Profile',label:'Profile',icon:'◉'}];
 export default function WorkspaceScreen({navigation,demoMode=false,onLogout,onSwitchProject,projectLabel='Current project'}){
- const [activeTab,setActiveTab]=useState('Home'); const [pendingCount,setPendingCount]=useState(0); const [failedCount,setFailedCount]=useState(0);
- useEffect(()=>{let active=true;const refresh=async()=>{try{const [p,f]=await Promise.all([db.query('sync_queue').find({status:'PENDING'}),db.query('sync_queue').find({status:'FAILED'})]);if(active){setPendingCount(p.length);setFailedCount(f.length);}}catch{if(active){setPendingCount(0);setFailedCount(0);}}};void refresh();const unsub=navigation.addListener?.('focus',refresh);return()=>{active=false;unsub?.();};},[navigation]);
- const statusLabel=failedCount?'Sync needs attention':pendingCount?'Waiting to sync':'No pending changes';
+ const [activeTab,setActiveTab]=useState('Home'); const [pendingCount,setPendingCount]=useState(0); const [failedCount,setFailedCount]=useState(0); const [syncStatusKnown,setSyncStatusKnown]=useState(false);
+ useEffect(()=>{let active=true;const refresh=async()=>{try{const [p,f]=await Promise.all([db.query('sync_queue').find({status:'PENDING'}),db.query('sync_queue').find({status:'FAILED'})]);if(active){setPendingCount(p.length);setFailedCount(f.length);setSyncStatusKnown(true);}}catch{if(active){setSyncStatusKnown(false);}}};void refresh();const unsub=navigation.addListener?.('focus',refresh);return()=>{active=false;unsub?.();};},[navigation]);
+ const statusLabel=!syncStatusKnown?'Sync status unavailable':failedCount?'Sync needs attention':pendingCount?'Waiting to sync':'No pending changes';
  const screen=useMemo(()=>{
   if(activeTab==='Home')return <HomeDashboard navigation={navigation} demoMode={demoMode} onNavigateTab={setActiveTab} statusLabel={statusLabel} pendingCount={pendingCount} failedCount={failedCount}/>;
   if(activeTab==='Work')return <WorkScreen navigation={navigation}/>;
