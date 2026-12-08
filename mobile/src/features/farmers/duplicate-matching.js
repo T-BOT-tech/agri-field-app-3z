@@ -1,5 +1,5 @@
-const normalizeText = (value) => String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\\s+/g, ' ');
-const normalizePhone = (value) => String(value || '').replace(/\\D/g, '');
+const normalizeText = (value) => String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+const normalizePhone = (value) => String(value || '').replace(/\D/g, '');
 
 export function findPossibleFarmerDuplicates(farmers, candidate, excludeFarmerId = null) {
   const first = normalizeText(candidate?.first_name);
