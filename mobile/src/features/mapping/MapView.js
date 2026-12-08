@@ -272,7 +272,7 @@ export default function MapViewScreen({ route }) {
     void loadSavedPlot();
     void loadCurrentLocation();
     return () => { active = false; };
-  }, [plotId]);
+  }, [farmerId, plotId, draftId]);
 
   // Camera changes are independent of GPS acquisition and only run after the
   // native map view has mounted and its style has become available.
@@ -341,6 +341,22 @@ export default function MapViewScreen({ route }) {
 
     setSaving(true);
     try {
+      // Flush the latest screen snapshot before navigating. FarmerForm commits
+      // the plot and deletes this draft atomically; an outstanding autosave
+      // must not recreate an older draft after that transaction.
+      if (draftId) {
+        await draftSaveQueueRef.current;
+        await db.saveMappingDraft(draftId, farmerId, plotId || null, {
+          coordinates,
+          gpsTrace,
+          gpsCaptureStatus,
+          savedCaptureMetadata,
+          isDrawing,
+          selectedVertex,
+          movingVertex,
+          savedAt: new Date().toISOString(),
+        });
+      }
       const closedCoords = closeRing(coordinates);
       const validation = validatePolygon(closedCoords);
       if (!validation.isValid) {
