@@ -165,6 +165,13 @@ describe('OfflineSyncManager', () => {
     expect(db.updates.filter(update => update.table === 'sync_queue' && update.values.status === 'SYNCED')).toHaveLength(0);
   });
 
+  it('allows prerequisites that have no local queue history', async () => {
+    const relationship = { queue_id: 104, entity_type: 'FARMER_FARM', entity_id: 'relationship-104', payload_json: '{"farmer_id":"farmer-from-server","farm_id":"farm-from-server"}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'relationship-104' };
+    const db = makeDb(relationship);
+    const manager = new OfflineSyncManager(db);
+    await expect(manager._hasUnresolvedDependencies(relationship)).resolves.toBe(false);
+  });
+
   it('surfaces a failed prerequisite on a dependent operation without sending it', async () => {
     const farmer = { queue_id: 101, entity_type: 'FARMER', entity_id: 'farmer-101', status: 'SYNCED' };
     const farm = { queue_id: 102, entity_type: 'FARM', entity_id: 'farm-101', status: 'FAILED' };

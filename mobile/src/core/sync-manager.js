@@ -240,7 +240,6 @@ export class OfflineSyncManager {
       } else {
         const unresolved = matching.find(row => row.status !== 'SYNCED');
         if (unresolved) return { entityType: type, entityId: id, status: unresolved.status, queueId: unresolved.queue_id };
-        if (!matching.length) return { entityType: type, entityId: id, status: 'MISSING' };
       }
     }
     return null;
