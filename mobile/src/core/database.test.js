@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null, hasLaterUnresolvedQueueOperation: false }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -23,6 +23,7 @@ vi.mock('expo-sqlite', () => ({
         state.calls.push({ kind: 'first', sql, params });
         if (sql === 'PRAGMA user_version') return { user_version: state.schemaVersion };
         if (sql.includes('FROM mapping_drafts')) return state.draftRow?.farmer_id === params[1] ? state.draftRow : null;
+        if (sql.includes('FROM "sync_queue"')) return state.hasLaterUnresolvedQueueOperation ? { queue_id: 999 } : null;
         if (sql.includes('FROM "plots"')) return sql.includes('AND "farmer_id"') ? state.plotRow : state.plotConflict;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
       }),
@@ -52,6 +53,7 @@ describe('mobile SQLite adapter', () => {
     state.draftRow = null;
     state.plotRow = null;
     state.plotConflict = null;
+    state.hasLaterUnresolvedQueueOperation = false;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -135,6 +137,41 @@ describe('mobile SQLite adapter', () => {
     expect(writes[2].params[0]).toBe('CROP_CYCLE');
     expect(JSON.parse(writes[2].params[3])).not.toHaveProperty('record_state');
     expect(writes[3].sql).toContain('INSERT INTO audit_log');
+  });
+
+  it('confirms a queue operation and reconciles its entity in the same SQLite transaction', async () => {
+    const result = await db.confirmSyncOperation({
+      queueId: 41, entityType: 'FARM', entityId: 'farm-41', version: 6,
+    });
+
+    expect(result).toEqual({ queueConfirmed: true, entityReconciled: true });
+    expect(state.database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes).toHaveLength(2);
+    expect(writes[0].sql).toContain('UPDATE "sync_queue" SET status');
+    expect(writes[0].params).toEqual(['SYNCED', expect.any(String), 41]);
+    expect(writes[1].sql).toContain('UPDATE "farms" SET');
+    expect(writes[1].sql).toContain('"record_state" = ?');
+    expect(writes[1].params).toEqual(['SYNCED', 6, 'farm-41']);
+    expect(state.calls.some((call) => call.kind === 'first' && call.sql.includes('FROM "sync_queue"'))).toBe(true);
+  });
+
+  it('keeps the entity pending when a newer operation remains queued', async () => {
+    state.hasLaterUnresolvedQueueOperation = true;
+    const result = await db.confirmSyncOperation({
+      queueId: 42, entityType: 'FARM', entityId: 'farm-42', version: 3,
+    });
+
+    expect(result).toEqual({ queueConfirmed: true, entityReconciled: false });
+    const writes = state.calls.filter((call) => call.kind === 'run');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].sql).toContain('UPDATE "sync_queue" SET status');
+  });
+
+  it('rejects an invalid or unsupported sync confirmation scope before writing', async () => {
+    await expect(db.confirmSyncOperation({ queueId: 0, entityType: 'FARM', entityId: 'farm-1' })).rejects.toThrow('sync_confirmation_scope_required');
+    await expect(db.confirmSyncOperation({ queueId: 1, entityType: 'UNKNOWN', entityId: 'x' })).rejects.toThrow('sync_confirmation_entity_unsupported');
+    expect(state.calls.filter((call) => call.kind === 'run')).toHaveLength(0);
   });
 
   it('creates a farm and its farmer relationship atomically without claiming server sync', async () => {

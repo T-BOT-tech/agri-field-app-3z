@@ -309,6 +309,42 @@ class MobileDatabase {
     return new SQLiteQuery(this, tableName);
   }
 
+  async confirmSyncOperation({ queueId, entityType, entityId, version }) {
+    if (!Number.isSafeInteger(queueId) || queueId < 1 || !entityType || entityId == null) {
+      throw new Error('sync_confirmation_scope_required');
+    }
+    const tableName = Object.keys(ENTITY_TYPES).find((name) => ENTITY_TYPES[name] === entityType);
+    if (!tableName || !TABLES[tableName]) throw new Error('sync_confirmation_entity_unsupported');
+    const idColumn = TABLES[tableName].id;
+    const now = new Date().toISOString();
+    const confirmedVersion = Number.isSafeInteger(version) && version >= 1 ? version : null;
+
+    return this._run(async (database) => database.withExclusiveTransactionAsync(async (txn) => {
+      const queueResult = await txn.runAsync(
+        'UPDATE "sync_queue" SET status = ?, last_error = NULL, updated_at = ? WHERE queue_id = ?',
+        'SYNCED', now, queueId,
+      );
+      if (queueResult.changes !== 1) throw new Error('sync_confirmation_queue_item_missing');
+
+      const laterOperation = await txn.getFirstAsync(
+        'SELECT queue_id FROM "sync_queue" WHERE entity_type = ? AND entity_id = ? AND queue_id > ? AND status != ? ORDER BY queue_id LIMIT 1',
+        entityType, String(entityId), queueId, 'SYNCED',
+      );
+      if (!laterOperation) {
+        const changes = entityType === 'FARMER' || entityType === 'PLOT' || entityType === 'SURVEY'
+          ? { sync_status: 'SYNCED' }
+          : { record_state: 'SYNCED' };
+        if (confirmedVersion != null) changes.version = confirmedVersion;
+        const keys = Object.keys(changes);
+        await txn.runAsync(
+          `UPDATE ${quote(tableName)} SET ${keys.map((key) => `${quote(key)} = ?`).join(', ')} WHERE ${quote(idColumn)} = ?`,
+          ...keys.map((key) => changes[key]), String(entityId),
+        );
+      }
+      return { queueConfirmed: true, entityReconciled: !laterOperation };
+    }));
+  }
+
   async createFarmWithRelationship(farm, relationship) {
     if (!farm?.farm_id || !relationship?.relationship_id || !relationship?.farmer_id ||
         String(relationship.farm_id) !== String(farm.farm_id)) throw new Error('farm_relationship_scope_required');

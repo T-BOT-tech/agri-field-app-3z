@@ -157,17 +157,26 @@ export class OfflineSyncManager {
       }
       if (!res.ok) throw new Error(`sync_failed_${res.status}`);
       if (details?.status !== 'SUCCESS' && details?.status !== 'APPLIED') throw new Error('sync_response_unconfirmed');
-      await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
-      // A successful older operation must not overwrite the local status/version
-      // while a newer snapshot for this same entity is still queued.
-      if (!(await this._hasLaterUnresolvedEntityOperation(item))) {
-        const localDomain = ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type);
-        const entityChanges = localDomain ? { record_state: 'SYNCED' } : { sync_status: 'SYNCED' };
-        if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
-        await this.db.query(this._tableForEntity(item.entity_type)).update(
-          { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
-          entityChanges,
-        );
+      if (typeof this.db.confirmSyncOperation === 'function') {
+        // Queue confirmation and local entity reconciliation share one SQLite transaction.
+        await this.db.confirmSyncOperation({
+          queueId: item.queue_id,
+          entityType: item.entity_type,
+          entityId: item.entity_id,
+          version: details.version,
+        });
+      } else {
+        // Compatibility for lightweight test adapters and non-SQLite implementations.
+        await this.db.query('sync_queue').update({ queue_id: item.queue_id }, { status: 'SYNCED', updated_at: new Date().toISOString(), last_error: null });
+        if (!(await this._hasLaterUnresolvedEntityOperation(item))) {
+          const localDomain = ['FARM','FARMER_FARM','FARM_PLOT','CROP_CYCLE','PRODUCTION_RECORD'].includes(item.entity_type);
+          const entityChanges = localDomain ? { record_state: 'SYNCED' } : { sync_status: 'SYNCED' };
+          if (Number.isSafeInteger(details.version) && details.version >= 1) entityChanges.version = details.version;
+          await this.db.query(this._tableForEntity(item.entity_type)).update(
+            { [this._idFieldForEntity(item.entity_type)]: item.entity_id },
+            entityChanges,
+          );
+        }
       }
     } catch (err) {
       const message = String(err?.message || err);
