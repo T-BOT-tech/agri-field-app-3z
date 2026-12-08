@@ -438,6 +438,8 @@ export default function MapViewScreen({ route }) {
         testID="field-boundary-map"
         style={styles.map}
         mapStyle={DEVELOPMENT_MAP_STYLE}
+        attribution={true}
+        logo={true}
         onLayout={() => setMapMounted(true)}
         onDidFinishLoadingMap={() => {
           setMapStyleReady(true);
