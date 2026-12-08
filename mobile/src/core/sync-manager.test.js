@@ -365,3 +365,29 @@ describe('offline queue authentication recovery and relationship dependencies', 
     await expect(manager._hasUnresolvedDependencies({ entity_type: 'CROP_CYCLE', payload_json: '{"farm_id":"farm-1","plot_id":"plot-1"}' })).resolves.toBe(true);
   });
 });
+
+
+describe('farm-domain server conflict and rejection states', () => {
+  it('marks a farm record as CONFLICT when the server rejects a stale version', async () => {
+    const item = { queue_id: 71, entity_type: 'FARM', entity_id: 'farm-71', payload_json: '{"farm_id":"farm-71","version":2}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-conflict-71' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'CONFLICT', conflict_id: 'conflict-71', server_version: 3 }), { status: 409 }));
+    const onConflict = vi.fn();
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1', onConflict });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'CONFLICT', last_error: 'conflict:conflict-71' }) }));
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', where: { farm_id: 'farm-71' }, values: { record_state: 'CONFLICT' } }));
+    expect(onConflict).toHaveBeenCalledWith(expect.objectContaining({ conflictId: 'conflict-71' }));
+  });
+
+  it('marks a farm record as REJECTED without claiming it synchronized', async () => {
+    const item = { queue_id: 72, entity_type: 'PRODUCTION_RECORD', entity_id: 'production-72', payload_json: '{"production_id":"production-72","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'production-reject-72' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'REJECTED', reason: 'invalid_reporting_period' }), { status: 422 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'sync_queue', values: expect.objectContaining({ status: 'REJECTED', last_error: 'invalid_reporting_period' }) }));
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'production_records', where: { production_id: 'production-72' }, values: { record_state: 'REJECTED' } }));
+    expect(db.updates.some(update => update.table === 'production_records' && update.values.record_state === 'SYNCED')).toBe(false);
+  });
+});
