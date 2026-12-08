@@ -20,6 +20,10 @@ const DEMO_MODE_ENABLED=process.env.EXPO_PUBLIC_DEMO_MODE==='true';
 import LoginScreen from './src/features/auth/LoginScreen';
 import ProjectSelectionScreen from './src/features/auth/ProjectSelectionScreen';
 import WorkspaceScreen from './src/app/WorkspaceScreen';
+import HomeDashboard from './src/features/home/HomeDashboard';
+import FarmerList from './src/features/farmers/FarmerList';
+import MapView from './src/features/mapping/MapView';
+import ProfileScreen from './src/features/profile/ProfileScreen';
 import PlotWorkspace from './src/features/mapping/PlotWorkspace';
 import LocalQueueScreen from './src/features/sync/LocalQueueScreen';
 import FarmerForm from './src/features/farmers/FarmerForm';
@@ -49,6 +53,10 @@ function App(){
  {authPhase==='selectProject'&&<Stack.Screen name="ProjectSelection" options={{title:'Choose project'}}>{props=><ProjectSelectionScreen {...props} projects={projects} error={authError} loading={selectingProject} onSelectProject={handleProjectSelection} onLogout={handleLogout}/>}</Stack.Screen>}
  {authPhase==='ready'&&<>
  <Stack.Screen name="Workspace" options={{headerShown:false}}>{props=><WorkspaceScreen {...props} demoMode={demoSession} onLogout={handleLogout} onSwitchProject={demoSession?undefined:handleSwitchProject} projectLabel={demoSession?'Agri Field Demonstration':'Active project'}/>}</Stack.Screen>
+ <Stack.Screen name="Home" options={{title:'Home'}}>{props=><HomeDashboard {...props} demoMode={demoSession}/>}</Stack.Screen>
+ <Stack.Screen name="FarmerList" options={{title:'Farmers'}}>{props=><FarmerList {...props} demoMode={demoSession}/>}</Stack.Screen>
+ <Stack.Screen name="MapView" component={MapView} options={{title:'Map'}}/>
+ <Stack.Screen name="Settings" options={{title:'Profile'}}>{props=><ProfileScreen {...props} demoMode={demoSession} projectLabel={demoSession?'Agri Field Demonstration':'Active project'} onLogout={handleLogout} onSwitchProject={demoSession?undefined:handleSwitchProject}/>}</Stack.Screen>
  <Stack.Screen name="FarmerForm" component={FarmerForm} options={{title:'Farmer details'}}/>
  <Stack.Screen name="QRScanner" component={QRScanner} options={{title:'Scan farmer QR'}}/>
  <Stack.Screen name="PlotWorkspace" component={PlotWorkspace} options={{title:'Farm and plot workspace'}}/>
