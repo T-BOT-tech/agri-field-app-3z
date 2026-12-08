@@ -421,6 +421,8 @@ describe('farm-domain conflict snapshot application', () => {
                 },
                 async all() { return { results: [] }; },
                 async run() { return { meta: { changes: 1 } }; },
+                sql,
+                args,
               };
             },
           };
