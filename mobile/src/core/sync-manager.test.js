@@ -4,7 +4,7 @@ import { OfflineSyncManager } from './sync-manager';
 function makeDb(item) {
   const updates = [];
   const query = vi.fn((table) => ({
-    find: vi.fn(async (where = {}) => table === 'sync_queue' && item.status === where.status ? [item] : []),
+    find: vi.fn(async (where = {}) => table === 'sync_queue' && Object.entries(where).every(([key, value]) => item[key] === value) ? [item] : []),
     update: vi.fn(async (where, values) => {
       updates.push({ table, where, values });
       if (table === 'sync_queue' && where.queue_id === item.queue_id) Object.assign(item, values);
@@ -50,6 +50,29 @@ describe('OfflineSyncManager', () => {
         }),
       })
     );
+  });
+
+  it('syncs farm-domain records through the shared entity mapping and updates record state only after confirmation', async () => {
+    const item = { queue_id: 51, entity_type: 'FARM', entity_id: 'farm-51', payload_json: '{"farm_id":"farm-51","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-key-51' };
+    const db = makeDb(item);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', event_id: 'event-51', version: 2 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+    await manager.runSyncCycle();
+    expect(global.fetch.mock.calls[0][1].headers['X-Entity-Type']).toBe('FARM');
+    expect(db.updates).toContainEqual(expect.objectContaining({ table: 'farms', where: { farm_id: 'farm-51' }, values: { record_state: 'SYNCED', version: 2 } }));
+  });
+
+  it('holds dependent farmer-farm sync until both farmer and farm prerequisites are confirmed', async () => {
+    const queued = [
+      { entity_type: 'FARMER', entity_id: 'farmer-1', status: 'PENDING' },
+      { entity_type: 'FARM', entity_id: 'farm-1', status: 'SYNCED' },
+    ];
+    const db = { query: vi.fn((table) => ({ find: vi.fn(async (where = {}) => queued.filter(row => Object.entries(where).every(([key,value]) => row[key] === value))) })) };
+    const manager = new OfflineSyncManager(db);
+    const item = { entity_type: 'FARMER_FARM', payload_json: '{"farmer_id":"farmer-1","farm_id":"farm-1"}' };
+    await expect(manager._hasUnresolvedDependencies(item)).resolves.toBe(true);
+    queued[0].status = 'SYNCED';
+    await expect(manager._hasUnresolvedDependencies(item)).resolves.toBe(false);
   });
 
   it('derives a stable key for a legacy queue row', async () => {
