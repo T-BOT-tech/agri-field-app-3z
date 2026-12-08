@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleOperationalApi } from '../operational-api.js';
+import { handleEvidenceConflictApi } from '../evidence-api.js';
 import { handleFarmOperationsApi, validateFarmSyncResource } from '../farm-operations-api.js';
 function mockFarmEnv({ memberRole = 'MANAGER', farmer = { farmer_id: 'farmer-1' }, farm = { farm_id: 'farm-1' }, plot = { plot_id: 'plot-1' }, activePlotLink = { farm_plot_id: 'farmplot-1' }, cycle = { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: 'plot-1' } } = {}) {
   const calls = [];
@@ -404,14 +405,14 @@ describe('farm-domain conflict snapshot application', () => {
               if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
               if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
               if (sql.includes('FROM conflicts')) return conflict;
+              if (sql.startsWith('SELECT * FROM farms') || sql.startsWith('SELECT * FROM farmer_farms') ||
+                  sql.startsWith('SELECT * FROM farm_plots') || sql.startsWith('SELECT * FROM crop_cycles') ||
+                  sql.startsWith('SELECT * FROM production_records')) return current;
               if (sql.includes('FROM farms')) return { farm_id: 'farm-1' };
               if (sql.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
               if (sql.includes('FROM plots')) return { plot_id: 'plot-1' };
               if (sql.includes('FROM farm_plots')) return { farm_plot_id: testCase.id };
               if (sql.includes('FROM crop_cycles')) return { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: null };
-              if (sql.includes('SELECT * FROM farms') || sql.includes('SELECT * FROM farmer_farms') ||
-                  sql.includes('SELECT * FROM farm_plots') || sql.includes('SELECT * FROM crop_cycles') ||
-                  sql.includes('SELECT * FROM production_records')) return current;
               return null;
             },
             async all() { return { results: [] }; },
