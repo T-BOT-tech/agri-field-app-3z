@@ -29,7 +29,9 @@ vi.mock('expo-sqlite', () => ({
       }),
       runAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'run', sql, params });
-        if (sql.includes('UPDATE "sync_queue" SET status')) return { changes: state.queueConfirmationChanges, lastInsertRowId: 1 };\n        if (sql.startsWith('UPDATE "farms" SET')) return { changes: state.entityConfirmationChanges, lastInsertRowId: 1 };\n        return { changes: 1, lastInsertRowId: 1 };
+        if (sql.includes('UPDATE "sync_queue" SET status')) return { changes: state.queueConfirmationChanges, lastInsertRowId: 1 };
+        if (sql.startsWith('UPDATE "farms" SET')) return { changes: state.entityConfirmationChanges, lastInsertRowId: 1 };
+        return { changes: 1, lastInsertRowId: 1 };
       }),
       withExclusiveTransactionAsync: vi.fn(async (callback) => callback(database)),
       closeAsync: vi.fn(async () => {}),
@@ -53,7 +55,9 @@ describe('mobile SQLite adapter', () => {
     state.draftRow = null;
     state.plotRow = null;
     state.plotConflict = null;
-    state.hasLaterUnresolvedQueueOperation = false;\n    state.queueConfirmationChanges = 1;\n    state.entityConfirmationChanges = 1;
+    state.hasLaterUnresolvedQueueOperation = false;
+    state.queueConfirmationChanges = 1;
+    state.entityConfirmationChanges = 1;
     await db.setScope('user-1', 'project-1');
   });
 
@@ -75,7 +79,8 @@ describe('mobile SQLite adapter', () => {
   it('rebuilds the sync queue constraint while preserving all existing queued operations', async () => {
     state.schemaVersion = 3;
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\\n');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\
+');
     expect(sql).toContain('CREATE TABLE sync_queue_v4');
     expect(sql).toContain('INSERT INTO sync_queue_v4');
     expect(sql).toContain('SELECT queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at FROM sync_queue');
@@ -89,7 +94,8 @@ describe('mobile SQLite adapter', () => {
   it('repairs orphaned pending farm records and reconciles local state from the latest queue operation in schema v5', async () => {
     state.schemaVersion = 4;
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\\n');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\
+');
     expect(sql).toContain("INSERT INTO sync_queue (entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,created_at,updated_at)");
     expect(sql).toContain("WHERE local_record.record_state IN ('LOCAL_ONLY','PENDING_SYNC')");
     expect(sql).toContain("NOT EXISTS (SELECT 1 FROM sync_queue queued");
@@ -105,7 +111,8 @@ describe('mobile SQLite adapter', () => {
   it('rebuilds legacy farmer constraints while preserving records and child references', async () => {
     state.legacyFarmerSchema = true;
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('
+');
     expect(sql).toContain('PRAGMA foreign_keys = OFF');
     expect(sql).toContain('CREATE TABLE farmers_v2');
     expect(sql).toContain("NULLIF(qr_code_hash,'')");
@@ -116,7 +123,8 @@ describe('mobile SQLite adapter', () => {
 
   it('creates the farm, relationship, plot-link, crop-cycle and production tables as local-only domain records', async () => {
     await db.initialize();
-    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('
+');
     for (const table of ['farms','farmer_farms','farm_plots','crop_cycles','production_records']) {
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
     }
