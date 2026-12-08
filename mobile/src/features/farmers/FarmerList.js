@@ -170,7 +170,7 @@ export default function FarmerList({ navigation, demoMode = false }) {
           renderItem={({ item }) => (
             <FarmerRow
               item={item}
-              onPress={() => navigation.navigate('FarmerForm', { farmerId: item.farmer_id })}
+              onPress={() => navigation.navigate('FarmerProfile', { farmerId: item.farmer_id })}
             />
           )}
           contentContainerStyle={

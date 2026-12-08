@@ -27,6 +27,8 @@ import ProfileScreen from './src/features/profile/ProfileScreen';
 import PlotWorkspace from './src/features/mapping/PlotWorkspace';
 import LocalQueueScreen from './src/features/sync/LocalQueueScreen';
 import FarmerForm from './src/features/farmers/FarmerForm';
+import FarmerProfileScreen from './src/features/farmers/FarmerProfileScreen';
+import FarmWorkspaceScreen from './src/features/farms/FarmWorkspaceScreen';
 import QRScanner from './src/features/farmers/QRScanner';
 import SurveyFormScreen from './src/features/forms/SurveyFormScreen';
 import SurveyList from './src/features/forms/SurveyList';
@@ -57,6 +59,8 @@ function App(){
  <Stack.Screen name="FarmerList" options={{title:'Farmers'}}>{props=><FarmerList {...props} demoMode={demoSession}/>}</Stack.Screen>
  <Stack.Screen name="MapView" component={MapView} options={{title:'Map'}}/>
  <Stack.Screen name="Settings" options={{title:'Profile'}}>{props=><ProfileScreen {...props} demoMode={demoSession} projectLabel={demoSession?'Agri Field Demonstration':'Active project'} onLogout={handleLogout} onSwitchProject={demoSession?undefined:handleSwitchProject}/>}</Stack.Screen>
+ <Stack.Screen name="FarmerProfile" component={FarmerProfileScreen} options={{title:'Farmer profile'}}/>
+ <Stack.Screen name="FarmWorkspace" component={FarmWorkspaceScreen} options={{title:'Farm workspace'}}/>
  <Stack.Screen name="FarmerForm" component={FarmerForm} options={{title:'Farmer details'}}/>
  <Stack.Screen name="QRScanner" component={QRScanner} options={{title:'Scan farmer QR'}}/>
  <Stack.Screen name="PlotWorkspace" component={PlotWorkspace} options={{title:'Farm and plot workspace'}}/>
