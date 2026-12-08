@@ -374,3 +374,123 @@ describe('farm operations API boundaries', () => {
     expect(response.status).toBe(403);
   });
 });
+
+
+describe('farm-domain conflict snapshot application', () => {
+  const cases = [
+    { type: 'FARM', idField: 'farm_id', id: 'farm-1', current: { farm_id: 'farm-1', farm_name: 'Old farm', version: 2 }, incoming: { farm_id: 'farm-1', farm_name: 'Updated farm', version: 3 } },
+    { type: 'FARMER_FARM', idField: 'relationship_id', id: 'relationship-1', current: { relationship_id: 'relationship-1', farmer_id: 'farmer-1', farm_id: 'farm-1', relationship_type: 'HOUSEHOLD', version: 2 }, incoming: { relationship_id: 'relationship-1', farmer_id: 'farmer-1', farm_id: 'farm-1', relationship_type: 'TENANT_LESSEE', version: 3 } },
+    { type: 'FARM_PLOT', idField: 'farm_plot_id', id: 'farm-plot-1', current: { farm_plot_id: 'farm-plot-1', farm_id: 'farm-1', plot_id: 'plot-1', valid_from: '2026-01-01', valid_to: null, version: 2 }, incoming: { farm_plot_id: 'farm-plot-1', farm_id: 'farm-1', plot_id: 'plot-1', valid_from: '2026-01-01', valid_to: null, version: 3 } },
+    { type: 'CROP_CYCLE', idField: 'cycle_id', id: 'cycle-1', current: { cycle_id: 'cycle-1', farm_id: 'farm-1', crop_name: 'Coffee', status: 'PLANNED', version: 2 }, incoming: { cycle_id: 'cycle-1', farm_id: 'farm-1', crop_name: 'Coffee', status: 'GROWING', version: 3 } },
+    { type: 'PRODUCTION_RECORD', idField: 'production_id', id: 'production-1', current: { production_id: 'production-1', farm_id: 'farm-1', record_type: 'ESTIMATE', product_name: 'Coffee', quantity: 10, unit: 'kg', period_start: '2026-01-01', period_end: '2026-01-31', version: 2 }, incoming: { production_id: 'production-1', farm_id: 'farm-1', record_type: 'ACTUAL', product_name: 'Coffee', quantity: 12, unit: 'kg', period_start: '2026-01-01', period_end: '2026-01-31', version: 3 } },
+  ];
+
+  function conflictEnv(testCase, overrides = {}) {
+    const calls = [];
+    const conflict = {
+      conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1',
+      entity_type: testCase.type, entity_id: testCase.id, incoming_event_id: 'event-1',
+      current_version: 2, incoming_version: 3, resolution_status: 'OPEN',
+      incoming_payload_json: JSON.stringify(testCase.incoming),
+      ...overrides.conflict,
+    };
+    const current = overrides.current === undefined ? testCase.current : overrides.current;
+    const env = { DB: {
+      prepare(sql) {
+        return { sql, bind(...args) {
+          calls.push({ sql, args });
+          return {
+            async first() {
+              if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+              if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
+              if (sql.includes('FROM conflicts')) return conflict;
+              if (sql.includes('FROM farms')) return { farm_id: 'farm-1' };
+              if (sql.includes('FROM farmers')) return { farmer_id: 'farmer-1' };
+              if (sql.includes('FROM plots')) return { plot_id: 'plot-1' };
+              if (sql.includes('FROM farm_plots')) return { farm_plot_id: testCase.id };
+              if (sql.includes('FROM crop_cycles')) return { cycle_id: 'cycle-1', farm_id: 'farm-1', plot_id: null };
+              if (sql.includes('SELECT * FROM farms') || sql.includes('SELECT * FROM farmer_farms') ||
+                  sql.includes('SELECT * FROM farm_plots') || sql.includes('SELECT * FROM crop_cycles') ||
+                  sql.includes('SELECT * FROM production_records')) return current;
+              return null;
+            },
+            async all() { return { results: [] }; },
+            async run() { return { meta: { changes: 1 } }; },
+          };
+        }; },
+      async batch(statements) {
+        calls.push(...statements.map(statement => ({ sql: statement.sql, args: statement.args, batch: true })));
+        return statements.map(() => ({ meta: { changes: 1 } }));
+      },
+    }, _calls: calls };
+    return env;
+  }
+
+  for (const testCase of cases) {
+    it(`applies a validated incoming ${testCase.type} snapshot and records the transition`, async () => {
+      const env = conflictEnv(testCase);
+      const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+      const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ conflict_id: 'conflict-1', resolution_status: 'APPLIED', entity_type: testCase.type, entity_id: testCase.id, version: 3 });
+      const writes = env._calls.filter(call => call.batch);
+      expect(writes).toHaveLength(4);
+      expect(writes[0].sql).toContain('UPDATE ');
+      expect(writes[1].sql).toContain("SET status = 'APPLIED'");
+      expect(writes[2].sql).toContain("SET resolution_status = 'APPLIED'");
+      expect(writes[3].sql).toContain('INSERT INTO audit_log');
+    });
+  }
+
+  it('rejects a stale entity version without issuing a batch', async () => {
+    const testCase = cases[0];
+    const env = conflictEnv(testCase, { current: { ...testCase.current, version: 4 } });
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('version_conflict');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('rejects malformed incoming snapshots without changing the entity', async () => {
+    const testCase = cases[0];
+    const env = conflictEnv(testCase, { conflict: { incoming_payload_json: '{broken' } });
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('incoming_snapshot_invalid');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('rejects cross-project farmer references in an incoming relationship snapshot', async () => {
+    const testCase = cases[1];
+    const env = conflictEnv(testCase);
+    env.DB.prepare = (sql) => ({ sql, bind(...args) {
+      env._calls.push({ sql, args });
+      return { async first() {
+        if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+        if (sql.includes('FROM project_members')) return { role: 'MANAGER', status: 'ACTIVE' };
+        if (sql.includes('FROM conflicts')) return { conflict_id: 'conflict-1', organization_id: 'org-1', project_id: 'project-1', entity_type: testCase.type, entity_id: testCase.id, incoming_event_id: 'event-1', current_version: 2, incoming_version: 3, resolution_status: 'OPEN', incoming_payload_json: JSON.stringify({ ...testCase.incoming, farmer_id: 'farmer-outside' }) };
+        if (sql.includes('SELECT * FROM farmer_farms')) return testCase.current;
+        if (sql.includes('FROM farms')) return { farm_id: 'farm-1' };
+        if (sql.includes('FROM farmers')) return null;
+        return null;
+      }, async all() { return { results: [] }; } };
+    }});
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe('farmer_not_found');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+
+  it('does not apply an already-resolved conflict', async () => {
+    const testCase = cases[0];
+    const env = conflictEnv(testCase, { conflict: { resolution_status: 'REJECTED' } });
+    const target = url('/api/v1/conflicts/conflict-1?project_id=project-1');
+    const response = await handleEvidenceConflictApi(request('PUT', target.pathname + target.search, { action: 'APPLY_INCOMING' }), env, context, target);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('already_resolved');
+    expect(env._calls.some(call => call.batch)).toBe(false);
+  });
+});
