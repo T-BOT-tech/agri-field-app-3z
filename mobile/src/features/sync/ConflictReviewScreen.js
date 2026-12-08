@@ -4,6 +4,7 @@ import {
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { db } from '../../core/database';
 import { applyIncomingFarmerConflict, applyIncomingPlotConflict, applyIncomingSurveyConflict, applyIncomingFarmDomainConflict, fetchConflictDetails, fetchOpenConflicts, keepServerConflictVersion } from '../../core/conflict-client';
 
 function prettyPayload(value) {
@@ -14,6 +15,43 @@ function prettyPayload(value) {
   } catch {
     return String(value);
   }
+}
+
+async function reconcileAppliedConflictLocally(result) {
+  if (!result?.conflict_id || !result?.entity_type || !result?.entity_id) {
+    return { queueFound: false, reason: 'server_response_scope_missing' };
+  }
+  const conflictedItems = await db.query('sync_queue').find({ status: 'CONFLICT' });
+  const item = conflictedItems.find(row =>
+    row.last_error === `conflict:${result.conflict_id}` &&
+    row.entity_type === result.entity_type &&
+    String(row.entity_id) === String(result.entity_id)
+  );
+  if (!item) return { queueFound: false, reason: 'local_conflict_operation_not_found' };
+  try {
+    const confirmation = await db.confirmSyncOperation({
+      queueId: item.queue_id,
+      entityType: result.entity_type,
+      entityId: result.entity_id,
+      version: result.version,
+    });
+    return { queueFound: true, ...confirmation };
+  } catch (error) {
+    return { queueFound: true, recoveryError: String(error?.message || error) };
+  }
+}
+
+function appliedConflictMessage(recovery) {
+  if (!recovery?.queueFound) {
+    return 'The server applied the incoming record, but this device has no matching local conflict operation. Its local copy was not changed; reload the record from the server before continuing.';
+  }
+  if (recovery.recoveryError) {
+    return `The server applied the incoming record, but local queue recovery failed: ${recovery.recoveryError}. The local conflict remains visible for recovery.`;
+  }
+  if (!recovery.entityReconciled) {
+    return 'The conflict operation is server-confirmed. A later local edit was preserved and remains pending sync.';
+  }
+  return 'The incoming record was applied. This device’s matching queue item and local record now reflect the server-confirmed version.';
 }
 
 function ConflictRow({ item, selected, onPress }) {
@@ -91,11 +129,12 @@ export default function ConflictReviewScreen() {
           setResolving(true);
           setError('');
           try {
-            await applyIncomingFarmerConflict(selectedRow.conflict_id);
+            const result = await applyIncomingFarmerConflict(selectedRow.conflict_id);
+            const localRecovery = await reconcileAppliedConflictLocally(result);
             setSelected(null);
             setDetails(null);
             await load();
-            Alert.alert('Farmer updated', 'The incoming farmer profile was applied and the conflict was marked APPLIED.');
+            Alert.alert('Conflict resolved', appliedConflictMessage(localRecovery));
           } catch (err) {
             setError(String(err?.message || err));
           } finally {
@@ -117,11 +156,12 @@ export default function ConflictReviewScreen() {
           setResolving(true);
           setError('');
           try {
-            await applyIncomingPlotConflict(selectedRow.conflict_id);
+            const result = await applyIncomingPlotConflict(selectedRow.conflict_id);
+            const localRecovery = await reconcileAppliedConflictLocally(result);
             setSelected(null);
             setDetails(null);
             await load();
-            Alert.alert('Plot updated', 'The validated incoming plot was applied and the conflict was marked APPLIED.');
+            Alert.alert('Conflict resolved', appliedConflictMessage(localRecovery));
           } catch (err) {
             setError(String(err?.message || err));
           } finally {
@@ -143,11 +183,12 @@ export default function ConflictReviewScreen() {
           setResolving(true);
           setError('');
           try {
-            await applyIncomingSurveyConflict(selectedRow.conflict_id);
+            const result = await applyIncomingSurveyConflict(selectedRow.conflict_id);
+            const localRecovery = await reconcileAppliedConflictLocally(result);
             setSelected(null);
             setDetails(null);
             await load();
-            Alert.alert('Survey updated', 'The validated survey snapshot was applied and the conflict was marked APPLIED.');
+            Alert.alert('Conflict resolved', appliedConflictMessage(localRecovery));
           } catch (err) {
             setError(String(err?.message || err));
           } finally {
@@ -169,11 +210,12 @@ export default function ConflictReviewScreen() {
           setResolving(true);
           setError('');
           try {
-            await applyIncomingFarmDomainConflict(selectedRow.conflict_id);
+            const result = await applyIncomingFarmDomainConflict(selectedRow.conflict_id);
+            const localRecovery = await reconcileAppliedConflictLocally(result);
             setSelected(null);
             setDetails(null);
             await load();
-            Alert.alert('Farm operation updated', 'The validated incoming record was applied and the conflict was marked APPLIED.');
+            Alert.alert('Conflict resolved', appliedConflictMessage(localRecovery));
           } catch (err) {
             setError(String(err?.message || err));
           } finally {
