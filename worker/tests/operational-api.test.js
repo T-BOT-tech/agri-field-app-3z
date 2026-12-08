@@ -326,6 +326,18 @@ describe('farm operations API boundaries', () => {
     expect((await response.json()).error).toBe('plot_not_linked_to_farm');
   });
 
+  it('rejects impossible crop-cycle dates before inserting', async () => {
+    const env = mockFarmEnv();
+    const target = url('/api/v1/crop-cycles?project_id=project-1');
+    const response = await handleFarmOperationsApi(request('POST', target.pathname + target.search, {
+      cycle_id: 'cycle-invalid-date', farm_id: 'farm-1', crop_name: 'Coffee',
+      planting_date: '2026-02-31', status: 'PLANTED',
+    }), env, context, target);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe('invalid_crop_cycle_date');
+    expect(env._calls.some(call => call.sql.startsWith('INSERT INTO crop_cycles'))).toBe(false);
+  });
+
   it('rejects stale farm edits using optimistic version checks', async () => {
     const env = mockFarmEnv({ farm: { farm_id: 'farm-1', farm_name: 'Old name', version: 3 } });
     const target = url('/api/v1/farms/farm-1?project_id=project-1');

@@ -140,7 +140,7 @@ async function dependentCount(env, context, projectId, resource, id) {
       ['farmer_farms','farm_id'],['farm_plots','farm_id'],['crop_cycles','farm_id'],['production_records','farm_id'],
     ],
     'farmer-farms': [],
-    'farm-plots': [['crop_cycles','plot_id']],
+    'farm-plots': [['crop_cycles','plot_id'],['production_records','plot_id']],
     'crop-cycles': [['production_records','cycle_id']],
     'production-records': [],
   }[resource] || [];
@@ -223,7 +223,13 @@ async function validateResource(env, context, projectId, resource, body, current
   return null;
 }
 
-function validDate(value) { return value == null || value === '' || /^\d{4}-\d{2}-\d{2}$/.test(String(value)); }
+function validDate(value) {
+  if (value == null || value === '') return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return false;
+  const [year, month, day] = String(value).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 function validPeriod(from, to) { return validDate(from) && validDate(to) && (!from || !to || to >= from); }
 function audit(db, context, projectId, entityType, entityId, action, detail = {}, onlyIfChanged = false) {
   const sql = onlyIfChanged
