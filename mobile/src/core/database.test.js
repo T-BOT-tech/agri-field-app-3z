@@ -74,7 +74,7 @@ describe('mobile SQLite adapter', () => {
     const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\n');
     expect(sql).toContain('PRAGMA foreign_keys = OFF');
     expect(sql).toContain('CREATE TABLE farmers_v2');
-    expect(sql).toContain("NULLIF(qr_code_hash, '')");
+    expect(sql).toContain("NULLIF(qr_code_hash,'')");
     expect(sql).toContain('DROP TABLE farmers');
     expect(sql).toContain('ALTER TABLE farmers_v2 RENAME TO farmers');
     expect(sql).toContain('PRAGMA foreign_keys = ON');
