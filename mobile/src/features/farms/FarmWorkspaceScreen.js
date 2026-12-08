@@ -15,6 +15,7 @@ const UNITS=['kg','quintal','tonne','crate','litre','piece'];
 const makeId=(prefix)=>`${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
 const clean=(value)=>String(value||'').trim();
 const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const recordStateLabel=(state)=>state==='SYNCED'?'SYNCED':['FAILED','REJECTED','CONFLICT'].includes(state)?'NEEDS ATTENTION':state==='PENDING_SYNC'?'PENDING SYNC':'STATUS UNKNOWN';
 const numberOrNull=(value)=>clean(value)===''?null:Number(value);
 const validDate=(value)=>{if(!clean(value))return true;if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(clean(value)))return false;const [y,m,d]=clean(value).split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d;};
 const validPeriod=(from,to)=>validDate(from)&&validDate(to)&&(!clean(from)||!clean(to)||clean(to)>=clean(from));
@@ -112,7 +113,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
     {relationship_id:makeId('farmerfarm'),farmer_id:farmerId,farm_id:id,relationship_type:relationship,valid_from:clean(relationshipFrom)||null,valid_to:clean(relationshipTo)||null,source:clean(relationshipSource)||null,notes:clean(relationshipNotes)||null}
    );
    resetFarmForm();setTab('Overview');await load();setSelectedFarmId(id);
-   Alert.alert('Saved on this device','Farm and farmer relationship were saved together. They are not synced to the server yet.');
+   Alert.alert('Saved on this device','Farm and farmer relationship were saved together and queued for synchronization. Server confirmation is still pending.');
   } catch(error){Alert.alert('Could not save farm',String(error?.message||error));}
  };
  const linkExistingFarm=async()=>{
@@ -126,10 +127,10 @@ export default function FarmWorkspaceScreen({route,navigation}) {
     relationship_id:makeId('farmerfarm'),farmer_id:farmerId,farm_id:existingFarmToLink,
     relationship_type:relationship,valid_from:clean(relationshipFrom)||null,valid_to:clean(relationshipTo)||null,
     source:clean(relationshipSource)||null,notes:clean(relationshipNotes)||null,
-    record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
+    record_state:'PENDING_SYNC',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
    });
    await load();setSelectedFarmId(existingFarmToLink);setTab('Overview');
-   Alert.alert('Relationship saved locally','The existing farm is now associated with this farmer in the active project database. This relationship is not synced yet.');
+   Alert.alert('Relationship saved locally','The existing farm is now associated with this farmer in the active project database. This relationship is queued for synchronization; server confirmation is still pending.');
   } catch(error){Alert.alert('Relationship not saved',String(error?.message||error));}
  };
  const linkPlot=async()=>{
@@ -150,7 +151,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   if(cycleStatus==='HARVESTED'&&!actualHarvest.trim())return Alert.alert('Harvest date required','Record the actual harvest date when marking a crop cycle as harvested.');
   try {
    await db.query('crop_cycles').insert({cycle_id:makeId('cycle'),farm_id:selectedFarmId,plot_id:cyclePlotId||null,crop_name:clean(crop),variety:clean(variety)||null,season_label:clean(season)||null,planting_date:clean(plantingDate)||null,expected_harvest_date:clean(expectedHarvest)||null,actual_harvest_date:clean(actualHarvest)||null,status:cycleStatus,source:'FIELD_TEAM_RECORDED',notes:clean(cycleNotes)||null,record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
-   setCrop('');setVariety('');setSeason('');setPlantingDate('');setExpectedHarvest('');setActualHarvest('');setCycleNotes('');setCyclePlotId(null);await load();Alert.alert('Crop cycle saved locally','The record is stored on this device and is not synced yet.');
+   setCrop('');setVariety('');setSeason('');setPlantingDate('');setExpectedHarvest('');setActualHarvest('');setCycleNotes('');setCyclePlotId(null);await load();Alert.alert('Crop cycle saved','The record is stored on this device and queued for synchronization. Server confirmation is still pending.');
   } catch(error){Alert.alert('Crop cycle not saved',String(error?.message||error));}
  };
  const saveProduction=async()=>{
@@ -161,7 +162,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   try {
    const cycle=selectedCycles.find(x=>x.cycle_id===productionCycleId)||null;
    await db.query('production_records').insert({production_id:makeId('production'),cycle_id:cycle?.cycle_id||null,farm_id:selectedFarmId,plot_id:cycle?.plot_id||null,record_type:recordType,product_name:clean(product),quantity:Number(quantity),unit,period_start:clean(periodStart)||null,period_end:clean(periodEnd)||null,quality_grade:clean(quality)||null,source:clean(productionSource)||null,evidence_reference:null,notes:clean(productionNotes)||null,recorded_at:new Date().toISOString(),record_state:'LOCAL_ONLY',version:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});
-   setProduct('');setQuantity('');setQuality('');setPeriodStart('');setPeriodEnd('');setProductionSource('');setProductionNotes('');await load();Alert.alert(recordType==='ACTUAL'?'Harvest record saved locally':'Production estimate saved locally','Estimate and actual production are stored as separate record types. Nothing has been synced yet.');
+   setProduct('');setQuantity('');setQuality('');setPeriodStart('');setPeriodEnd('');setProductionSource('');setProductionNotes('');await load();Alert.alert(recordType==='ACTUAL'?'Harvest record saved locally':'Production estimate saved locally','Estimate and actual production are stored as separate record types and queued for synchronization. Server confirmation is still pending.');
   } catch(error){Alert.alert('Production not saved',String(error?.message||error));}
  };
 
@@ -170,7 +171,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
   <Text style={s.eyebrow}>AGRICULTURAL OPERATIONS · FARM DOMAIN</Text><Text style={s.title}>Farm workspace</Text>
   <Text style={s.intro}>A farm is a managed operating unit. Its plots, farmer relationships, crop cycles and production records are separate linked records. A reported relationship does not establish land title.</Text>
   {farmerId&&<View style={s.context}><Text style={s.contextLabel}>Farmer context</Text><Text style={s.contextName}>{farmerName||'Farmer'}</Text><Text style={s.contextRef}>{farmerId}</Text></View>}
-  {farms.length>0&&<><Text style={s.section}>Farm records</Text><View style={s.farmList}>{farms.map(f=><TouchableOpacity key={f.farm_id} onPress={()=>{setSelectedFarmId(f.farm_id);setTab('Overview');}} style={[s.farmOption,selectedFarmId===f.farm_id&&s.farmOptionActive]}><Text style={[s.farmOptionName,selectedFarmId===f.farm_id&&s.farmOptionNameActive]}>{f.farm_name||f.local_reference||'Unnamed farm'}</Text><Text style={[s.farmOptionMeta,selectedFarmId===f.farm_id&&s.farmOptionNameActive]}>{f.locality||'Locality not recorded'} · {f.record_state}</Text></TouchableOpacity>)}</View></>}
+  {farms.length>0&&<><Text style={s.section}>Farm records</Text><View style={s.farmList}>{farms.map(f=><TouchableOpacity key={f.farm_id} onPress={()=>{setSelectedFarmId(f.farm_id);setTab('Overview');}} style={[s.farmOption,selectedFarmId===f.farm_id&&s.farmOptionActive]}><Text style={[s.farmOptionName,selectedFarmId===f.farm_id&&s.farmOptionNameActive]}>{f.farm_name||f.local_reference||'Unnamed farm'}</Text><Text style={[s.farmOptionMeta,selectedFarmId===f.farm_id&&s.farmOptionNameActive]}>{f.locality||'Locality not recorded'} · {recordStateLabel(f.record_state)}</Text></TouchableOpacity>)}</View></>}
   <View style={s.tabs}>{['Overview','Plots','Crop cycles','Production','Add farm','Link existing',...(selectedFarm?['Edit farm']:[])].map(x=><TouchableOpacity key={x} onPress={()=>setTab(x)} style={[s.tab,tab===x&&s.tabActive]}><Text style={[s.tabText,tab===x&&s.tabTextActive]}>{x}</Text></TouchableOpacity>)}</View>
   {tab==='Overview'&&<View>
    {selectedFarm?<><View style={s.panel}><Text style={s.panelTitle}>{selectedFarm.farm_name||selectedFarm.local_reference||'Farm record'}</Text>
@@ -179,7 +180,7 @@ export default function FarmWorkspaceScreen({route,navigation}) {
     <View style={s.row}><Text style={s.rowLabel}>Approximate area</Text><Text style={s.rowValue}>{selectedFarm.approximate_area_ha?selectedFarm.approximate_area_ha+' ha':'Not recorded'}{selectedFarm.area_source?' · '+selectedFarm.area_source:''}</Text></View>
     <View style={s.row}><Text style={s.rowLabel}>Location coordinates</Text><Text style={s.rowValue}>{selectedFarm.latitude!=null&&selectedFarm.longitude!=null?selectedFarm.latitude+', '+selectedFarm.longitude:'Not recorded'}</Text></View>
     <View style={s.row}><Text style={s.rowLabel}>Farmer relationship</Text><Text style={s.rowValue}>{RELATIONSHIPS.find(x=>x.value===selectedRelationship?.relationship_type)?.label||'Not linked'}</Text></View>
-    <View style={s.row}><Text style={s.rowLabel}>Record state</Text><Text style={s.localOnly}>{selectedFarm?.record_state === 'SYNCED' ? 'SYNCED' : ['FAILED','REJECTED','CONFLICT'].includes(selectedFarm?.record_state) ? 'NEEDS ATTENTION · SYNC NOT COMPLETE' : 'PENDING SYNC · STORED ON DEVICE'}</Text></View>
+    <View style={s.row}><Text style={s.rowLabel}>Record state</Text><Text style={s.localOnly}>{recordStateLabel(selectedFarm?.record_state)}</Text></View>
     <Text style={s.notes}>{selectedFarm.notes||'No additional farm notes.'}</Text>
     <TouchableOpacity style={s.secondary} onPress={startEditFarm}><Text style={s.secondaryText}>Edit farm details</Text></TouchableOpacity>
    </View>
@@ -195,11 +196,11 @@ export default function FarmWorkspaceScreen({route,navigation}) {
    <TouchableOpacity style={s.primary} onPress={linkPlot}><Text style={s.primaryText}>Link selected plot to farm</Text></TouchableOpacity>
    <TouchableOpacity style={s.secondary} onPress={()=>navigation.navigate('MapView',{farmerId})}><Text style={s.secondaryText}>Map a new plot</Text></TouchableOpacity>
   </>}</View>}
-  {tab==='Crop cycles'&&<View><Text style={s.section}>Crop cycles</Text>{selectedCycles.map(c=><View key={c.cycle_id} style={s.record}><View style={{flex:1}}><Text style={s.recordTitle}>{c.crop_name}{c.variety?' · '+c.variety:''}</Text><Text style={s.muted}>{c.season_label||'Season not recorded'} · {c.status}</Text><Text style={s.muted}>Planting: {c.planting_date||'Not recorded'} · Expected harvest: {c.expected_harvest_date||'Not recorded'}</Text></View><Text style={s.localOnly}>LOCAL</Text></View>)}
+  {tab==='Crop cycles'&&<View><Text style={s.section}>Crop cycles</Text>{selectedCycles.map(c=><View key={c.cycle_id} style={s.record}><View style={{flex:1}}><Text style={s.recordTitle}>{c.crop_name}{c.variety?' · '+c.variety:''}</Text><Text style={s.muted}>{c.season_label||'Season not recorded'} · {c.status}</Text><Text style={s.muted}>Planting: {c.planting_date||'Not recorded'} · Expected harvest: {c.expected_harvest_date||'Not recorded'}</Text></View><Text style={s.localOnly}>{recordStateLabel(c.record_state)}</Text></View>)}
    {!selectedFarm&&<Empty title="Select a farm" detail="A crop cycle belongs to a farm and may optionally be linked to a plot."/>}
    {selectedFarm&&<View style={s.formPanel}><Text style={s.panelTitle}>Add crop cycle</Text><Field label="Crop *" value={crop} onChange={setCrop} placeholder="Coffee, sunflower, maize…"/><Field label="Variety (optional)" value={variety} onChange={setVariety} placeholder="Variety or cultivar"/><Field label="Season / production year" value={season} onChange={setSeason} placeholder="e.g. 2026 main season"/><Text style={s.label}>Plot (optional)</Text><ChoiceRow items={[{value:null,label:'Farm-wide'},...linkedPlots.map(link=>{const p=plots.find(x=>x.plot_id===link.plot_id);return {value:link.plot_id,label:p?.plot_name||p?.plot_code||link.plot_id};})]} value={cyclePlotId} onChange={setCyclePlotId}/><Field label="Planting date · YYYY-MM-DD" value={plantingDate} onChange={setPlantingDate} placeholder="2026-06-01"/><Field label="Expected harvest · YYYY-MM-DD" value={expectedHarvest} onChange={setExpectedHarvest} placeholder="2026-12-01"/><Field label="Actual harvest · YYYY-MM-DD" value={actualHarvest} onChange={setActualHarvest} placeholder="Only when harvested"/><Text style={s.label}>Cycle status</Text><ChoiceRow items={CYCLE_STATES} value={cycleStatus} onChange={setCycleStatus}/><Field label="Notes / source" value={cycleNotes} onChange={setCycleNotes} placeholder="Field observation, farmer report…" multiline/><TouchableOpacity style={s.primary} onPress={saveCycle}><Text style={s.primaryText}>Save crop cycle locally</Text></TouchableOpacity></View>}
   </View>}
-  {tab==='Production'&&<View><Text style={s.section}>Production records</Text>{selectedProduction.map(p=><View key={p.production_id} style={s.record}><View style={{flex:1}}><Text style={s.recordTitle}>{p.product_name} · {p.quantity} {p.unit}</Text><Text style={s.muted}>{p.record_type} · {p.period_start||'Period not recorded'} – {p.period_end||'not recorded'}</Text><Text style={s.muted}>{p.quality_grade||'Quality not recorded'} · {p.source||'Source not recorded'}</Text></View><Text style={s.localOnly}>LOCAL</Text></View>)}
+  {tab==='Production'&&<View><Text style={s.section}>Production records</Text>{selectedProduction.map(p=><View key={p.production_id} style={s.record}><View style={{flex:1}}><Text style={s.recordTitle}>{p.product_name} · {p.quantity} {p.unit}</Text><Text style={s.muted}>{p.record_type} · {p.period_start||'Period not recorded'} – {p.period_end||'not recorded'}</Text><Text style={s.muted}>{p.quality_grade||'Quality not recorded'} · {p.source||'Source not recorded'}</Text></View><Text style={s.localOnly}>{recordStateLabel(p.record_state)}</Text></View>)}
    {!selectedFarm&&<Empty title="Select a farm" detail="Production belongs to a farm and may be associated with a crop cycle."/>}
    {selectedFarm&&<View style={s.formPanel}><Text style={s.panelTitle}>Record production</Text><Text style={s.label}>Record type</Text><ChoiceRow items={[{value:'ESTIMATE',label:'Estimate'},{value:'ACTUAL',label:'Actual harvest'}]} value={recordType} onChange={setRecordType}/><Field label="Product *" value={product} onChange={setProduct} placeholder="Coffee cherry, sunflower seed…"/><Field label="Quantity *" value={quantity} onChange={setQuantity} placeholder="0" keyboardType="decimal-pad"/><Text style={s.label}>Unit</Text><ChoiceRow items={UNITS} value={unit} onChange={setUnit}/><Text style={s.label}>Crop cycle (optional)</Text><ChoiceRow items={[{value:null,label:'Not linked'},...selectedCycles.map(c=>({value:c.cycle_id,label:c.crop_name+' · '+(c.season_label||c.status)}))]} value={productionCycleId} onChange={setProductionCycleId}/><Field label="Period start · YYYY-MM-DD" value={periodStart} onChange={setPeriodStart} placeholder="2026-10-01"/><Field label="Period end · YYYY-MM-DD" value={periodEnd} onChange={setPeriodEnd} placeholder="2026-12-01"/><Field label="Quality / grade (optional)" value={quality} onChange={setQuality} placeholder="Grade or quality specification"/><Field label="Source (optional)" value={productionSource} onChange={setProductionSource} placeholder="Farmer report, weighing slip, field estimate…"/><Field label="Notes (optional)" value={productionNotes} onChange={setProductionNotes} placeholder="Method, uncertainty, context…" multiline/><TouchableOpacity style={s.primary} onPress={saveProduction}><Text style={s.primaryText}>Save {recordType.toLowerCase()} locally</Text></TouchableOpacity></View>}
   </View>}
