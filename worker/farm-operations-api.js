@@ -189,7 +189,7 @@ async function validateResource(env, context, projectId, resource, body, current
     const plot = await env.DB.prepare('SELECT plot_id FROM plots WHERE plot_id = ? AND organization_id = ? AND project_id = ? LIMIT 1')
       .bind(plotId, context.organizationId, projectId).first();
     if (!plot) return { error: 'plot_not_found', field: 'plot_id', status: 404 };
-    if (value('valid_from') && value('valid_to') && value('valid_to') < value('valid_from')) return { error: 'invalid_relationship_period', field: 'valid_to' };
+    if (!validPeriod(value('valid_from'), value('valid_to'))) return { error: 'invalid_relationship_period', field: 'valid_to' };
   }
   if (resource === 'crop-cycles') {
     if (!validDate(value('planting_date')) || !validDate(value('expected_harvest_date')) || !validDate(value('actual_harvest_date'))) return { error: 'invalid_crop_cycle_date', field: 'planting_date' };
