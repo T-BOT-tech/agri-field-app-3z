@@ -108,6 +108,21 @@ describe('OfflineSyncManager', () => {
     ]);
   });
 
+  it('delegates successful server confirmation to the atomic SQLite transaction', async () => {
+    const item = { queue_id: 52, entity_type: 'FARM', entity_id: 'farm-52', payload_json: '{"farm_id":"farm-52","version":1}', priority: 1, retry_count: 0, status: 'PENDING', idempotency_key: 'farm-key-52' };
+    const db = makeDb(item);
+    db.confirmSyncOperation = vi.fn(async () => ({ queueConfirmed: true, entityReconciled: true }));
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'SUCCESS', version: 4 }), { status: 200 }));
+    const manager = new OfflineSyncManager(db, { getAuthToken: async () => 'jwt-token', getProjectId: async () => 'project-1' });
+
+    await manager.runSyncCycle();
+
+    expect(db.confirmSyncOperation).toHaveBeenCalledWith({
+      queueId: 52, entityType: 'FARM', entityId: 'farm-52', version: 4,
+    });
+    expect(db.updates.filter(update => update.table === 'sync_queue' && update.values.status === 'SYNCED')).toHaveLength(0);
+  });
+
   it('holds dependent farmer-farm sync until both farmer and farm prerequisites are confirmed', async () => {
     const queued = [
       { entity_type: 'FARMER', entity_id: 'farmer-1', status: 'PENDING' },
