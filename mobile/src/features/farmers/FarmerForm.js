@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, StyleSheet, SafeAreaView } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { db } from '../../core/database';
+import { findPossibleFarmerDuplicates } from './duplicate-matching';
 
 export default function FarmerForm() {
   const navigation = useNavigation();
@@ -10,6 +11,7 @@ export default function FarmerForm() {
   const plotSaveStarted = useRef(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [possibleDuplicates, setPossibleDuplicates] = useState([]);
   const [form, setForm] = useState({ first_name: '', last_name: '', village_name: '', phone_number: '', gender: '', qr_code_hash: qrCodeHash || '' });
 
   useEffect(() => {
@@ -36,11 +38,23 @@ export default function FarmerForm() {
     })().catch(err => { plotSaveStarted.current = false; Alert.alert('Plot save failed', String(err?.message || err)); });
   }, [plotData, farmerId, plotId]);
 
-  const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
-  const handleSave = async () => {
+  const handleChange = (field, value) => {
+    setPossibleDuplicates([]);
+    setForm((prev) => ({ ...prev, [field]: value }));
+  };
+  const handleSave = async (confirmedDistinct = false) => {
     if (!form.first_name.trim()) return Alert.alert('Validation', 'A preferred name is required.');
     setSaving(true);
     try {
+      if (!farmerId && !confirmedDistinct) {
+        const existing = await db.query('farmers').find({ deleted_at: null });
+        const matches = findPossibleFarmerDuplicates(existing || [], form);
+        if (matches.length) {
+          setPossibleDuplicates(matches);
+          setSaving(false);
+          return;
+        }
+      }
       const now = new Date().toISOString();
       const data = {
         first_name: form.first_name.trim(),
@@ -80,7 +94,19 @@ export default function FarmerForm() {
     <View style={styles.field}><Text style={styles.label}>Gender (optional)</Text><View style={styles.genderRow}>{['M', 'F', 'O'].map((g) => <TouchableOpacity key={g} style={[styles.genderButton, form.gender === g && styles.genderButtonActive]} onPress={() => handleChange('gender', form.gender === g ? '' : g)}><Text style={[styles.genderText, form.gender === g && styles.genderTextActive]}>{g === 'M' ? 'Male' : g === 'F' ? 'Female' : 'Other'}</Text></TouchableOpacity>)}</View></View>
     <View style={styles.field}><Text style={styles.label}>QR reference (optional)</Text><Text style={styles.helper}>{form.qr_code_hash ? 'A QR reference is attached.' : 'You can add a QR reference later; it is not an identity requirement.'}</Text><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('QRScanner', { returnTo: 'FarmerForm' })}><Text style={styles.scanButtonText}>Scan QR code</Text></TouchableOpacity></View>
     {farmerId && <><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('MapView', { farmerId })}><Text style={styles.scanButtonText}>Map a plot boundary</Text></TouchableOpacity><TouchableOpacity style={styles.scanButton} onPress={() => navigation.navigate('FormRenderer', { farmerId })}><Text style={styles.scanButtonText}>Start field survey</Text></TouchableOpacity><TouchableOpacity style={styles.evidenceButton} onPress={() => navigation.navigate('EvidenceCapture', { entityType: 'FARMER', entityId: farmerId, evidenceType: 'PHOTO' })}><Text style={styles.evidenceButtonText}>Capture farmer evidence</Text></TouchableOpacity></>}
-    <TouchableOpacity style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : farmerId ? 'Save changes' : 'Save farmer locally'}</Text></TouchableOpacity>
+    {possibleDuplicates.length > 0 && <View style={styles.duplicatePanel}>
+      <Text style={styles.duplicateTitle}>Review possible matches</Text>
+      <Text style={styles.duplicateIntro}>These records share a strong reference or a name-and-locality combination. They may be the same person, but this is not proof. No records have been merged.</Text>
+      {possibleDuplicates.map((match) => <View key={match.farmer_id} style={styles.duplicateCard}>
+        <Text style={styles.duplicateName}>{[match.first_name, match.last_name].filter(Boolean).join(' ') || 'Unnamed farmer'}</Text>
+        <Text style={styles.duplicateMeta}>{match.village_name || 'Locality not recorded'}{match.phone_number ? ' · ' + match.phone_number : ''}</Text>
+        <Text style={styles.duplicateReason}>{match.matchReasons.join(' · ')}</Text>
+        <TouchableOpacity style={styles.duplicateOpen} onPress={() => navigation.navigate('FarmerProfile', { farmerId: match.farmer_id })}><Text style={styles.duplicateOpenText}>Review existing record</Text></TouchableOpacity>
+      </View>)}
+      <TouchableOpacity style={styles.distinctButton} onPress={() => handleSave(true)} disabled={saving}><Text style={styles.distinctButtonText}>These are different people — continue</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.cancelReview} onPress={() => setPossibleDuplicates([])}><Text style={styles.cancelReviewText}>Return to registration</Text></TouchableOpacity>
+    </View>}
+    <TouchableOpacity style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={() => handleSave(false)} disabled={saving}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : farmerId ? 'Save changes' : 'Review and save farmer'}</Text></TouchableOpacity>
     <TouchableOpacity style={styles.cancelButton} onPress={() => navigation.goBack()}><Text style={styles.cancelButtonText}>Cancel</Text></TouchableOpacity>
   </ScrollView></SafeAreaView>;
 }
@@ -89,7 +115,7 @@ const styles = StyleSheet.create({
  eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1,color:'#287447'},title:{fontSize:25,fontWeight:'800',color:'#19392d',marginTop:6,marginBottom:8},
  intro:{fontSize:13,lineHeight:19,color:'#68766f',marginBottom:17},field:{marginBottom:15},label:{fontSize:13,fontWeight:'700',color:'#34483a',marginBottom:6},
  input:{backgroundColor:'#fff',borderRadius:9,paddingHorizontal:14,paddingVertical:12,fontSize:15,borderColor:'#dfe7e0',borderWidth:1,color:'#19392d'},
- helper:{fontSize:11,color:'#68766f',marginBottom:7},genderRow:{flexDirection:'row',gap:8},genderButton:{paddingVertical:10,paddingHorizontal:17,borderRadius:20,backgroundColor:'#e9efea'},genderButtonActive:{backgroundColor:'#287447'},genderText:{fontSize:13,color:'#34483a'},genderTextActive:{color:'#fff',fontWeight:'700'},
+ helper:{fontSize:11,color:'#68766f',marginBottom:7},duplicatePanel:{marginTop:16,padding:14,borderRadius:12,backgroundColor:'#fff4d9',borderWidth:1,borderColor:'#ead6a4'},duplicateTitle:{fontSize:15,fontWeight:'800',color:'#76520c'},duplicateIntro:{fontSize:11,lineHeight:16,color:'#76520c',marginTop:5},duplicateCard:{backgroundColor:'#fff',padding:12,borderRadius:9,marginTop:9},duplicateName:{fontSize:13,fontWeight:'800',color:'#19392d'},duplicateMeta:{fontSize:11,color:'#68766f',marginTop:3},duplicateReason:{fontSize:11,color:'#805b12',fontWeight:'700',marginTop:6},duplicateOpen:{alignSelf:'flex-start',paddingVertical:8},duplicateOpenText:{fontSize:12,fontWeight:'800',color:'#287447'},distinctButton:{backgroundColor:'#287447',padding:12,borderRadius:9,alignItems:'center',marginTop:12},distinctButtonText:{fontSize:12,fontWeight:'800',color:'#fff'},cancelReview:{padding:10,alignItems:'center'},cancelReviewText:{fontSize:12,color:'#76520c',fontWeight:'700'},genderRow:{flexDirection:'row',gap:8},genderButton:{paddingVertical:10,paddingHorizontal:17,borderRadius:20,backgroundColor:'#e9efea'},genderButtonActive:{backgroundColor:'#287447'},genderText:{fontSize:13,color:'#34483a'},genderTextActive:{color:'#fff',fontWeight:'700'},
  scanButton:{marginTop:7,backgroundColor:'#e9f3ec',paddingVertical:11,paddingHorizontal:15,borderRadius:9,alignSelf:'flex-start'},scanButtonText:{color:'#287447',fontWeight:'700',fontSize:13},
  evidenceButton:{marginTop:9,backgroundColor:'#e9f3ec',paddingVertical:11,paddingHorizontal:15,borderRadius:9,alignSelf:'flex-start'},evidenceButtonText:{color:'#287447',fontWeight:'700'},
  saveButton:{backgroundColor:'#287447',paddingVertical:14,borderRadius:9,alignItems:'center',marginTop:18},saveButtonDisabled:{opacity:0.6},saveButtonText:{color:'#fff',fontWeight:'800',fontSize:15},
