@@ -196,7 +196,7 @@ class SQLiteQuery {
         if (LOCAL_AUDIT_TYPES[this.tableName]) {
           await txn.runAsync(
             'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
-            LOCAL_AUDIT_TYPES[this.tableName], row[this.definition.id], 'CREATE_LOCAL', JSON.stringify({ record_state: 'LOCAL_ONLY' }), now,
+            LOCAL_AUDIT_TYPES[this.tableName], row[this.definition.id], 'CREATE_LOCAL', JSON.stringify({ record_state: 'PENDING_SYNC' }), now,
           );
         }
       });
@@ -320,7 +320,7 @@ class MobileDatabase {
       ]) {
         await txn.runAsync(
           'INSERT INTO audit_log (entity_type, entity_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
-          entityType, entityId, 'CREATE_LOCAL', JSON.stringify({ ...detail, record_state: 'LOCAL_ONLY' }), now,
+          entityType, entityId, 'CREATE_LOCAL', JSON.stringify({ ...detail, record_state: 'PENDING_SYNC' }), now,
         );
       }
       return { farm: farmRow, relationship: relationshipRow, recordState: 'LOCAL_ONLY' };

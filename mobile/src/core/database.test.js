@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, draftRow: null, plotRow: null, plotConflict: null }));
+const state = vi.hoisted(() => ({ calls: [], opened: 0, hasVersion: false, legacyFarmerSchema: false, database: null, schemaVersion: 4, draftRow: null, plotRow: null, plotConflict: null }));
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: vi.fn(async () => {
@@ -21,6 +21,7 @@ vi.mock('expo-sqlite', () => ({
       }),
       getFirstAsync: vi.fn(async (sql, ...params) => {
         state.calls.push({ kind: 'first', sql, params });
+        if (sql === 'PRAGMA user_version') return { user_version: state.schemaVersion };
         if (sql.includes('FROM mapping_drafts')) return state.draftRow?.farmer_id === params[1] ? state.draftRow : null;
         if (sql.includes('FROM "plots"')) return sql.includes('AND "farmer_id"') ? state.plotRow : state.plotConflict;
         return { farmer_id: 'farmer-1', first_name: 'A', last_name: 'B', version: 1 };
@@ -44,6 +45,7 @@ describe('mobile SQLite adapter', () => {
     await db.close();
     state.calls = [];
     state.opened = 0;
+    state.schemaVersion = 4;
     state.hasVersion = false;
     state.legacyFarmerSchema = false;
     state.database = null;
@@ -66,6 +68,18 @@ describe('mobile SQLite adapter', () => {
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('CREATE TABLE IF NOT EXISTS mapping_drafts'))).toBe(true);
     expect(versionMigrations).toHaveLength(3);
     expect(state.calls.some((call) => call.kind === 'exec' && call.sql.includes('DROP TABLE'))).toBe(false);
+  });
+
+  it('rebuilds the sync queue constraint while preserving all existing queued operations', async () => {
+    state.schemaVersion = 3;
+    await db.initialize();
+    const sql = state.calls.filter((call) => call.kind === 'exec').map((call) => call.sql).join('\\n');
+    expect(sql).toContain('CREATE TABLE sync_queue_v4');
+    expect(sql).toContain('INSERT INTO sync_queue_v4');
+    expect(sql).toContain('SELECT queue_id,entity_type,entity_id,action,priority,payload_json,idempotency_key,status,retry_count,last_error,created_at,updated_at FROM sync_queue');
+    expect(sql).toContain('DROP TABLE sync_queue');
+    expect(sql).toContain('ALTER TABLE sync_queue_v4 RENAME TO sync_queue');
+    expect(sql).toContain("'PRODUCTION_RECORD'");
   });
 
   it('rebuilds legacy farmer constraints while preserving records and child references', async () => {
