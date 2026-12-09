@@ -15,10 +15,11 @@ describe('MapLibre native build configuration', () => {
     expect(lockfile).toContain('specifier: 11.5.2');
   });
 
-  it('enables the New Architecture required by MapLibre v11', () => {
-    expect(appConfig.newArchEnabled).toBe(true);
+  it('uses a React Native release with mandatory New Architecture without an unsupported Expo override', () => {
+    expect(appConfig).not.toHaveProperty('newArchEnabled');
     const [major, minor] = mobilePackage.dependencies['react-native'].split('.').map(Number);
-    expect(major > 0 || minor >= 80).toBe(true);
+    // React Native 0.82+ removes the legacy architecture; MapLibre v11 also requires RN 0.80+.
+    expect(major > 0 || minor >= 82).toBe(true);
   });
 
   it('registers the MapLibre Expo config plugin for native builds', () => {
