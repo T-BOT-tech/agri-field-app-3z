@@ -1,63 +1,66 @@
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withDangerousMod } = require('expo/config-plugins');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const SUPPORTED_MAPLIBRE_REACT_NATIVE_VERSION = '11.5.2';
 const POLICY_MARKER = '// AGRI_FIELD_MAP_NETWORK_POLICY';
+const MODULE_RELATIVE_PATH =
+  'android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewModule.kt';
 
-function applyMapLibreApplicationInitialization(source) {
+function applyMapLibreNetworkPolicy(source) {
   if (source.includes(POLICY_MARKER)) return source;
 
-  const packageLine = source.match(/^package [^\n]+/m)?.[0];
-  const onCreate = 'override fun onCreate() {';
-  if (!packageLine || !source.includes(onCreate)) {
-    throw new Error('Could not safely locate the generated Kotlin MainApplication onCreate method.');
+  const mapLibreInitialization =
+    'MapLibre.getInstance(reactApplicationContext.applicationContext)';
+  if (
+    !source.includes('override fun initialize()') ||
+    !source.includes(mapLibreInitialization) ||
+    !source.includes('import org.maplibre.android.MapLibre')
+  ) {
+    throw new Error(
+      'Could not safely locate the pinned MapLibre 11.5.2 Android module initialization entry point.',
+    );
   }
 
   const imports = [
     'import okhttp3.Dispatcher',
     'import okhttp3.OkHttpClient',
-    'import org.maplibre.android.MapLibre',
-    'import org.maplibre.android.WellKnownTileServer',
     'import org.maplibre.android.module.http.HttpRequestUtil',
   ].join('\n');
+  const packageLine = source.match(/^package [^\n]+/m)?.[0];
+  if (!packageLine) {
+    throw new Error('Could not safely locate the MapLibre Android module package declaration.');
+  }
 
   let result = source.replace(packageLine, `${packageLine}\n\n${imports}`);
-  const initialization = `
-    // ${POLICY_MARKER}
-    // Initialize MapLibre before React Native constructs MLRNPackage or any MapView.
-    MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
-    val mapDispatcher = Dispatcher().apply {
-      maxRequests = 4
-      maxRequestsPerHost = 4
-    }
-    val mapHttpClient = OkHttpClient.Builder()
-      .dispatcher(mapDispatcher)
-      .addInterceptor { chain ->
-        val request = chain.request().newBuilder()
-          .header("User-Agent", "AgriField/1.0 (Android)")
-          .build()
-        chain.proceed(request)
-      }
-      .build()
-    HttpRequestUtil.setOkHttpClient(mapHttpClient)
+  const networkPolicy = `
+            // ${POLICY_MARKER}
+            // Install the shared MapLibre HTTP client after SDK initialization and before map views are created.
+            val mapDispatcher = Dispatcher().apply {
+                maxRequests = 4
+                maxRequestsPerHost = 4
+            }
+            val mapHttpClient = OkHttpClient.Builder()
+                .dispatcher(mapDispatcher)
+                .addInterceptor { chain ->
+                    val request = chain.request().newBuilder()
+                        .header("User-Agent", "AgriField/1.0 (Android)")
+                        .build()
+                    chain.proceed(request)
+                }
+                .build()
+            HttpRequestUtil.setOkHttpClient(mapHttpClient)
 `;
 
-  const superOnCreate = 'super.onCreate()';
-  const onCreateIndex = result.indexOf(onCreate);
-  const superIndex = result.indexOf(superOnCreate, onCreateIndex);
-  if (superIndex < 0) {
-    throw new Error('Could not safely locate super.onCreate() in generated Kotlin MainApplication.');
-  }
-  const insertAt = superIndex + superOnCreate.length;
-  result = result.slice(0, insertAt) + initialization + result.slice(insertAt);
+  result = result.replace(
+    mapLibreInitialization,
+    `${mapLibreInitialization}\n${networkPolicy}`,
+  );
   return result;
 }
 
 module.exports = function withMapLibreNetworkPolicy(config) {
-  // Validate the pinned native package without triggering its HTTP classes
-  // from MLRNPackage's constructor (which runs before MapLibre initialization).
-  config = withDangerousMod(config, [
+  return withDangerousMod(config, [
     'android',
     async (config) => {
       const projectRoot = config.modRequest.projectRoot;
@@ -65,22 +68,21 @@ module.exports = function withMapLibreNetworkPolicy(config) {
         '@maplibre/maplibre-react-native/package.json',
         { paths: [projectRoot] },
       );
+      const packageRoot = path.dirname(packageJsonPath);
       const packageJson = JSON.parse(await fs.readFile(packageJsonPath, 'utf8'));
       if (packageJson.version !== SUPPORTED_MAPLIBRE_REACT_NATIVE_VERSION) {
         throw new Error(
           `Agri Field map network policy supports @maplibre/maplibre-react-native ${SUPPORTED_MAPLIBRE_REACT_NATIVE_VERSION}; found ${packageJson.version}. Review the native API before upgrading.`,
         );
       }
+
+      const modulePath = path.join(packageRoot, MODULE_RELATIVE_PATH);
+      const source = await fs.readFile(modulePath, 'utf8');
+      const updated = applyMapLibreNetworkPolicy(source);
+      if (updated !== source) await fs.writeFile(modulePath, updated);
       return config;
     },
   ]);
-
-  return withMainApplication(config, (config) => {
-    config.modResults.contents = applyMapLibreApplicationInitialization(
-      config.modResults.contents,
-    );
-    return config;
-  });
 };
 
-module.exports.applyMapLibreApplicationInitialization = applyMapLibreApplicationInitialization;
+module.exports.applyMapLibreNetworkPolicy = applyMapLibreNetworkPolicy;
