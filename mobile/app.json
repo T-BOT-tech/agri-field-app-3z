@@ -10,7 +10,6 @@
       "web"
     ],
     "scheme": "agrifield",
-    "newArchEnabled": true,
     "android": {
       "package": "com.africhain.agrifieldapp"
     },
