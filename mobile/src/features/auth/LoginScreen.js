@@ -14,7 +14,13 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
     catch (cause) { setError(String(cause?.message || cause)); }
     finally { setLoading(false); }
   }
-  async function startDemo() {\n    if (!onDemoStart || loading) return;\n    setLoading(true); setError(null);\n    try { await onDemoStart(); }\n    catch (cause) { setError(String(cause?.message || cause)); }\n    finally { setLoading(false); }\n  }\n  return (
+  async function startDemo() {
+    if (!onDemoStart || loading) return;
+    setLoading(true); setError(null);
+    try { await onDemoStart(); }
+    catch (cause) { setError(String(cause?.message || cause)); }
+    finally { setLoading(false); }
+  }\n  return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <Text style={styles.brand}>AGRI FIELD</Text>
