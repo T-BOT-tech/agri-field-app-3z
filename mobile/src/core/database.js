@@ -193,8 +193,13 @@ class SQLiteQuery {
       await db.withExclusiveTransactionAsync(async (txn) => {
         await txn.runAsync(sql, ...keys.map((key) => row[key]));
         if (ENTITY_TYPES[this.tableName]) {
-          row.record_state = 'PENDING_SYNC';
-          await txn.runAsync(`UPDATE ${quote(this.tableName)} SET record_state = ? WHERE ${quote(this.definition.id)} = ?`, 'PENDING_SYNC', row[this.definition.id]);
+          // Farm-domain tables track record_state; core farmer/plot/survey
+          // tables retain their existing sync_status schema and must not be
+          // updated with a column they do not define.
+          if (LOCAL_AUDIT_TYPES[this.tableName]) {
+            row.record_state = 'PENDING_SYNC';
+            await txn.runAsync(`UPDATE ${quote(this.tableName)} SET record_state = ? WHERE ${quote(this.definition.id)} = ?`, 'PENDING_SYNC', row[this.definition.id]);
+          }
           await this._enqueue(txn, row, 'CREATE');
         }
         if (LOCAL_AUDIT_TYPES[this.tableName]) {
