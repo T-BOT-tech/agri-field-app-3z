@@ -14,7 +14,7 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
     catch (cause) { setError(String(cause?.message || cause)); }
     finally { setLoading(false); }
   }
-  return (
+  async function startDemo() {\n    if (!onDemoStart || loading) return;\n    setLoading(true); setError(null);\n    try { await onDemoStart(); }\n    catch (cause) { setError(String(cause?.message || cause)); }\n    finally { setLoading(false); }\n  }\n  return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <Text style={styles.brand}>AGRI FIELD</Text>
@@ -25,7 +25,7 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
         <TouchableOpacity accessibilityRole='button' disabled={!configured || loading} onPress={startLogin} style={[styles.button, (!configured || loading) && styles.disabled]}>
           {loading ? <ActivityIndicator color='#fff' /> : <Text style={styles.buttonText}>Sign in</Text>}
         </TouchableOpacity>
-        {!!onDemoStart && <TouchableOpacity accessibilityRole='button' onPress={onDemoStart} style={styles.demoButton}><Text style={styles.demoButtonText}>Explore demo (local sample data)</Text></TouchableOpacity>}
+        {!!onDemoStart && <TouchableOpacity accessibilityRole='button' disabled={loading} onPress={startDemo} style={[styles.demoButton, loading && styles.disabled]}>{loading ? <ActivityIndicator color='#247a43' /> : <Text style={styles.demoButtonText}>Explore demo (local sample data)</Text>}</TouchableOpacity>}
         <Text style={styles.footer}>Project access is verified by the server. Demo data stays on this device and is never synced.</Text>
       </View>
     </SafeAreaView>
