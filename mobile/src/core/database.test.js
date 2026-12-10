@@ -267,13 +267,13 @@ describe('mobile SQLite adapter', () => {
     const transaction = state.database.withExclusiveTransactionAsync;
     expect(transaction).toHaveBeenCalledTimes(1);
     const writes = state.calls.filter((call) => call.kind === 'run');
-    expect(writes).toHaveLength(3);
+    expect(writes).toHaveLength(2);
     expect(writes[0].sql).toContain('INSERT INTO "farmers"');
-    expect(writes[1].sql).toContain('UPDATE "farmers" SET');
-    expect(writes[2].sql).toContain('INSERT INTO sync_queue');
-    expect(writes[2].params[0]).toBe('FARMER');
-    expect(writes[2].params[1]).toBe('farmer-1');
-    expect(JSON.parse(writes[2].params[3])).toMatchObject({ farmer_id: 'farmer-1', version: 1 });
+    expect(writes[1].sql).toContain('INSERT INTO sync_queue');
+    expect(writes[1].params[0]).toBe('FARMER');
+    expect(writes[1].params[1]).toBe('farmer-1');
+    expect(JSON.parse(writes[1].params[3])).toMatchObject({ farmer_id: 'farmer-1', version: 1 });
+    expect(writes.some((write) => write.sql.includes('SET record_state'))).toBe(false);
   });
 
   it('does not create a second sync event for server metadata-only updates', async () => {
