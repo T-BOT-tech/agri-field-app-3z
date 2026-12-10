@@ -20,7 +20,8 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
     try { await onDemoStart(); }
     catch (cause) { setError(String(cause?.message || cause)); }
     finally { setLoading(false); }
-  }\n  return (
+  }
+  return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <Text style={styles.brand}>AGRI FIELD</Text>
