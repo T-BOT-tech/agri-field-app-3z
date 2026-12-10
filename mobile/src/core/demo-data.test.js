@@ -46,4 +46,28 @@ describe('demo sample data', () => {
     expect(result).toMatchObject({ seeded: false, count: 3, inserted: 0 });
     expect(state.insert).not.toHaveBeenCalled();
   });
+  it('recovers on a later attempt after a sample insert fails partway through', async () => {
+    const farmers = [];
+    let failOnce = true;
+    const insert = vi.fn(async (farmer) => {
+      if (failOnce && farmer.farmer_id === 'demo-farmer-002') {
+        failOnce = false;
+        throw new Error('simulated_insert_failure');
+      }
+      farmers.push(farmer);
+    });
+    const db = {
+      query: () => ({ find: async () => [...farmers], insert }),
+    };
+
+    await expect(seedDemoData(db)).rejects.toThrow('simulated_insert_failure');
+    expect(farmers.map((farmer) => farmer.farmer_id)).toEqual(['demo-farmer-001']);
+
+    const retry = await seedDemoData(db);
+    expect(retry).toMatchObject({ seeded: true, count: 3, inserted: 2 });
+    expect(farmers.map((farmer) => farmer.farmer_id)).toEqual([
+      'demo-farmer-001', 'demo-farmer-002', 'demo-farmer-003',
+    ]);
+  });
+
 });
