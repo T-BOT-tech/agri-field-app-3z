@@ -3,7 +3,7 @@
 // Worker exposes a lifecycle API (assignment -> activity -> submission -> review).
 import { db } from './database';
 import { getApiBaseUrl } from './api-config';
-import { getAuthToken, getProjectId, getDeviceId, getUserId } from './session';
+import { getAuthToken, getProjectId, getDeviceId } from './session';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS work_assignments_cache (
@@ -54,7 +54,16 @@ const parse = value => { try { return JSON.parse(value); } catch { return null; 
 async function ensureSchema() {
   await db.initialize();
   await db._run(async database => {
-    for (const statement of SCHEMA) await database.execAsync(statement);
+    await database.execAsync('CREATE TABLE IF NOT EXISTS work_local_schema (version INTEGER NOT NULL)');
+    const current = await database.getFirstAsync('SELECT version FROM work_local_schema LIMIT 1');
+    const version = Number(current?.version || 0);
+    if (version < 1) {
+      await database.withExclusiveTransactionAsync(async txn => {
+        for (const statement of SCHEMA) await txn.execAsync(statement);
+        await txn.runAsync('DELETE FROM work_local_schema');
+        await txn.runAsync('INSERT INTO work_local_schema (version) VALUES (1)');
+      });
+    }
   });
 }
 
