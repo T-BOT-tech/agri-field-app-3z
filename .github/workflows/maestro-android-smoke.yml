@@ -85,11 +85,11 @@ jobs:
 
       - name: Compile Android Kotlin and Java sources
         working-directory: mobile/android
-        run: ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --no-daemon
+        run: ./gradlew :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac --no-daemon
 
       - name: Assemble local-demo debug APK for emulator testing
         working-directory: mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Install pinned Maestro CLI
         run: |
@@ -113,10 +113,10 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2
+          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4
           script: |
             mkdir -p artifacts
-            adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r mobile/android/app/build/outputs/apk/release/app-release.apk
             adb shell settings put global window_animation_scale 0
             adb shell settings put global transition_animation_scale 0
             adb shell settings put global animator_duration_scale 0
