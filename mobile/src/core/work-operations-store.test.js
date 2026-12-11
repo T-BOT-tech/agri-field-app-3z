@@ -14,7 +14,7 @@ vi.mock('./session', () => ({
 }));
 vi.mock('./api-config', () => ({ getApiBaseUrl: () => 'https://worker.example' }));
 
-import { createWorkSubmission, recordWorkActivity } from './work-operations-store';
+import { createWorkSubmission, listLocalWorkReferences, recordWorkActivity } from './work-operations-store';
 
 describe('offline Work operations store', () => {
   beforeEach(() => {
