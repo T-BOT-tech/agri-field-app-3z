@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleWorkOperationsApi } from '../work-operations-api.js';
 
-function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null } = {}) {
+function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null, submissions = [] } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -17,7 +17,7 @@ function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assign
                 if (sql.includes('FROM work_submissions')) return submission;
                 return null;
               },
-              async all() { return { results: [] }; },
+              async all() { return { results: sql.includes('FROM work_submissions') ? submissions : [] }; },
               async run() { return { meta: { changes: 1 } }; },
               sql, args,
             };
@@ -88,11 +88,12 @@ describe('work operations API', () => {
     const env = makeEnv({
       projectRole: 'REVIEWER',
       assignment: { assignment_id: 'assignment-1', assigned_to: 'agent-1', status: 'ACCEPTED' },
+      submissions: [{ submission_id: 'submission-1', assignment_id: 'assignment-1', status: 'ACCEPTED' }],
     });
     const target = url('/api/v1/work/assignments/assignment-1/submissions?project_id=project-1');
     const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [] });
+    expect(await response.json()).toEqual({ data: [{ submission_id: 'submission-1', assignment_id: 'assignment-1', status: 'ACCEPTED', review_decisions: [] }] });
     expect(env.calls.some(call => call.sql?.includes('FROM work_review_decisions'))).toBe(true);
   });
 
