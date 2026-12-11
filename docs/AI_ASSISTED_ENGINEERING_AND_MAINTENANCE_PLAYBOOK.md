@@ -109,8 +109,9 @@ Plain text makes the workflow accessible from a phone, but it does not remove th
 
 The following files are already present on the AI engineering working branch:
 
-- `AGENTS.md` — canonical instructions for AI coding agents.
-- `.github/copilot-instructions.md` — GitHub Copilot entry point that directs agents to the canonical instructions.
+- `AGENTS.md` — canonical, provider-neutral instructions for all AI coding agents.
+- `docs/AI_AGENT_COMPATIBILITY_AND_ONBOARDING.md` — universal onboarding prompt, provider compatibility and cross-agent handoffs.
+- `.github/copilot-instructions.md`, `CLAUDE.md` and `GEMINI.md` — thin provider-specific entry points that direct agents to the canonical instructions.
 - `docs/AI_ASSISTED_ENGINEERING_OPERATING_MODEL.md` — adopted roles, autonomy, risk classes and staged rollout.
 - `docs/AI_ENGINEERING_TASK_TEMPLATE.md` — reusable task brief.
 - This playbook — detailed end-to-end operating guidance.
@@ -462,12 +463,13 @@ Do not optimize for a green pipeline by weakening assertions or excluding diffic
 
 ## 16. Adoption roadmap
 
-### Phase 1 — Repository context foundation
+### Phase 1 — Provider-neutral repository context foundation
 **Status: Present on the working branch.**
-- Canonical AI agent instructions.
-- Copilot entry instructions.
-- Operating model and reusable task template.
-- Detailed playbook and controlled task workflow.
+- Canonical AI agent instructions in `AGENTS.md`.
+- Provider-neutral onboarding guide and universal prompt.
+- Thin entry-point adapters for GitHub Copilot, Claude and Gemini.
+- ChatGPT/Codex, Manus and other agents supported through the canonical instructions and explicit onboarding prompt when automatic discovery is unavailable.
+- Operating model, reusable task template and detailed playbook.
 
 ### Phase 2 — Five-screen automated smoke test
 **Status: Initial implementation present; runtime result must be verified.**
@@ -566,6 +568,9 @@ Always refresh the branch head and actual CI/device evidence before reporting cu
 ## 20. Related repository documents
 
 - `AGENTS.md`
+- `docs/AI_AGENT_COMPATIBILITY_AND_ONBOARDING.md`
+- `CLAUDE.md`
+- `GEMINI.md`
 - `.github/copilot-instructions.md`
 - `docs/AI_ASSISTED_ENGINEERING_OPERATING_MODEL.md`
 - `docs/AI_ENGINEERING_TASK_TEMPLATE.md`
@@ -579,3 +584,12 @@ Always refresh the branch head and actual CI/device evidence before reporting cu
 ---
 
 **Operating principle:** Use AI to accelerate the work, automation to produce repeatable evidence, repository documentation to preserve knowledge, and human judgment to protect product direction, data and release decisions.
+
+
+## 21. Multi-provider and multi-agent operation
+
+Agri Field is not tied to GitHub Copilot or any single AI provider. ChatGPT, OpenAI Codex, Gemini, Manus, Claude, Copilot and other capable agents may participate in planning, implementation, testing, review, diagnosis and documentation, subject to the capabilities and permissions actually available in each session.
+
+Use `AGENTS.md` as the canonical project contract. Provider-specific instruction files are thin adapters only. The universal onboarding prompt, provider compatibility matrix and handoff process are maintained in `docs/AI_AGENT_COMPATIBILITY_AND_ONBOARDING.md`. If an agent cannot automatically read repository instructions, explicitly provide the canonical file and task-relevant documents. Do not assume that a provider supports repository connectors, shell access, cloud builds, persistent memory or autonomous code changes unless verified.
+
+Prefer portable Markdown, YAML, source code, tests, Git history, JUnit reports, screenshots and redacted logs. Keep task briefs and evidence independent of a vendor's proprietary memory or chat history. When multiple agents collaborate, assign clear roles, avoid concurrent edits to the same files, transfer the exact commit and evidence, and require an independent review pass. Apply the same privacy, authorization, validation and production safeguards to every provider.
