@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View,ActivityIndicator} from 'react-native';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {createWorkSubmission,listLocalWorkAssignments,listLocalWorkRecords,listLocalWorkReferences,recordWorkActivity,refreshWorkAssignments,reviewWorkSubmission,syncWorkOutbox,listWorkSubmissions} from '../../core/work-operations-store';
+import {createWorkAssignment,createWorkSubmission,listLocalWorkAssignments,listLocalWorkRecords,listLocalWorkReferences,recordWorkActivity,refreshWorkAssignments,reviewWorkSubmission,syncWorkOutbox,listWorkSubmissions} from '../../core/work-operations-store';
 
 const VIEWS=['My Work','In Progress','Submitted','Team & Review'];
 const DEMO=[
@@ -101,6 +101,9 @@ export default function WorkScreen({demoMode=false}){
  const [selected,setSelected]=useState(null);
  const [loading,setLoading]=useState(!demoMode);
  const [error,setError]=useState('');
+ const [newAssignee,setNewAssignee]=useState('');
+ const [newTitle,setNewTitle]=useState('');
+ const [newInstructions,setNewInstructions]=useState('');
  const load=useCallback(async()=>{
   if(demoMode){setAssignments(DEMO);setLoading(false);return;}
   setLoading(true);setError('');
@@ -109,6 +112,15 @@ export default function WorkScreen({demoMode=false}){
   setLoading(false);
  },[demoMode]);
  useEffect(()=>{void load();const timer=setInterval(()=>{void syncWorkOutbox().then(load).catch(()=>{});},30000);return()=>clearInterval(timer);},[load]);
+ const createAssignment=useCallback(async()=>{
+  if(!newAssignee.trim()||!newTitle.trim())return;
+  setError('');
+  try{
+   await createWorkAssignment({assigned_to:newAssignee,title:newTitle,instructions:newInstructions});
+   setNewAssignee('');setNewTitle('');setNewInstructions('');
+   await load();
+  }catch(e){setError(e.message||'Could not create assignment. Check manager permissions and the assignee project membership.');}
+ },[newAssignee,newTitle,newInstructions,load]);
  const items=useMemo(()=>{
   if(view==='In Progress')return assignments.filter(x=>x.status==='IN_PROGRESS');
   if(view==='Submitted')return assignments.filter(x=>['SUBMITTED','RETURNED'].includes(x.status));
@@ -121,6 +133,7 @@ export default function WorkScreen({demoMode=false}){
   {demoMode&&<View style={styles.notice}><Text style={styles.noticeTitle}>Experience preview · sample assignments</Text><Text style={styles.noticeText}>Preview-only interactions. Sign in to use live assignments and offline Work records.</Text></View>}
   {!!error&&<View style={styles.notice}><Text style={styles.noticeTitle}>Connection or sync notice</Text><Text style={styles.noticeText}>{error}</Text></View>}
   <View style={styles.tabs}>{VIEWS.map(x=><Pressable key={x} onPress={()=>setView(x)} style={[styles.tab,view===x&&styles.tabActive]}><Text style={[styles.tabText,view===x&&styles.tabTextActive]}>{x}</Text></Pressable>)}</View>
+  {!demoMode&&view==='Team & Review'&&<View style={styles.editor}><Text style={styles.sectionTitle}>Create team assignment</Text><Text style={styles.hint}>Manager/reviewer permissions are enforced by the Worker. Enter the active project member's user ID.</Text><TextInput value={newAssignee} onChangeText={setNewAssignee} placeholder="Assigned agent user ID" placeholderTextColor={colors.inkSoft} style={styles.input}/><TextInput value={newTitle} onChangeText={setNewTitle} placeholder="Assignment title" placeholderTextColor={colors.inkSoft} style={styles.input}/><TextInput value={newInstructions} onChangeText={setNewInstructions} placeholder="Instructions (optional)" placeholderTextColor={colors.inkSoft} multiline style={[styles.input,styles.multiline]}/><Pressable disabled={!newAssignee.trim()||!newTitle.trim()} onPress={createAssignment} style={[styles.primary,(!newAssignee.trim()||!newTitle.trim())&&styles.disabled]}><Text style={styles.primaryText}>Create assignment</Text></Pressable></View>}
   <View style={styles.listHeading}><View><Text style={styles.sectionTitle}>{view}</Text><Text style={styles.hint}>{items.length} assignment(s) available</Text></View><Pressable onPress={load} style={styles.refresh}><Text style={styles.refreshText}>Refresh</Text></Pressable></View>
   {loading?<ActivityIndicator color={colors.brand}/>:items.length?items.map(item=><AssignmentCard key={item.assignment_id} item={item} onPress={()=>setSelected(item)}/>):<View style={styles.empty}><Text style={styles.emptyTitle}>No assignments in this view</Text><Text style={styles.hint}>New assignments will appear here when the project assigns work to your account.</Text></View>}
   {view==='Team & Review'&&<View style={styles.footer}><Text style={styles.footerTitle}>Supervisor workspace</Text><Text style={styles.footerText}>Review actions are permission-checked by the Worker. Accept or return a submitted package with a reason; review history is retained on the server.</Text></View>}
