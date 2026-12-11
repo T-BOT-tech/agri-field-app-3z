@@ -108,7 +108,8 @@ async function createAssignment(request, env, context, projectId) {
 async function createActivity(request, env, context, projectId, assignmentId) {
   const assignment = await findAssignment(env, context, projectId, assignmentId);
   if (!assignment) return json({ error: 'not_found' }, 404);
-  if (context.userId !== assignment.assigned_to && !['OWNER','ADMIN','MANAGER'].includes(context.role)) return json({ error: 'assignment_not_owned' }, 403);
+  const actorMembership = ['OWNER','ADMIN'].includes(context.role) ? null : await findProjectMember(env, projectId, context.userId);
+  if (context.userId !== assignment.assigned_to && !['OWNER','ADMIN'].includes(context.role) && actorMembership?.role !== 'MANAGER') return json({ error: 'assignment_not_owned' }, 403);
   if (!['ASSIGNED','IN_PROGRESS','RETURNED'].includes(assignment.status)) return json({ error: 'assignment_not_editable', status: assignment.status }, 409);
   const parsed = await parseJson(request);
   if (!parsed.ok) return parsed.response;
