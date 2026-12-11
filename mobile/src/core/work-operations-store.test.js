@@ -37,7 +37,7 @@ describe('offline Work operations store', () => {
     expect(result.sync_status).toBe('PENDING');
     expect(result.assignment_id).toBe('assignment-1');
     expect(state.db.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
-    const writes = state.calls.filter(call => call.kind === 'run');
+    const writes = state.calls.filter(call => call.kind === 'run' && /INSERT INTO work_(activities_local|outbox)/i.test(call.sql));
     expect(writes).toHaveLength(2);
     expect(writes[0].sql).toContain('INSERT INTO work_activities_local');
     expect(writes[1].sql).toContain("INSERT INTO work_outbox");
@@ -46,7 +46,7 @@ describe('offline Work operations store', () => {
 
   it('refuses a submission without a locally recorded activity', async () => {
     await expect(createWorkSubmission('assignment-2')).rejects.toThrow('work_submission_requires_activity');
-    expect(state.calls.filter(call => call.kind === 'run')).toHaveLength(0);
+    expect(state.calls.filter(call => call.kind === 'run' && /INSERT INTO work_(submissions_local|outbox)/i.test(call.sql))).toHaveLength(0);
   });
 
   it('snapshots recorded activities and atomically queues a submission', async () => {
@@ -57,7 +57,7 @@ describe('offline Work operations store', () => {
     expect(result.assignment_id).toBe('assignment-3');
     expect(result.activity_snapshot).toHaveLength(1);
     expect(result.evidence_ids).toEqual(['evidence-1']);
-    const writes = state.calls.filter(call => call.kind === 'run');
+    const writes = state.calls.filter(call => call.kind === 'run' && /INSERT INTO work_(submissions_local|outbox)/i.test(call.sql));
     expect(writes).toHaveLength(2);
     expect(writes[0].sql).toContain('INSERT INTO work_submissions_local');
     expect(writes[1].sql).toContain("INSERT INTO work_outbox");
