@@ -124,7 +124,7 @@ export default function WorkScreen({demoMode=false}){
  const items=useMemo(()=>{
   if(view==='In Progress')return assignments.filter(x=>x.status==='IN_PROGRESS');
   if(view==='Submitted')return assignments.filter(x=>['SUBMITTED','RETURNED'].includes(x.status));
-  if(view==='Team & Review')return assignments.filter(x=>['SUBMITTED','RETURNED'].includes(x.status));
+  if(view==='Team & Review')return assignments;
   return assignments.filter(x=>['ASSIGNED','IN_PROGRESS','RETURNED'].includes(x.status));
  },[assignments,view]);
  if(selected)return <Detail item={selected} demoMode={demoMode} onBack={()=>{setSelected(null);void load();}}/>;
