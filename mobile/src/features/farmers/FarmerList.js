@@ -110,7 +110,7 @@ export default function FarmerList({ navigation, demoMode = false }) {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView testID="screen-farmers" style={styles.container}>
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View>
