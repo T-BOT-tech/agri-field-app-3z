@@ -436,6 +436,9 @@ describe('sync manager shutdown race protection', () => {
 
   it('re-enables sync only when the next authenticated workspace starts', () => {
     const manager = new OfflineSyncManager({ query: vi.fn() });
+    // This test verifies lifecycle flags, not database recovery. Prevent the
+    // fire-and-forget startup cycle from running against an incomplete DB mock.
+    vi.spyOn(manager, 'runSyncCycle').mockResolvedValue();
     manager.stopBackgroundSync();
     expect(manager._stopping).toBe(true);
     manager.startBackgroundSync();
