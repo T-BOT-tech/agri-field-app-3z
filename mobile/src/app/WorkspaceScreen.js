@@ -15,7 +15,7 @@ export default function WorkspaceScreen({navigation,demoMode=false,onLogout,onSw
  const statusLabel=!syncStatusKnown?'Sync status unavailable':attentionCount?'Sync needs attention':pendingCount?'Waiting to sync':'No pending changes';
  const screen=useMemo(()=>{
   if(activeTab==='Home')return <HomeDashboard navigation={navigation} demoMode={demoMode} onNavigateTab={setActiveTab} statusLabel={statusLabel} pendingCount={pendingCount} failedCount={failedCount}/>;
-  if(activeTab==='Work')return <WorkScreen navigation={navigation}/>;
+  if(activeTab==='Work')return <WorkScreen navigation={navigation} demoMode={demoMode}/>;
   if(activeTab==='Farmers')return <FarmerList navigation={navigation} demoMode={demoMode}/>;
   if(activeTab==='Map')return <MapView route={{params:{}}}/>;
   return <ProfileScreen demoMode={demoMode} projectLabel={projectLabel} pendingCount={pendingCount} failedCount={failedCount} attentionCount={attentionCount} onLogout={onLogout} onSwitchProject={onSwitchProject} onOpenSyncDiagnostics={()=>navigation.navigate('LocalQueue')} onOpenConflicts={()=>navigation.navigate('SyncConflicts')}/>;
