@@ -4,7 +4,7 @@
 **Scope:** Repository development, testing, maintenance, diagnostics, documentation and release preparation.  
 **Safety boundary:** This model does not authorize production deployment, production data access or autonomous release approval.
 
-**Detailed companion:** See [AI-Assisted Engineering and Maintenance Playbook](AI_ASSISTED_ENGINEERING_AND_MAINTENANCE_PLAYBOOK.md) for the phone-first workflow, Maestro/GitHub Actions, diagnostics, privacy controls, AI maintenance opportunities, adoption roadmap and definition of done.
+**Detailed companions:** See [AI-Assisted Engineering and Maintenance Playbook](AI_ASSISTED_ENGINEERING_AND_MAINTENANCE_PLAYBOOK.md) for the phone-first workflow, testing, diagnostics and maintenance opportunities; and [AI Agent Compatibility and Onboarding](AI_AGENT_COMPATIBILITY_AND_ONBOARDING.md) for ChatGPT, Codex, Gemini, Manus, Claude, Copilot and other agent handoffs.
 
 ## 1. Purpose
 
@@ -26,7 +26,7 @@ Every meaningful change should leave a traceable record of:
 
 ## 3. AI engineering roles
 
-Roles are responsibilities, not a requirement to buy or operate separate AI products. One assistant may perform several roles, but review should be independent of the implementation pass.
+Roles are responsibilities, not a requirement to buy or operate separate AI products. ChatGPT, Gemini, Manus, Copilot, Claude, Codex or another capable agent may perform them. The workflow must remain portable across providers. One assistant may perform several roles, but review should be independent of the implementation pass.
 
 | Role | Responsibility | Expected output |
 |---|---|---|
@@ -62,7 +62,7 @@ No level grants access to production secrets or permission to deploy production 
 
 ## 6. AI-assisted capabilities to introduce progressively
 
-1. **Repository context:** canonical `AGENTS.md`, Copilot instructions and task templates.
+1. **Repository context:** canonical `AGENTS.md`, thin provider adapters (Copilot, Claude, Gemini, where supported) and task templates.
 2. **Test authoring:** generate tests from acceptance criteria and changed code; add regression cases for failure and recovery.
 3. **Change-impact analysis:** map changed modules to dependent screens, database tables, API routes, sync behavior and tests.
 4. **Independent code review:** inspect correctness, security, privacy, domain boundaries and accidental capability removal.
@@ -119,7 +119,7 @@ Every AI-assisted implementation task should conclude with:
 
 ## 11. Initial adoption sequence
 
-- Phase 1: repository instructions and reusable task template.
+- Phase 1: provider-neutral repository instructions, provider adapters and reusable task template.
 - Phase 2: Maestro five-screen smoke test and screenshot/JUnit artifacts, integrated with existing CI rather than duplicated.
 - Phase 3: Error Boundary and in-app non-destructive diagnostics.
 - Phase 4: AI-assisted change-impact analysis, independent code review and failure triage.
