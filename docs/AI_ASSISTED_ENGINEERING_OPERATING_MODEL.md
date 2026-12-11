@@ -4,6 +4,8 @@
 **Scope:** Repository development, testing, maintenance, diagnostics, documentation and release preparation.  
 **Safety boundary:** This model does not authorize production deployment, production data access or autonomous release approval.
 
+**Detailed companion:** See [AI-Assisted Engineering and Maintenance Playbook](AI_ASSISTED_ENGINEERING_AND_MAINTENANCE_PLAYBOOK.md) for the phone-first workflow, Maestro/GitHub Actions, diagnostics, privacy controls, AI maintenance opportunities, adoption roadmap and definition of done.
+
 ## 1. Purpose
 
 Use AI to increase engineering throughput, test coverage, maintainability and the quality of evidence while keeping the product architecture, data governance and release decisions under control. The developer's phone may be the primary control surface; repository edits, builds and automated tests should run through connected repository and cloud services where practical.
