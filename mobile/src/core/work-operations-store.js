@@ -125,6 +125,30 @@ export async function listLocalWorkAssignments() {
   )).map(row => ({ ...parse(row.payload_json), cached_at: row.cached_at })).filter(row => row.assignment_id));
 }
 
+export async function listLocalWorkReferences({ farmerId } = {}) {
+  await ensureSchema();
+  return db._run(async database => {
+    const farmers = await database.getAllAsync(
+      'SELECT farmer_id,first_name,last_name,phone_number FROM farmers WHERE deleted_at IS NULL ORDER BY first_name,last_name LIMIT 200'
+    );
+    const farms = await database.getAllAsync(
+      'SELECT farm_id,farm_name,local_reference FROM farms ORDER BY updated_at DESC LIMIT 200'
+    );
+    const plots = await database.getAllAsync(
+      `SELECT plot_id,farmer_id,plot_name,plot_code,primary_crop FROM plots ${farmerId ? 'WHERE farmer_id=?' : ''} ORDER BY updated_at DESC LIMIT 200`,
+      ...(farmerId ? [String(farmerId)] : []),
+    );
+    const surveys = await database.getAllAsync(
+      `SELECT survey_id,farmer_id,plot_id,created_at FROM surveys ${farmerId ? 'WHERE farmer_id=?' : ''} ORDER BY created_at DESC LIMIT 200`,
+      ...(farmerId ? [String(farmerId)] : []),
+    );
+    const evidence = await database.getAllAsync(
+      "SELECT evidence_id,entity_type,entity_id,evidence_type,captured_at FROM evidence_queue WHERE status='UPLOADED' ORDER BY captured_at DESC LIMIT 200"
+    );
+    return { farmers, farms, plots, surveys, evidence };
+  });
+}
+
 export async function listLocalWorkRecords(assignmentId) {
   await ensureSchema();
   return db._run(async database => {
