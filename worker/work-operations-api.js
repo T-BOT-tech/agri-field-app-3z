@@ -43,6 +43,13 @@ export async function handleWorkOperationsApi(request, env, context, url) {
 
 async function listAssignments(env, context, url, projectId) {
   const member = ['OWNER','ADMIN'].includes(context.role) ? null : await findProjectMember(env, projectId, context.userId);
+  // Keep list visibility consistent with canViewAssignment: field agents see
+  // only their own work; managers and reviewers may see the project team.
+  // VIEWER has project-level read access to other resources, but no Work
+  // assignment visibility, so do not expose the team list to that role.
+  if (member && !['FIELD_AGENT', 'MANAGER', 'REVIEWER'].includes(member.role)) {
+    return json({ error: 'forbidden' }, 403);
+  }
   const forcedAssignee = member?.role === 'FIELD_AGENT' ? context.userId : null;
   const assignee = forcedAssignee || url.searchParams.get('assigned_to');
   const status = url.searchParams.get('status');
