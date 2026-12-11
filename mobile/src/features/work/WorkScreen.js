@@ -94,11 +94,11 @@ export default function WorkScreen({demoMode=false}){
  const load=useCallback(async()=>{
   if(demoMode){setAssignments(DEMO);setLoading(false);return;}
   setLoading(true);setError('');
-  try{await refreshWorkAssignments();}catch(e){setError(e.message||'Offline: showing saved assignments.');}
+  try{await syncWorkOutbox();await refreshWorkAssignments();}catch(e){setError(e.message||'Offline: showing saved assignments.');}
   try{setAssignments(await listLocalWorkAssignments());}catch(e){setError(e.message||'Work records are unavailable.');}
   setLoading(false);
  },[demoMode]);
- useEffect(()=>{void load();},[load]);
+ useEffect(()=>{void load();const timer=setInterval(()=>{void syncWorkOutbox().then(load).catch(()=>{});},30000);return()=>clearInterval(timer);},[load]);
  const items=useMemo(()=>{
   if(view==='In Progress')return assignments.filter(x=>x.status==='IN_PROGRESS');
   if(view==='Submitted')return assignments.filter(x=>['SUBMITTED','RETURNED'].includes(x.status));
