@@ -20,14 +20,34 @@ describe('offline Work operations store', () => {
   beforeEach(() => {
     state.calls = [];
     state.activityRows = [];
+    state.referenceQueries = [];
     const database = {
       execAsync: vi.fn(async sql => state.calls.push({ kind: 'exec', sql })),
       getFirstAsync: vi.fn(async sql => sql.includes('work_local_schema') ? { version: state.schemaVersion } : null),
-      getAllAsync: vi.fn(async sql => sql.includes('work_activities_local') ? state.activityRows : []),
+      getAllAsync: vi.fn(async (sql, ...params) => { state.referenceQueries.push({ sql, params }); return sql.includes('work_activities_local') ? state.activityRows : []; }),
       runAsync: vi.fn(async (sql, ...params) => { state.calls.push({ kind: 'run', sql, params }); return { changes: 1 }; }),
       withExclusiveTransactionAsync: vi.fn(async callback => callback(database)),
     };
     state.db = database;
+  });
+
+
+  it('limits farm and plot selectors to the selected farmer current relationships', async () => {
+    const result = await listLocalWorkReferences({ farmerId: 'farmer-7' });
+    expect(result).toMatchObject({ farmers: [], farms: [], plots: [], surveys: [], evidence: [] });
+    const farmQuery = state.referenceQueries.find(query => query.sql.includes('FROM farms f'));
+    expect(farmQuery.sql).toContain('INNER JOIN farmer_farms ff');
+    expect(farmQuery.sql).toContain('ff.valid_to IS NULL');
+    expect(farmQuery.params).toEqual(['farmer-7']);
+    const plotQuery = state.referenceQueries.find(query => query.sql.includes('FROM plots p'));
+    expect(plotQuery.sql).toContain('LEFT JOIN farm_plots fp');
+    expect(plotQuery.sql).toContain('fp.valid_to IS NULL');
+    expect(plotQuery.sql).toContain('LEFT JOIN farmer_farms ff');
+    expect(plotQuery.sql).toContain('ff.valid_to IS NULL');
+    expect(plotQuery.sql).toContain('(p.farmer_id=? OR ff.farm_id IS NOT NULL)');
+    expect(plotQuery.params).toEqual(['farmer-7', 'farmer-7']);
+    const surveyQuery = state.referenceQueries.find(query => query.sql.includes('FROM surveys'));
+    expect(surveyQuery.params).toEqual(['farmer-7']);
   });
 
   it('persists a field activity and its idempotent outbox operation in one SQLite transaction', async () => {
