@@ -278,7 +278,7 @@ async function parseJson(request) {
     const value = await request.json();
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, response: json({ error: 'invalid_json_object' }, 400) };
     return { ok: true, value };
-  } catch { return { ok: false, response: json({ error: 'invalid_json' }, 400) };
+  } catch { return { ok: false, response: json({ error: 'invalid_json' }, 400) }; }
 }
 
 function json(value, status = 200) {
