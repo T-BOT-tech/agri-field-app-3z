@@ -198,6 +198,7 @@ export default function FarmerList({ navigation, demoMode = false }) {
       <TouchableOpacity
         style={styles.fab}
         onPress={() => navigation.navigate('FarmerForm')}
+        testID="farmers-add-button"
         accessibilityLabel="Add a new farmer"
         activeOpacity={0.85}
       >
