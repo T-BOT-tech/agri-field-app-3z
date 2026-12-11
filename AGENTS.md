@@ -94,3 +94,12 @@ AI agents may inspect, plan, draft, implement and run approved checks within the
 - request human review for security-sensitive, schema, authorization, data migration and release decisions.
 
 Never treat an AI-generated explanation, screenshot interpretation or proposed patch as proof until validated against the repository or runtime evidence.
+
+
+## 8. Provider-neutral AI agent compatibility
+
+These instructions are the canonical contract for every AI assistant or coding agent, not only GitHub Copilot. This includes ChatGPT/OpenAI Codex, Gemini, Manus, Claude, Copilot and other capable agents. Provider-specific entry points must point back here and must not create conflicting policy copies.
+
+Before starting work, agents should also consult `docs/AI_AGENT_COMPATIBILITY_AND_ONBOARDING.md` for provider onboarding, universal prompts and cross-agent handoff rules, and use `docs/AI_ENGINEERING_TASK_TEMPLATE.md` for substantial tasks. If a provider cannot automatically discover these files, the user or orchestrator must provide the canonical instructions explicitly. Never assume a provider has repository, shell, cloud or device access unless it is available and verified in the active session.
+
+The repository remains the shared source of truth across models and conversations. Chat history, model memory and vendor-specific project instructions are not authoritative substitutes for the current branch, source files, tests and exact-commit evidence.
