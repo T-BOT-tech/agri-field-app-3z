@@ -132,11 +132,16 @@ export async function listLocalWorkReferences({ farmerId } = {}) {
       'SELECT farmer_id,first_name,last_name,phone_number FROM farmers WHERE deleted_at IS NULL ORDER BY first_name,last_name LIMIT 200'
     );
     const farms = await database.getAllAsync(
-      'SELECT farm_id,farm_name,local_reference FROM farms ORDER BY updated_at DESC LIMIT 200'
+      `SELECT DISTINCT f.farm_id,f.farm_name,f.local_reference FROM farms f
+       ${farmerId ? 'INNER JOIN farmer_farms ff ON ff.farm_id=f.farm_id AND ff.farmer_id=? AND ff.valid_to IS NULL' : ''}
+       ORDER BY f.updated_at DESC LIMIT 200`,
+      ...(farmerId ? [String(farmerId)] : []),
     );
     const plots = await database.getAllAsync(
-      `SELECT plot_id,farmer_id,plot_name,plot_code,primary_crop FROM plots ${farmerId ? 'WHERE farmer_id=?' : ''} ORDER BY updated_at DESC LIMIT 200`,
-      ...(farmerId ? [String(farmerId)] : []),
+      `SELECT DISTINCT p.plot_id,p.farmer_id,p.plot_name,p.plot_code,p.primary_crop FROM plots p
+       ${farmerId ? 'LEFT JOIN farm_plots fp ON fp.plot_id=p.plot_id AND fp.valid_to IS NULL LEFT JOIN farmer_farms ff ON ff.farm_id=fp.farm_id AND ff.farmer_id=? AND ff.valid_to IS NULL WHERE (p.farmer_id=? OR ff.farm_id IS NOT NULL)' : ''}
+       ORDER BY p.updated_at DESC LIMIT 200`,
+      ...(farmerId ? [String(farmerId), String(farmerId)] : []),
     );
     const surveys = await database.getAllAsync(
       `SELECT survey_id,farmer_id,plot_id,created_at FROM surveys ${farmerId ? 'WHERE farmer_id=?' : ''} ORDER BY created_at DESC LIMIT 200`,
