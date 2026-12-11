@@ -98,6 +98,24 @@ async function request(path, { method = 'GET', body, idempotencyKey } = {}) {
   return data;
 }
 
+export async function createWorkAssignment(input) {
+  if (!input?.assigned_to?.trim() || !input?.title?.trim()) throw new Error('work_assignment_fields_required');
+  await ensureSchema();
+  const payload = {
+    assigned_to: input.assigned_to.trim(), title: input.title.trim(),
+    description: input.description?.trim() || null, instructions: input.instructions?.trim() || null,
+    priority: input.priority || 'NORMAL', due_at: input.due_at || null,
+    related_farmer_id: input.related_farmer_id || null,
+    related_farm_id: input.related_farm_id || null,
+    related_plot_id: input.related_plot_id || null,
+    form_schema_id: input.form_schema_id || null,
+    form_schema_version: input.form_schema_version || null,
+  };
+  return request('/api/v1/work/assignments', {
+    method: 'POST', body: payload, idempotencyKey: makeId('work-assignment-key'),
+  });
+}
+
 export async function refreshWorkAssignments({ status, limit = 100 } = {}) {
   await ensureSchema();
   const params = new URLSearchParams({ limit: String(limit) });
