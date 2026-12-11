@@ -81,9 +81,9 @@ export default function FarmerForm() {
   };
 
   if (loading) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" /><Text style={{ marginTop: 12 }}>Loading farmer…</Text></SafeAreaView>;
-  const field = (label, key, placeholder, props = {}) => <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={form[key]} onChangeText={(value) => handleChange(key, value)} placeholder={placeholder} {...props} /></View>;
+  const field = (label, key, placeholder, props = {}) => <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={form[key]} onChangeText={(value) => handleChange(key, value)} placeholder={placeholder} placeholderTextColor="#7b8a80" {...props} /></View>;
 
-  return <SafeAreaView style={styles.container}><ScrollView contentContainerStyle={styles.scroll}>
+  return <SafeAreaView style={styles.container}><ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
     <Text style={styles.eyebrow}>FARMER REGISTRATION · OFFLINE READY</Text>
     <Text style={styles.title}>{farmerId ? 'Update farmer' : 'Register farmer'}</Text>
     <Text style={styles.intro}>Register the person using the information available during this visit. A phone, government ID, QR code or farmer account is not required.</Text>
@@ -107,11 +107,11 @@ export default function FarmerForm() {
       <TouchableOpacity style={styles.cancelReview} onPress={() => setPossibleDuplicates([])}><Text style={styles.cancelReviewText}>Return to registration</Text></TouchableOpacity>
     </View>}
     <TouchableOpacity style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={() => handleSave(false)} disabled={saving}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : farmerId ? 'Save changes' : 'Review and save farmer'}</Text></TouchableOpacity>
-    <TouchableOpacity style={styles.cancelButton} onPress={() => navigation.goBack()}><Text style={styles.cancelButtonText}>Cancel</Text></TouchableOpacity>
+    <TouchableOpacity testID="farmer-form-cancel" style={styles.cancelButton} onPress={() => navigation.goBack()}><Text style={styles.cancelButtonText}>Cancel</Text></TouchableOpacity>
   </ScrollView></SafeAreaView>;
 }
 const styles = StyleSheet.create({
- container:{flex:1,backgroundColor:'#f5f7f5'},center:{flex:1,justifyContent:'center',alignItems:'center'},scroll:{padding:20,paddingBottom:40},
+ container:{flex:1,backgroundColor:'#f5f7f5'},center:{flex:1,justifyContent:'center',alignItems:'center'},scroll:{padding:20,paddingBottom:88},
  eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1,color:'#287447'},title:{fontSize:25,fontWeight:'800',color:'#19392d',marginTop:6,marginBottom:8},
  intro:{fontSize:13,lineHeight:19,color:'#68766f',marginBottom:17},field:{marginBottom:15},label:{fontSize:13,fontWeight:'700',color:'#34483a',marginBottom:6},
  input:{backgroundColor:'#fff',borderRadius:9,paddingHorizontal:14,paddingVertical:12,fontSize:15,borderColor:'#dfe7e0',borderWidth:1,color:'#19392d'},
