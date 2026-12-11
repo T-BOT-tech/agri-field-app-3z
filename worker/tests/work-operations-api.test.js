@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleWorkOperationsApi } from '../work-operations-api.js';
 
-function makeEnv({ memberRole = 'MANAGER', assignment = null, submission = null } = {}) {
+function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -12,7 +12,7 @@ function makeEnv({ memberRole = 'MANAGER', assignment = null, submission = null 
             return {
               async first() {
                 if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
-                if (sql.includes('FROM project_members')) return { user_id: args[1] || 'agent-1', role: memberRole, status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) return { user_id: args[1], role: args[1] === 'manager-1' ? projectRole : assigneeRole, status: 'ACTIVE' };
                 if (sql.includes('FROM work_assignments')) return assignment;
                 if (sql.includes('FROM work_submissions')) return submission;
                 return null;
@@ -65,7 +65,7 @@ describe('work operations API', () => {
   });
 
   it('creates an assignment with server-owned tenant, actor and lifecycle fields', async () => {
-    const env = makeEnv({ memberRole: 'FIELD_AGENT' });
+    const env = makeEnv({ projectRole: 'MANAGER', assigneeRole: 'FIELD_AGENT' });
     const target = url('/api/v1/work/assignments?project_id=project-1');
     const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
       assigned_to: 'agent-1', title: 'Verify supplier farm', priority: 'HIGH',
@@ -85,7 +85,7 @@ describe('work operations API', () => {
   });
 
   it('requires a reason when a reviewer returns a submission', async () => {
-    const env = makeEnv({ memberRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'agent-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
+    const env = makeEnv({ projectRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'agent-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
     const target = url('/api/v1/work/submissions/sub-1/review?project_id=project-1');
     const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
       decision: 'RETURN', reason: '   ',
