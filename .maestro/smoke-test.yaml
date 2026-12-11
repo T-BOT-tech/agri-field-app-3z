@@ -43,6 +43,26 @@ appId: com.africhain.agrifieldapp
 - assertVisible: "New Farmer"
 - takeScreenshot: "03-farmers"
 
+# 3a. Farmer registration — verify the bottom action remains reachable.
+- tapOn:
+    id: farmers-add-button
+- extendedWaitUntil:
+    visible:
+      id: farmer-form-cancel
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: farmer-form-cancel
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: farmer-form-cancel
+- takeScreenshot: "03a-farmer-form-bottom"
+- tapOn:
+    id: farmer-form-cancel
+- assertVisible:
+    id: screen-farmers
+
 # 4. Map — this smoke test checks screen availability and controls.
 # Map tile/style readiness and GPS quality belong to a separate map test suite.
 - tapOn:
