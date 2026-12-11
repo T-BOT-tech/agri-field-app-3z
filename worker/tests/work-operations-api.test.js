@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { handleWorkOperationsApi } from '../work-operations-api.js';
+
+function makeEnv({ memberRole = 'MANAGER', assignment = null, submission = null } = {}) {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            calls.push({ sql, args });
+            return {
+              async first() {
+                if (sql.includes('FROM projects')) return { id: 'project-1', organization_id: 'org-1', status: 'ACTIVE' };
+                if (sql.includes('FROM project_members')) return { user_id: args[1] || 'agent-1', role: memberRole, status: 'ACTIVE' };
+                if (sql.includes('FROM work_assignments')) return assignment;
+                if (sql.includes('FROM work_submissions')) return submission;
+                return null;
+              },
+              async all() { return { results: [] }; },
+              async run() { return { meta: { changes: 1 } }; },
+              sql, args,
+            };
+          },
+        };
+      },
+      async batch(statements) {
+        calls.push(...statements.map(statement => ({ sql: statement.sql, args: statement.args, batch: true })));
+        return statements.map(() => ({ meta: { changes: 1 } }));
+      },
+    },
+    calls,
+  };
+  return env;
+}
+
+const context = { userId: 'manager-1', organizationId: 'org-1', role: 'MANAGER', deviceId: 'device-1' };
+function url(path) { return new URL(`https://worker.test${path}`); }
+function request(method, path, body, headers = {}) {
+  return new Request(url(path), {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+describe('work operations API', () => {
+  it('requires a project scope for every Work request', async () => {
+    const env = makeEnv();
+    const target = url('/api/v1/work/assignments');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'project_id_required' });
+  });
+
+  it('rejects tenant-controlled fields in assignment creation', async () => {
+    const env = makeEnv();
+    const target = url('/api/v1/work/assignments?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
+      assigned_to: 'agent-1', title: 'Visit supplier farm', organization_id: 'other-org',
+    }, { 'Idempotency-Key': 'assign-1' }), env, context, target);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'field_not_allowed', field: 'organization_id' });
+    expect(env.calls.filter(call => call.batch)).toHaveLength(0);
+  });
+
+  it('creates an assignment with server-owned tenant, actor and lifecycle fields', async () => {
+    const env = makeEnv({ memberRole: 'FIELD_AGENT' });
+    const target = url('/api/v1/work/assignments?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
+      assigned_to: 'agent-1', title: 'Verify supplier farm', priority: 'HIGH',
+      instructions: 'Confirm farm and plot records.',
+    }, { 'Idempotency-Key': 'assignment-key-1' }), env, context, target);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      organization_id: 'org-1', project_id: 'project-1', assigned_to: 'agent-1',
+      created_by: 'manager-1', status: 'ASSIGNED', priority: 'HIGH',
+      idempotency_key: 'assignment-key-1', version: 1,
+    });
+    const insert = env.calls.find(call => call.sql?.startsWith('INSERT INTO work_assignments'));
+    expect(insert.args).toContain('org-1');
+    expect(insert.args).toContain('project-1');
+    expect(insert.args).toContain('manager-1');
+  });
+
+  it('requires a reason when a reviewer returns a submission', async () => {
+    const env = makeEnv({ memberRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'agent-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
+    const target = url('/api/v1/work/submissions/sub-1/review?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
+      decision: 'RETURN', reason: '   ',
+    }, { 'Idempotency-Key': 'review-key-1' }), env, context, target);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'review_decision_invalid' });
+    expect(env.calls.filter(call => call.batch)).toHaveLength(0);
+  });
+
+  it('prevents a reviewer from reviewing their own submission', async () => {
+    const env = makeEnv({ memberRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'manager-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
+    const target = url('/api/v1/work/submissions/sub-1/review?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
+      decision: 'ACCEPT',
+    }, { 'Idempotency-Key': 'review-key-2' }), env, context, target);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'self_review_not_allowed' });
+    expect(env.calls.filter(call => call.batch)).toHaveLength(0);
+  });
+});
