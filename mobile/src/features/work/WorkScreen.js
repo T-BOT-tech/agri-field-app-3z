@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View,ActivityIndicator} from 'react-native';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {createWorkSubmission,listLocalWorkAssignments,listLocalWorkRecords,recordWorkActivity,refreshWorkAssignments,reviewWorkSubmission,syncWorkOutbox,listWorkSubmissions} from '../../core/work-operations-store';
+import {createWorkSubmission,listLocalWorkAssignments,listLocalWorkRecords,listLocalWorkReferences,recordWorkActivity,refreshWorkAssignments,reviewWorkSubmission,syncWorkOutbox,listWorkSubmissions} from '../../core/work-operations-store';
 
 const VIEWS=['My Work','In Progress','Submitted','Team & Review'];
 const DEMO=[
@@ -15,6 +15,8 @@ function AssignmentCard({item,onPress}){return <Pressable onPress={onPress} acce
 
 function Detail({item,demoMode,onBack}){
  const [records,setRecords]=useState({activities:[],submissions:[],outbox:[]});
+ const [references,setReferences]=useState({farmers:[],farms:[],plots:[],surveys:[],evidence:[]});
+ const [linked,setLinked]=useState({farmerId:item.related_farmer_id||'',farmId:item.related_farm_id||'',plotId:item.related_plot_id||'',surveyId:'',evidenceIds:[]});
  const [serverSubmissions,setServerSubmissions]=useState([]);
  const [activityTitle,setActivityTitle]=useState('');
  const [activityNotes,setActivityNotes]=useState('');
@@ -26,14 +28,16 @@ function Detail({item,demoMode,onBack}){
   if(demoMode)return;
   const local=await listLocalWorkRecords(item.assignment_id);
   setRecords(local);
+  try{setReferences(await listLocalWorkReferences({farmerId:linked.farmerId||undefined}));}catch{}
+
   try{setServerSubmissions(await listWorkSubmissions(item.assignment_id));}catch{}
- },[demoMode,item.assignment_id]);
+ },[demoMode,item.assignment_id,linked.farmerId]);
  useEffect(()=>{void reload();},[reload]);
  const addActivity=async()=>{
   if(!activityTitle.trim()||busy)return;
   setBusy(true);setMessage('');
   try{
-   await recordWorkActivity(item.assignment_id,{activity_type:'OBSERVATION',title:activityTitle,notes:activityNotes});
+   await recordWorkActivity(item.assignment_id,{activity_type:'OBSERVATION',title:activityTitle,notes:activityNotes,related_farmer_id:linked.farmerId||null,related_farm_id:linked.farmId||null,related_plot_id:linked.plotId||null,survey_id:linked.surveyId||null,evidence_ids:linked.evidenceIds});
    setActivityTitle('');setActivityNotes('');
    const result=await syncWorkOutbox();
    await reload();
@@ -73,7 +77,13 @@ function Detail({item,demoMode,onBack}){
    <Text style={styles.sectionTitle}>Linked operational records</Text><View style={styles.linked}><Text style={styles.label}>FARMER</Text><Text style={styles.value}>{item.related_farmer_id||'Not linked'}</Text><Text style={styles.label}>FARM / PLOT</Text><Text style={styles.value}>{[item.related_farm_id,item.related_plot_id].filter(Boolean).join(' / ')||'Not linked'}</Text><Text style={styles.label}>ASSIGNED FORM</Text><Text style={styles.value}>{item.form_schema_id?item.form_schema_id+' · v'+item.form_schema_version:'No form pinned'}</Text></View>
    <Text style={styles.sectionTitle}>Activities and field observations</Text>
    {records.activities.map(a=><View key={a.activity_id} style={styles.activityRow}><Text style={styles.activityText}>{a.title}</Text><Pill tone={a.sync_status==='SYNCED'?'brand':a.sync_status==='BLOCKED'?'danger':'warning'}>{a.sync_status||'PENDING'}</Pill>{!!a.notes&&<Text style={styles.hint}>{a.notes}</Text>}</View>)}
-   {['ASSIGNED','IN_PROGRESS','RETURNED'].includes(item.status)&&<View style={styles.editor}><Text style={styles.label}>NEW FIELD ACTIVITY</Text><TextInput value={activityTitle} onChangeText={setActivityTitle} placeholder="What did you do or observe?" placeholderTextColor={colors.inkSoft} style={styles.input}/><TextInput value={activityNotes} onChangeText={setActivityNotes} placeholder="Notes (optional)" placeholderTextColor={colors.inkSoft} multiline style={[styles.input,styles.multiline]}/><Pressable disabled={!activityTitle.trim()||busy} onPress={addActivity} style={[styles.primary,(!activityTitle.trim()||busy)&&styles.disabled]}><Text style={styles.primaryText}>Save activity offline</Text></Pressable></View>}
+   {['ASSIGNED','IN_PROGRESS','RETURNED'].includes(item.status)&&<View style={styles.editor}><Text style={styles.label}>NEW FIELD ACTIVITY</Text>
+   <Text style={styles.label}>LINK FARMER</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{references.farmers.map(x=><Pressable key={x.farmer_id} onPress={()=>setLinked(v=>({...v,farmerId:x.farmer_id,plotId:'',surveyId:''}))} style={[styles.secondary,{marginRight:6,backgroundColor:linked.farmerId===x.farmer_id?colors.brandTint:colors.surface}]}><Text style={styles.secondaryText}>{[x.first_name,x.last_name].filter(Boolean).join(' ')||x.farmer_id}</Text></Pressable>)}</ScrollView>
+   <Text style={styles.label}>LINK FARM</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{references.farms.map(x=><Pressable key={x.farm_id} onPress={()=>setLinked(v=>({...v,farmId:x.farm_id}))} style={[styles.secondary,{marginRight:6,backgroundColor:linked.farmId===x.farm_id?colors.brandTint:colors.surface}]}><Text style={styles.secondaryText}>{x.farm_name||x.local_reference||x.farm_id}</Text></Pressable>)}</ScrollView>
+   <Text style={styles.label}>LINK PLOT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{references.plots.map(x=><Pressable key={x.plot_id} onPress={()=>setLinked(v=>({...v,plotId:x.plot_id,farmerId:v.farmerId||x.farmer_id}))} style={[styles.secondary,{marginRight:6,backgroundColor:linked.plotId===x.plot_id?colors.brandTint:colors.surface}]}><Text style={styles.secondaryText}>{x.plot_name||x.plot_code||x.plot_id}</Text></Pressable>)}</ScrollView>
+   <Text style={styles.label}>LINK SURVEY</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{references.surveys.map(x=><Pressable key={x.survey_id} onPress={()=>setLinked(v=>({...v,surveyId:x.survey_id,farmerId:v.farmerId||x.farmer_id,plotId:v.plotId||x.plot_id||''}))} style={[styles.secondary,{marginRight:6,backgroundColor:linked.surveyId===x.survey_id?colors.brandTint:colors.surface}]}><Text style={styles.secondaryText}>{x.survey_id}</Text></Pressable>)}</ScrollView>
+   <Text style={styles.label}>UPLOADED EVIDENCE</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{references.evidence.map(x=><Pressable key={x.evidence_id} onPress={()=>setLinked(v=>({...v,evidenceIds:v.evidenceIds.includes(x.evidence_id)?v.evidenceIds.filter(id=>id!==x.evidence_id):[...v.evidenceIds,x.evidence_id]}))} style={[styles.secondary,{marginRight:6,backgroundColor:linked.evidenceIds.includes(x.evidence_id)?colors.brandTint:colors.surface}]}><Text style={styles.secondaryText}>{x.evidence_type} · {x.evidence_id.slice(0,10)} {linked.evidenceIds.includes(x.evidence_id)?'✓':''}</Text></Pressable>)}</ScrollView>
+   <TextInput value={activityTitle} onChangeText={setActivityTitle} placeholder="What did you do or observe?" placeholderTextColor={colors.inkSoft} style={styles.input}/><TextInput value={activityNotes} onChangeText={setActivityNotes} placeholder="Notes (optional)" placeholderTextColor={colors.inkSoft} multiline style={[styles.input,styles.multiline]}/><Pressable disabled={!activityTitle.trim()||busy} onPress={addActivity} style={[styles.primary,(!activityTitle.trim()||busy)&&styles.disabled]}><Text style={styles.primaryText}>Save activity offline</Text></Pressable></View>}
    <Text style={styles.sectionTitle}>Submission lifecycle</Text>
    {records.submissions.map(s=><View key={s.submission_id} style={styles.activityRow}><Text style={styles.activityText}>Submission · {s.submission_id}</Text><Pill>{s.sync_status}</Pill></View>)}
    {['IN_PROGRESS','RETURNED'].includes(item.status)&&records.activities.length>0&&<View style={styles.editor}><TextInput value={summary} onChangeText={setSummary} placeholder="Submission summary (optional)" placeholderTextColor={colors.inkSoft} multiline style={[styles.input,styles.multiline]}/><Pressable disabled={busy} onPress={submit} style={[styles.primary,busy&&styles.disabled]}><Text style={styles.primaryText}>Review and submit work</Text></Pressable></View>}
