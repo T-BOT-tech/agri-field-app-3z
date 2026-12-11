@@ -6,6 +6,7 @@ import { authenticateRequest, requireProjectAccess } from './auth.js';
 import { handleOperationalApi } from './operational-api.js';
 import { handleFarmOperationsApi, validateFarmSyncResource } from './farm-operations-api.js';
 import { handleEvidenceConflictApi } from './evidence-api.js';
+import { handleWorkOperationsApi } from './work-operations-api.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -24,6 +25,8 @@ export default {
     const context = auth.context;
     if (url.pathname === '/api/auth/me' && request.method === 'GET') return handleAuthMe(env, context);
     if (url.pathname === '/api/v1/projects' && request.method === 'GET') return handleProjects(env, context);
+    const workOperations = await handleWorkOperationsApi(request, env, context, url);
+    if (workOperations) return workOperations;
     const farmOperations = await handleFarmOperationsApi(request, env, context, url);
     if (farmOperations) return farmOperations;
     const operational = await handleOperationalApi(request, env, context, url);
