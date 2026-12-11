@@ -53,6 +53,14 @@ describe('work operations API', () => {
     expect(await response.json()).toEqual({ error: 'project_id_required' });
   });
 
+  it('allows a project REVIEWER to list team assignments', async () => {
+    const env = makeEnv({ projectRole: 'REVIEWER' });
+    const target = url('/api/v1/work/assignments?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: [], limit: 50 });
+  });
+
   it('does not expose the team assignment list to a project VIEWER', async () => {
     const env = makeEnv({ projectRole: 'VIEWER' });
     const target = url('/api/v1/work/assignments?project_id=project-1');
