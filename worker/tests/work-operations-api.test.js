@@ -53,6 +53,15 @@ describe('work operations API', () => {
     expect(await response.json()).toEqual({ error: 'project_id_required' });
   });
 
+  it('does not expose the team assignment list to a project VIEWER', async () => {
+    const env = makeEnv({ projectRole: 'VIEWER' });
+    const target = url('/api/v1/work/assignments?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'forbidden' });
+    expect(env.calls.some(call => call.sql?.includes('FROM work_assignments'))).toBe(false);
+  });
+
   it('rejects tenant-controlled fields in assignment creation', async () => {
     const env = makeEnv();
     const target = url('/api/v1/work/assignments?project_id=project-1');
