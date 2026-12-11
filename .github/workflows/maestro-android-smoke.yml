@@ -6,6 +6,7 @@ on:
     branches:
       - 'docs/ai-assisted-engineering-*'
       - 'feature/mobile-screen-experience-*'
+      - 'fix/mobile-*'
     paths:
       - 'mobile/**'
       - '.maestro/**'
