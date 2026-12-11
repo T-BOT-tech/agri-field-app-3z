@@ -1,0 +1,129 @@
+name: Android Maestro Smoke Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'docs/ai-assisted-engineering-*'
+      - 'feature/mobile-screen-experience-*'
+    paths:
+      - 'mobile/**'
+      - '.maestro/**'
+      - '.github/workflows/maestro-android-smoke.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+      - '.maestro/**'
+      - '.github/workflows/maestro-android-smoke.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agri-field-android-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-smoke:
+    name: Build and verify five Android screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_DEMO_MODE: 'true'
+      CI: 'true'
+    steps:
+      - name: Checkout exact source revision
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Pre-build gates run before creating the debug APK.
+      - name: Run mobile unit tests
+        run: pnpm --filter @agri-field/mobile test -- --run
+
+      - name: Typecheck mobile
+        run: pnpm --filter @agri-field/mobile typecheck
+
+      - name: Validate Expo public configuration
+        working-directory: mobile
+        run: pnpm exec expo config --type public --json
+
+      - name: Run Expo Doctor
+        working-directory: mobile
+        run: npx --yes expo-doctor@latest
+
+      - name: Generate clean Android native project
+        working-directory: mobile
+        run: pnpm exec expo prebuild --platform android --no-install --clean
+
+      - name: Compile Android Kotlin and Java sources
+        working-directory: mobile/android
+        run: ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --no-daemon
+
+      - name: Assemble local-demo debug APK for emulator testing
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Install pinned Maestro CLI
+        run: |
+          export MAESTRO_VERSION=2.13.0
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Validate Maestro flow syntax
+        run: |
+          mkdir -p artifacts
+          maestro --version
+          maestro check-syntax .maestro/smoke-test.yaml
+
+      - name: Run five-screen flow on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: |
+            mkdir -p artifacts
+            adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            set +e
+            maestro test --format junit --output artifacts/maestro-results.xml --test-output-dir artifacts/maestro-output .maestro/smoke-test.yaml
+            test_status=$?
+            set -e
+            adb logcat -d > artifacts/android-logcat.txt || true
+            exit "$test_status"
+
+      - name: Upload screenshots, JUnit report and Android logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agri-field-android-smoke-${{ github.run_number }}
+          path: |
+            artifacts/**
+          if-no-files-found: warn
+          retention-days: 14
