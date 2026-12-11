@@ -451,7 +451,7 @@ export default function MapViewScreen({ route }) {
     : 0;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView testID="screen-map" style={styles.container}>
       <View testID="field-boundary-header" style={styles.header}>
         <Text style={styles.headerTitle}>{plotId ? 'Edit Plot' : 'New Plot Boundary'}</Text>
         <Text testID="field-boundary-instruction" style={styles.headerSub}>
