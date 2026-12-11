@@ -61,9 +61,15 @@ async function ensureSchema() {
       await database.withExclusiveTransactionAsync(async txn => {
         for (const statement of SCHEMA) await txn.execAsync(statement);
         await txn.runAsync('DELETE FROM work_local_schema');
-        await txn.runAsync('INSERT INTO work_local_schema (version) VALUES (1)');
+        await txn.runAsync('INSERT INTO work_local_schema (version) VALUES (2)');
       });
     } else {
+      if (version < 2) {
+        try { await database.execAsync('ALTER TABLE work_outbox ADD COLUMN next_attempt_at TEXT'); } catch (error) {
+          if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+        }
+        await database.runAsync('UPDATE work_local_schema SET version=2');
+      }
       // Recover operations interrupted by app termination while a request was in flight.
       await database.runAsync("UPDATE work_outbox SET status='PENDING', updated_at=? WHERE status='PROCESSING'", now());
     }
