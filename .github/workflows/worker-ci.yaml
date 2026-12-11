@@ -15,6 +15,7 @@ on:
     branches:
       - main
       - 'feature/mobile-screen-experience-*'
+      - 'feature/work-operations-domain-*'
     paths:
       - 'worker/**'
       - 'mobile/**'
