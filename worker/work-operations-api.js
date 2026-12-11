@@ -237,7 +237,14 @@ async function listSubmissions(env, context, projectId, assignmentId) {
   const assignment = await findAssignment(env, context, projectId, assignmentId);
   if (!assignment || !(await canViewAssignment(env, context, projectId, assignment))) return json({ error: 'not_found' }, 404);
   const { results } = await env.DB.prepare('SELECT * FROM work_submissions WHERE organization_id = ? AND project_id = ? AND assignment_id = ? ORDER BY submitted_at DESC').bind(context.organizationId, projectId, assignmentId).all();
-  return json({ data: results || [] });
+  const submissions = results || [];
+  for (const submission of submissions) {
+    const { results: decisions } = await env.DB.prepare(
+      'SELECT decision_id,submission_id,reviewer_id,decision,reason,decided_at FROM work_review_decisions WHERE organization_id = ? AND project_id = ? AND submission_id = ? ORDER BY decided_at DESC'
+    ).bind(context.organizationId, projectId, submission.submission_id).all();
+    submission.review_decisions = decisions || [];
+  }
+  return json({ data: submissions });
 }
 
 async function findAssignment(env, context, projectId, assignmentId) {
