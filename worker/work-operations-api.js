@@ -42,7 +42,9 @@ export async function handleWorkOperationsApi(request, env, context, url) {
 }
 
 async function listAssignments(env, context, url, projectId) {
-  const assignee = url.searchParams.get('assigned_to');
+  const member = ['OWNER','ADMIN'].includes(context.role) ? null : await findProjectMember(env, projectId, context.userId);
+  const forcedAssignee = member?.role === 'FIELD_AGENT' ? context.userId : null;
+  const assignee = forcedAssignee || url.searchParams.get('assigned_to');
   const status = url.searchParams.get('status');
   const clauses = ['organization_id = ?', 'project_id = ?'];
   const values = [context.organizationId, projectId];
@@ -56,7 +58,8 @@ async function listAssignments(env, context, url, projectId) {
 
 async function getAssignment(env, context, projectId, assignmentId) {
   const row = await findAssignment(env, context, projectId, assignmentId);
-  return row ? json(row) : json({ error: 'not_found' }, 404);
+  if (!row || !(await canViewAssignment(env, context, projectId, row))) return json({ error: 'not_found' }, 404);
+  return json(row);
 }
 
 async function createAssignment(request, env, context, projectId) {
@@ -224,20 +227,26 @@ async function reviewSubmission(request, env, context, projectId, submissionId) 
 
 async function listActivities(env, context, projectId, assignmentId) {
   const assignment = await findAssignment(env, context, projectId, assignmentId);
-  if (!assignment) return json({ error: 'not_found' }, 404);
+  if (!assignment || !(await canViewAssignment(env, context, projectId, assignment))) return json({ error: 'not_found' }, 404);
   const { results } = await env.DB.prepare('SELECT * FROM work_assignment_activities WHERE organization_id = ? AND project_id = ? AND assignment_id = ? ORDER BY occurred_at, created_at').bind(context.organizationId, projectId, assignmentId).all();
   return json({ data: results || [] });
 }
 
 async function listSubmissions(env, context, projectId, assignmentId) {
   const assignment = await findAssignment(env, context, projectId, assignmentId);
-  if (!assignment) return json({ error: 'not_found' }, 404);
+  if (!assignment || !(await canViewAssignment(env, context, projectId, assignment))) return json({ error: 'not_found' }, 404);
   const { results } = await env.DB.prepare('SELECT * FROM work_submissions WHERE organization_id = ? AND project_id = ? AND assignment_id = ? ORDER BY submitted_at DESC').bind(context.organizationId, projectId, assignmentId).all();
   return json({ data: results || [] });
 }
 
 async function findAssignment(env, context, projectId, assignmentId) {
   return env.DB.prepare('SELECT * FROM work_assignments WHERE assignment_id = ? AND organization_id = ? AND project_id = ? LIMIT 1').bind(assignmentId, context.organizationId, projectId).first();
+}
+
+async function canViewAssignment(env, context, projectId, assignment) {
+  if (assignment.assigned_to === context.userId || ['OWNER','ADMIN'].includes(context.role)) return true;
+  const member = await findProjectMember(env, projectId, context.userId);
+  return member?.role === 'MANAGER' || member?.role === 'REVIEWER';
 }
 
 async function findProjectMember(env, projectId, userId) {
