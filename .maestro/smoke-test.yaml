@@ -1,0 +1,68 @@
+appId: com.africhain.agrifieldapp
+---
+# Clean emulator state ensures this flow exercises the local demo entry point.
+- launchApp:
+    clearState: true
+
+# Enter the isolated, local-only demo workspace. No identity provider is used.
+- extendedWaitUntil:
+    visible:
+      id: screen-login
+    timeout: 20000
+- tapOn:
+    id: demo-entry
+- extendedWaitUntil:
+    visible:
+      id: screen-home
+    timeout: 45000
+
+# 1. Home
+- assertVisible: "Your field day"
+- assertVisible: "Workspace overview"
+- takeScreenshot: "01-home"
+
+# 2. Work
+- tapOn:
+    id: tab-work
+- extendedWaitUntil:
+    visible:
+      id: screen-work
+    timeout: 15000
+- assertVisible: "FIELD EXECUTION"
+- assertVisible: "Sunflower supplier farm verification"
+- takeScreenshot: "02-work"
+
+# 3. Farmers
+- tapOn:
+    id: tab-farmers
+- extendedWaitUntil:
+    visible:
+      id: screen-farmers
+    timeout: 15000
+- assertVisible: "Farmers"
+- assertVisible: "New Farmer"
+- takeScreenshot: "03-farmers"
+
+# 4. Map — this smoke test checks screen availability and controls.
+# Map tile/style readiness and GPS quality belong to a separate map test suite.
+- tapOn:
+    id: tab-map
+- extendedWaitUntil:
+    visible:
+      id: screen-map
+    timeout: 20000
+- assertVisible: "New Plot Boundary"
+- assertVisible:
+    id: field-boundary-gps-start
+- takeScreenshot: "04-map"
+
+# 5. Profile
+- tapOn:
+    id: tab-profile
+- extendedWaitUntil:
+    visible:
+      id: screen-profile
+    timeout: 15000
+- assertVisible: "Profile"
+- assertVisible: "Field Readiness"
+- takeScreenshot: "05-profile"
