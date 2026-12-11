@@ -84,6 +84,18 @@ describe('work operations API', () => {
     expect(insert.args).toContain('manager-1');
   });
 
+  it('returns review decision history with assignment submissions', async () => {
+    const env = makeEnv({
+      projectRole: 'REVIEWER',
+      assignment: { assignment_id: 'assignment-1', assigned_to: 'agent-1', status: 'ACCEPTED' },
+    });
+    const target = url('/api/v1/work/assignments/assignment-1/submissions?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [] });
+    expect(env.calls.some(call => call.sql?.includes('FROM work_review_decisions'))).toBe(true);
+  });
+
   it('requires a reason when a reviewer returns a submission', async () => {
     const env = makeEnv({ projectRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'agent-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
     const target = url('/api/v1/work/submissions/sub-1/review?project_id=project-1');
