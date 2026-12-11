@@ -6,6 +6,7 @@ on:
     branches:
       - 'docs/ai-assisted-engineering-*'
       - 'feature/mobile-screen-experience-*'
+      - 'feature/work-operations-domain-*'
       - 'fix/mobile-*'
     paths:
       - 'mobile/**'
@@ -106,14 +107,19 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '120000'
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
-          profile: pixel_6
+          profile: pixel_2
+          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2
           script: |
             mkdir -p artifacts
             adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
             set +e
             maestro test --format junit --output artifacts/maestro-results.xml --test-output-dir artifacts/maestro-output .maestro/smoke-test.yaml
             test_status=$?
