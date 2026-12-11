@@ -119,7 +119,7 @@ describe('work operations API', () => {
   });
 
   it('prevents a reviewer from reviewing their own submission', async () => {
-    const env = makeEnv({ memberRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'manager-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
+    const env = makeEnv({ projectRole: 'REVIEWER', submission: { submission_id: 'sub-1', submitted_by: 'manager-1', status: 'SUBMITTED', assignment_id: 'assignment-1' } });
     const target = url('/api/v1/work/submissions/sub-1/review?project_id=project-1');
     const response = await handleWorkOperationsApi(request('POST', target.pathname + target.search, {
       decision: 'ACCEPT',
