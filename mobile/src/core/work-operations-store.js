@@ -32,7 +32,7 @@ const SCHEMA = [
     entity_id TEXT NOT NULL, assignment_id TEXT NOT NULL,
     payload_json TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PROCESSING','SYNCED','BLOCKED')),
-    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT, last_error TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS idx_work_outbox_status_order ON work_outbox(status, outbox_id)',
@@ -63,6 +63,9 @@ async function ensureSchema() {
         await txn.runAsync('DELETE FROM work_local_schema');
         await txn.runAsync('INSERT INTO work_local_schema (version) VALUES (1)');
       });
+    } else {
+      // Recover operations interrupted by app termination while a request was in flight.
+      await database.runAsync("UPDATE work_outbox SET status='PENDING', updated_at=? WHERE status='PROCESSING'", now());
     }
   });
 }
@@ -190,7 +193,7 @@ export async function createWorkSubmission(assignmentId, { summary = '' } = {}) 
 export async function syncWorkOutbox({ onAuthRequired } = {}) {
   await ensureSchema();
   const pending = await db._run(database => database.getAllAsync(
-    'SELECT * FROM work_outbox WHERE status IN (\'PENDING\',\'PROCESSING\') ORDER BY outbox_id'
+    'SELECT * FROM work_outbox WHERE status IN (\'PENDING\',\'PROCESSING\') AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY outbox_id', now()
   ));
   const results = [];
   for (const item of pending) {
@@ -212,21 +215,21 @@ export async function syncWorkOutbox({ onAuthRequired } = {}) {
         : `/api/v1/work/assignments/${encodeURIComponent(item.assignment_id)}/submissions`;
       const response = await request(route, { method: 'POST', body: parse(item.payload_json), idempotencyKey: item.idempotency_key });
       await db._run(database => database.withExclusiveTransactionAsync(async txn => {
-        await txn.runAsync('UPDATE work_outbox SET status=\'SYNCED\',last_error=NULL,updated_at=? WHERE outbox_id=?', now(), item.outbox_id);
+        await txn.runAsync('UPDATE work_outbox SET status=\'SYNCED\',last_error=NULL,next_attempt_at=NULL,updated_at=? WHERE outbox_id=?', now(), item.outbox_id);
         const table = item.entity_type === 'ACTIVITY' ? 'work_activities_local' : 'work_submissions_local';
         await txn.runAsync(`UPDATE ${table} SET sync_status=\'SYNCED\',updated_at=? WHERE ${item.entity_type === 'ACTIVITY' ? 'activity_id' : 'submission_id'}=?`, now(), item.entity_id);
       }));
       results.push({ outboxId: item.outbox_id, status: 'SYNCED', response });
     } catch (error) {
       if (error.status === 401) {
-        await db._run(database => database.runAsync('UPDATE work_outbox SET status=\'PENDING\',last_error=?,updated_at=? WHERE outbox_id=?', 'auth_required', now(), item.outbox_id));
+        await db._run(database => database.runAsync('UPDATE work_outbox SET status=\'PENDING\',last_error=?,next_attempt_at=?,updated_at=? WHERE outbox_id=?', 'auth_required', now(), now(), item.outbox_id));
         if (onAuthRequired) await onAuthRequired();
         break;
       }
       const permanent = [400,403,404,409,422].includes(error.status);
       const nextStatus = permanent ? 'BLOCKED' : 'PENDING';
       await db._run(database => database.withExclusiveTransactionAsync(async txn => {
-        await txn.runAsync('UPDATE work_outbox SET status=?,attempts=attempts+1,last_error=?,updated_at=? WHERE outbox_id=?', nextStatus, String(error.message || error).slice(0,500), now(), item.outbox_id);
+        await txn.runAsync('UPDATE work_outbox SET status=?,attempts=attempts+1,last_error=?,next_attempt_at=?,updated_at=? WHERE outbox_id=?', nextStatus, String(error.message || error).slice(0,500), permanent ? null : new Date(Date.now() + Math.min(3600000, 15000 * (2 ** Math.min(item.attempts || 0, 8)))).toISOString(), now(), item.outbox_id);
         const table = item.entity_type === 'ACTIVITY' ? 'work_activities_local' : 'work_submissions_local';
         await txn.runAsync(`UPDATE ${table} SET sync_status=?,updated_at=? WHERE ${item.entity_type === 'ACTIVITY' ? 'activity_id' : 'submission_id'}=?`, permanent ? 'BLOCKED' : 'PENDING', now(), item.entity_id);
       }));
