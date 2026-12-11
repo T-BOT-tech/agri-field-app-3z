@@ -144,7 +144,7 @@ async function createActivity(request, env, context, projectId, assignmentId) {
   const columns = Object.keys(values);
   try {
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO work_assignment_activities (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).bind(...columns.map(k => values[k])),
+      env.DB.prepare(`INSERT INTO work_assignment_activities (${columns.join(',')}) SELECT ${columns.map(k => '?').join(',')} WHERE EXISTS (SELECT 1 FROM work_assignments WHERE assignment_id = ? AND organization_id = ? AND project_id = ? AND status IN ('ASSIGNED','IN_PROGRESS','RETURNED'))`).bind(...columns.map(k => values[k]), assignmentId, context.organizationId, projectId),
       env.DB.prepare(`UPDATE work_assignments SET status = 'IN_PROGRESS', version = version + 1, updated_by = ?, updated_at = ? WHERE assignment_id = ? AND organization_id = ? AND project_id = ? AND status IN ('ASSIGNED','IN_PROGRESS','RETURNED')`).bind(context.userId, now, assignmentId, context.organizationId, projectId),
       audit(env.DB, context, projectId, 'WORK_ASSIGNMENT', assignmentId, 'ACTIVITY_RECORDED', { activity_id: id }),
     ]);
@@ -177,7 +177,7 @@ async function createSubmission(request, env, context, projectId, assignmentId) 
   const columns = Object.keys(values);
   try {
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO work_submissions (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).bind(...columns.map(k => values[k])),
+      env.DB.prepare(`INSERT INTO work_submissions (${columns.join(',')}) SELECT ${columns.map(k => '?').join(',')} WHERE EXISTS (SELECT 1 FROM work_assignments WHERE assignment_id = ? AND organization_id = ? AND project_id = ? AND status IN ('IN_PROGRESS','RETURNED'))`).bind(...columns.map(k => values[k]), assignmentId, context.organizationId, projectId),
       env.DB.prepare(`UPDATE work_assignments SET status = 'SUBMITTED', version = version + 1, updated_by = ?, updated_at = ? WHERE assignment_id = ? AND organization_id = ? AND project_id = ? AND status IN ('IN_PROGRESS','RETURNED')`).bind(context.userId, now, assignmentId, context.organizationId, projectId),
       audit(env.DB, context, projectId, 'WORK_SUBMISSION', id, 'SUBMITTED', { assignment_id: assignmentId }),
     ]);
@@ -213,7 +213,7 @@ async function reviewSubmission(request, env, context, projectId, submissionId) 
   const columns = Object.keys(values);
   try {
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO work_review_decisions (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).bind(...columns.map(k => values[k])),
+      env.DB.prepare(`INSERT INTO work_review_decisions (${columns.join(',')}) SELECT ${columns.map(() => '?').join(',')} WHERE EXISTS (SELECT 1 FROM work_submissions WHERE submission_id = ? AND organization_id = ? AND project_id = ? AND status = 'SUBMITTED' AND submitted_by != ?)`).bind(...columns.map(k => values[k]), submissionId, context.organizationId, projectId, context.userId),
       env.DB.prepare('UPDATE work_submissions SET status = ? WHERE submission_id = ? AND organization_id = ? AND project_id = ? AND status = \'SUBMITTED\'').bind(next, submissionId, context.organizationId, projectId),
       env.DB.prepare('UPDATE work_assignments SET status = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE assignment_id = ? AND organization_id = ? AND project_id = ? AND status = \'SUBMITTED\'').bind(next, context.userId, now, submission.assignment_id, context.organizationId, projectId),
       audit(env.DB, context, projectId, 'WORK_SUBMISSION', submissionId, decision, { assignment_id: submission.assignment_id, reason: reason || null }),
