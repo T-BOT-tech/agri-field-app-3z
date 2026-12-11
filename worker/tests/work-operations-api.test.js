@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleWorkOperationsApi } from '../work-operations-api.js';
 
-function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null, submissions = [] } = {}) {
+function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null, submissions = [], reviewDecisions = [] } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -17,7 +17,7 @@ function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assign
                 if (sql.includes('FROM work_submissions')) return submission;
                 return null;
               },
-              async all() { return { results: sql.includes('FROM work_submissions') ? submissions : [] }; },
+              async all() { return { results: sql.includes('FROM work_review_decisions') ? reviewDecisions : sql.includes('FROM work_submissions') ? submissions : [] }; },
               async run() { return { meta: { changes: 1 } }; },
               sql, args,
             };
@@ -89,11 +89,12 @@ describe('work operations API', () => {
       projectRole: 'REVIEWER',
       assignment: { assignment_id: 'assignment-1', assigned_to: 'agent-1', status: 'ACCEPTED' },
       submissions: [{ submission_id: 'submission-1', assignment_id: 'assignment-1', status: 'ACCEPTED' }],
+      reviewDecisions: [{ decision_id: 'decision-1', submission_id: 'submission-1', reviewer_id: 'reviewer-1', decision: 'ACCEPT', reason: null, decided_at: '2026-12-11T10:00:00.000Z' }],
     });
     const target = url('/api/v1/work/assignments/assignment-1/submissions?project_id=project-1');
     const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [{ submission_id: 'submission-1', assignment_id: 'assignment-1', status: 'ACCEPTED', review_decisions: [] }] });
+    expect(await response.json()).toEqual({ data: [{ submission_id: 'submission-1', assignment_id: 'assignment-1', status: 'ACCEPTED', review_decisions: [{ decision_id: 'decision-1', submission_id: 'submission-1', reviewer_id: 'reviewer-1', decision: 'ACCEPT', reason: null, decided_at: '2026-12-11T10:00:00.000Z' }] }] });
     expect(env.calls.some(call => call.sql?.includes('FROM work_review_decisions'))).toBe(true);
   });
 
