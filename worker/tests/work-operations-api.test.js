@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleWorkOperationsApi } from '../work-operations-api.js';
 
-function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null, submissions = [], reviewDecisions = [] } = {}) {
+function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assignment = null, submission = null, submissions = [], reviewDecisions = [], teamMembers = [] } = {}) {
   const calls = [];
   const env = {
     DB: {
@@ -17,7 +17,7 @@ function makeEnv({ projectRole = 'MANAGER', assigneeRole = 'FIELD_AGENT', assign
                 if (sql.includes('FROM work_submissions')) return submission;
                 return null;
               },
-              async all() { return { results: sql.includes('FROM work_review_decisions') ? reviewDecisions : sql.includes('FROM work_submissions') ? submissions : [] }; },
+              async all() { return { results: sql.includes('FROM project_members pm') ? teamMembers : sql.includes('FROM work_review_decisions') ? reviewDecisions : sql.includes('FROM work_submissions') ? submissions : [] }; },
               async run() { return { meta: { changes: 1 } }; },
               sql, args,
             };
@@ -51,6 +51,25 @@ describe('work operations API', () => {
     const response = await handleWorkOperationsApi(request('GET', target.pathname), env, context, target);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'project_id_required' });
+  });
+
+  it('returns only active assignable project members and display-safe fields', async () => {
+    const env = makeEnv({ teamMembers: [
+      { user_id: 'agent-1', name: 'Aster Bekele', role: 'FIELD_AGENT' },
+      { user_id: 'manager-2', name: 'Dawit Alemu', role: 'MANAGER' },
+    ] });
+    const target = url('/api/v1/work/team-members?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [
+      { user_id: 'agent-1', name: 'Aster Bekele', role: 'FIELD_AGENT' },
+      { user_id: 'manager-2', name: 'Dawit Alemu', role: 'MANAGER' },
+    ] });
+    const query = env.calls.find(call => call.sql?.includes('FROM project_members pm'));
+    expect(query.args).toEqual(['org-1', 'project-1']);
+    expect(query.sql).toContain("pm.status = 'ACTIVE'");
+    expect(query.sql).toContain("u.status = 'ACTIVE'");
+    expect(query.sql).not.toMatch(/u\.email|u\.phone/i);
   });
 
   it('allows a project REVIEWER to list team assignments', async () => {
