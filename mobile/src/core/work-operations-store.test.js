@@ -14,7 +14,7 @@ vi.mock('./session', () => ({
 }));
 vi.mock('./api-config', () => ({ getApiBaseUrl: () => 'https://worker.example' }));
 
-import { createWorkSubmission, listLocalWorkReferences, recordWorkActivity } from './work-operations-store';
+import { createWorkSubmission, listLocalWorkReferences, listWorkTeamMembers, recordWorkActivity } from './work-operations-store';
 
 describe('offline Work operations store', () => {
   beforeEach(() => {
@@ -31,6 +31,24 @@ describe('offline Work operations store', () => {
     state.db = database;
   });
 
+
+  it('loads the active project assignee directory through the scoped Work API', async () => {
+    const fetchMock = vi.fn(async (url, options) => ({
+      ok: true,
+      json: async () => ({ data: [{ user_id: 'agent-1', name: 'Aster Bekele', role: 'FIELD_AGENT' }] }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(listWorkTeamMembers()).resolves.toEqual([
+        { user_id: 'agent-1', name: 'Aster Bekele', role: 'FIELD_AGENT' },
+      ]);
+      expect(fetchMock).toHaveBeenCalledWith('https://worker.example/api/v1/work/team-members', expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer token', 'X-Project-ID': 'project-1' }),
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('limits farm and plot selectors to the selected farmer current relationships', async () => {
     const result = await listLocalWorkReferences({ farmerId: 'farmer-7' });
