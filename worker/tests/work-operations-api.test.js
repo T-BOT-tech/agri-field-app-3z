@@ -72,6 +72,16 @@ describe('work operations API', () => {
     expect(query.sql).not.toMatch(/u\.email|u\.phone/i);
   });
 
+  it('does not expose the assignee directory to a field agent', async () => {
+    const env = makeEnv();
+    const agentContext = { userId: 'agent-1', organizationId: 'org-1', role: 'FIELD_AGENT', deviceId: 'device-2' };
+    const target = url('/api/v1/work/team-members?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, agentContext, target);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'forbidden' });
+    expect(env.calls.some(call => call.sql?.includes('FROM project_members pm'))).toBe(false);
+  });
+
   it('allows a project REVIEWER to list team assignments', async () => {
     const env = makeEnv({ projectRole: 'REVIEWER' });
     const target = url('/api/v1/work/assignments?project_id=project-1');
