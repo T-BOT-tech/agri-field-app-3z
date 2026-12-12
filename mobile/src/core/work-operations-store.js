@@ -98,6 +98,11 @@ async function request(path, { method = 'GET', body, idempotencyKey } = {}) {
   return data;
 }
 
+export async function listWorkTeamMembers() {
+  const data = await request('/api/v1/work/team-members');
+  return Array.isArray(data?.data) ? data.data : [];
+}
+
 export async function createWorkAssignment(input) {
   if (!input?.assigned_to?.trim() || !input?.title?.trim()) throw new Error('work_assignment_fields_required');
   await ensureSchema();
