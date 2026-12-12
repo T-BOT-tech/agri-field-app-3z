@@ -13,12 +13,14 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
 
+  const teamMembersCollection = path === '/api/v1/work/team-members';
   const assignmentCollection = path === '/api/v1/work/assignments';
   const assignmentMatch = path.match(/^\/api\/v1\/work\/assignments\/([^/]+)(?:\/(activities|submissions))?$/);
   const reviewMatch = path.match(/^\/api\/v1\/work\/submissions\/([^/]+)\/review$/);
-  if (!assignmentCollection && !assignmentMatch && !reviewMatch) return json({ error: 'not_found' }, 404);
+  if (!teamMembersCollection && !assignmentCollection && !assignmentMatch && !reviewMatch) return json({ error: 'not_found' }, 404);
 
-  const permission = request.method === 'GET' ? 'read'
+  const permission = teamMembersCollection ? 'manage'
+    : request.method === 'GET' ? 'read'
     : reviewMatch ? 'review'
     : assignmentCollection && request.method === 'POST' ? 'manage'
     : assignmentMatch?.[2] === 'activities' || assignmentMatch?.[2] === 'submissions' ? 'write'
@@ -26,6 +28,7 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   const access = await requireProjectAccess(context, projectId, env, permission);
   if (!access.ok) return withCors(access.response);
 
+  if (teamMembersCollection && request.method === 'GET') return listAssignableTeamMembers(env, context, projectId);
   if (assignmentCollection && request.method === 'GET') return listAssignments(env, context, url, projectId);
   if (assignmentCollection && request.method === 'POST') return createAssignment(request, env, context, projectId);
   if (assignmentMatch) {
@@ -39,6 +42,15 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   }
   if (reviewMatch && request.method === 'POST') return reviewSubmission(request, env, context, projectId, decodeURIComponent(reviewMatch[1]));
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+async function listAssignableTeamMembers(env, context, projectId) {
+  // Assignment creation accepts active FIELD_AGENT and MANAGER project members.
+  // Return only display-safe fields; do not expose email or phone in this picker.
+  const { results } = await env.DB.prepare(
+    "SELECT pm.user_id, u.name, pm.role FROM project_members pm INNER JOIN users u ON u.id = pm.user_id AND u.organization_id = ? WHERE pm.project_id = ? AND pm.status = 'ACTIVE' AND u.status = 'ACTIVE' AND pm.role IN ('FIELD_AGENT','MANAGER') ORDER BY u.name COLLATE NOCASE, pm.user_id"
+  ).bind(context.organizationId, projectId).all();
+  return json({ data: results || [] });
 }
 
 async function listAssignments(env, context, url, projectId) {
