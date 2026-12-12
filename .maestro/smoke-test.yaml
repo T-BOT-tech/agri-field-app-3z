@@ -4,6 +4,15 @@ appId: com.africhain.agrifieldapp
 - launchApp:
     clearState: true
 
+# The hosted Pixel emulator can occasionally surface a launcher ANR dialog
+# while the app is already rendered. Dismiss only that known system dialog;
+# do not suppress app crashes or app-owned error screens.
+- runFlow:
+    when:
+      visible: "Pixel Launcher isn't responding"
+    commands:
+      - tapOn: "Wait"
+
 # Enter the isolated, local-only demo workspace. No identity provider is used.
 - extendedWaitUntil:
     visible:
