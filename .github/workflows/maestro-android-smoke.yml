@@ -104,6 +104,13 @@ jobs:
           maestro --version
           maestro check-syntax .maestro/smoke-test.yaml
 
+      - name: Initialize Android Debug Bridge on hosted runner
+        run: |
+          adb kill-server || true
+          adb start-server
+          adb devices -l
+          adb version
+
       - name: Run five-screen flow on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -114,7 +121,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4
+          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2
           script: bash .github/scripts/android-maestro-smoke.sh
 
       - name: Upload screenshots, JUnit report and Android logs
