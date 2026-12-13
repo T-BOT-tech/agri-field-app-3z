@@ -104,13 +104,8 @@ jobs:
           maestro --version
           maestro check-syntax .maestro/smoke-test.yaml
 
-      - name: Initialize Android Debug Bridge on hosted runner
-        run: |
-          adb kill-server || true
-          adb start-server
-          adb devices -l
-          adb version
-
+      # adb is provisioned by android-emulator-runner. Do not invoke it before
+      # that action has installed/configured the Android SDK tools.
       - name: Run five-screen flow on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
