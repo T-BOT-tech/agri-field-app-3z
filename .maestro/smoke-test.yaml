@@ -132,8 +132,6 @@ appId: com.africhain.agrifieldapp
     id: farm-workspace-add-farm
 - assertVisible: "Create farm and relationship"
 - assertVisible: "Farm identity"
-- assertVisible: "Farmer relationship"
-- assertVisible: "Save farm and relationship locally"
 - tapOn:
     id: farm-field-farm-name
 - inputText: "Demo Supplier Farm"
@@ -145,6 +143,8 @@ appId: com.africhain.agrifieldapp
       id: farm-workspace-save-farm
     direction: DOWN
     timeout: 15000
+- assertVisible: "Farmer relationship"
+- assertVisible: "Save farm and relationship locally"
 - takeScreenshot: "03d-farm-registration"
 - tapOn:
     id: farm-workspace-save-farm
