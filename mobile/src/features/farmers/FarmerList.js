@@ -40,7 +40,7 @@ function SyncBadge({ status }) {
 
 function FarmerRow({ item, onPress }) {
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity testID={`farmer-row-${item.farmer_id}`} style={styles.card} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.avatar}>
         <Text style={styles.avatarText}>{initials(item.first_name, item.last_name)}</Text>
       </View>
