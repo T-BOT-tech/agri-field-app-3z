@@ -3,11 +3,15 @@ set -euo pipefail
 
 mkdir -p artifacts
 
-# The hosted runner can start the emulator before the ADB daemon is ready.
+# Re-establish ADB after emulator launch; retain daemon diagnostics on failure.
 adb_device=""
 for attempt in $(seq 1 45); do
-  adb start-server >/dev/null 2>&1 || true
-  adb_device="$(adb devices 2>/dev/null | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" { print $1; exit }')"
+  if ! adb start-server > "artifacts/adb-start-server.txt" 2>&1; then
+    adb kill-server >> "artifacts/adb-start-server.txt" 2>&1 || true
+    sleep 2
+    adb start-server >> "artifacts/adb-start-server.txt" 2>&1 || true
+  fi
+  adb_device="$(adb devices 2>>"artifacts/adb-start-server.txt" | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" { print $1; exit }')"
   if [[ -n "$adb_device" ]]; then
     break
   fi
@@ -16,6 +20,8 @@ done
 
 if [[ -z "$adb_device" ]]; then
   adb devices -l > artifacts/adb-devices.txt 2>&1 || true
+  ps -ef | grep -E '[a]db|[e]mulator' > artifacts/android-processes.txt 2>&1 || true
+  ss -ltnp > artifacts/listening-ports.txt 2>&1 || true
   exit 1
 fi
 
