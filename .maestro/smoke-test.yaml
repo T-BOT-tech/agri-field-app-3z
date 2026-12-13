@@ -31,6 +31,28 @@ appId: com.africhain.agrifieldapp
 - assertVisible: "FIELD EXECUTION"
 - assertVisible: "Sunflower supplier farm verification"
 - takeScreenshot: "02-work"
+- tapOn:
+    id: work-tab-submitted
+- assertVisible: "Submitted"
+- assertVisible: "Programme beneficiary field check"
+- takeScreenshot: "02a-work-submitted"
+- tapOn:
+    id: work-tab-in-progress
+- assertVisible: "In Progress"
+- assertVisible: "Coffee plot follow-up visit"
+- takeScreenshot: "02b-work-in-progress"
+- tapOn:
+    id: work-tab-team-review
+- assertVisible: "Supervisor workspace"
+- assertVisible: "Team workload and assignment coverage"
+- assertVisible: "Create, allocate and reassign field work"
+- assertVisible: "Monitor overdue work and operational exceptions"
+- assertVisible: "Review submissions and evidence"
+- assertVisible: "Accept or return with a reason"
+- assertVisible: "Track corrections and resubmissions with history"
+- takeScreenshot: "02c-work-team-review"
+- tapOn:
+    id: work-tab-my-work
 
 # 3. Farmers
 - tapOn:
@@ -112,7 +134,30 @@ appId: com.africhain.agrifieldapp
 - assertVisible: "Farm identity"
 - assertVisible: "Farmer relationship"
 - assertVisible: "Save farm and relationship locally"
+- tapOn:
+    id: farm-field-farm-name
+- inputText: "Demo Supplier Farm"
+- tapOn:
+    id: farm-field-local-reference
+- inputText: "DEMO-FARM-001"
+- scrollUntilVisible:
+    element:
+      id: farm-workspace-save-farm
+    direction: DOWN
+    timeout: 15000
 - takeScreenshot: "03d-farm-registration"
+- tapOn:
+    id: farm-workspace-save-farm
+- assertVisible: "Saved on this device"
+- tapOn: "OK"
+- takeScreenshot: "03e-farm-saved-locally"
+- tapOn:
+    id: farm-workspace-tab-plots
+- tapOn:
+    id: farm-workspace-link-selected-plot
+- assertVisible: "Select a plot"
+- assertVisible: "Choose an existing plot to link to this farm."
+- tapOn: "OK"
 - tapOn:
     id: farm-workspace-link-existing
 - assertVisible: "Link an existing farm"
