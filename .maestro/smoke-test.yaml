@@ -1,20 +1,20 @@
 appId: com.africhain.agrifieldapp
 ---
-# Clean emulator state ensures this flow exercises the local demo entry point.
+# The emulator can take time to finish first-boot setup; capture the first app frame for diagnosis.
 - launchApp:
     clearState: true
-
-# Enter the isolated, local-only demo workspace. No identity provider is used.
+- takeScreenshot: "00-launch"
 - extendedWaitUntil:
     visible:
       id: screen-login
-    timeout: 20000
+    timeout: 60000
+- assertVisible: "Field work, even offline."
 - tapOn:
     id: demo-entry
 - extendedWaitUntil:
     visible:
       id: screen-home
-    timeout: 45000
+    timeout: 60000
 
 # 1. Home
 - assertVisible: "Your field day"
@@ -27,7 +27,7 @@ appId: com.africhain.agrifieldapp
 - extendedWaitUntil:
     visible:
       id: screen-work
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "FIELD EXECUTION"
 - assertVisible: "Sunflower supplier farm verification"
 - takeScreenshot: "02-work"
@@ -38,39 +38,97 @@ appId: com.africhain.agrifieldapp
 - extendedWaitUntil:
     visible:
       id: screen-farmers
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Farmers"
 - assertVisible: "New Farmer"
 - takeScreenshot: "03-farmers"
 
-# 3a. Farmer registration — verify the bottom action remains reachable.
+# 3a. Farmer registration
 - tapOn:
     id: farmers-add-button
 - extendedWaitUntil:
     visible:
       id: farmer-form-cancel
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: farmer-form-cancel
     direction: DOWN
-    timeout: 10000
+    timeout: 15000
 - assertVisible:
     id: farmer-form-cancel
-- takeScreenshot: "03a-farmer-form-bottom"
+- takeScreenshot: "03a-farmer-form"
 - tapOn:
     id: farmer-form-cancel
 - assertVisible:
     id: screen-farmers
 
-# 4. Map — this smoke test checks screen availability and controls.
-# Map tile/style readiness and GPS quality belong to a separate map test suite.
+# 3b. Farmer profile — gallery's five primary tabs.
+- tapOn:
+    id: farmer-row-demo-farmer-001
+- extendedWaitUntil:
+    visible:
+      id: screen-farmer-profile
+    timeout: 30000
+- assertVisible: "Amina Bekele"
+- assertVisible:
+    id: farmer-profile-tab-overview
+- assertVisible:
+    id: farmer-profile-tab-farms
+- assertVisible:
+    id: farmer-profile-tab-plots
+- assertVisible:
+    id: farmer-profile-tab-activity
+- assertVisible:
+    id: farmer-profile-tab-production
+- takeScreenshot: "03b-farmer-profile"
+- tapOn:
+    id: farmer-profile-tab-farms
+- assertVisible: "No farm relationship recorded"
+- tapOn: "Manage farms"
+
+# 3c. Farm workspace — four primary tabs and two secondary actions.
+- extendedWaitUntil:
+    visible:
+      id: screen-farm-workspace
+    timeout: 30000
+- assertVisible: "Farm workspace"
+- assertVisible:
+    id: farm-workspace-tab-overview
+- assertVisible:
+    id: farm-workspace-tab-plots
+- assertVisible:
+    id: farm-workspace-tab-crop-cycles
+- assertVisible:
+    id: farm-workspace-tab-production
+- assertVisible:
+    id: farm-workspace-add-farm
+- assertVisible:
+    id: farm-workspace-link-existing
+- takeScreenshot: "03c-farm-workspace"
+- tapOn:
+    id: farm-workspace-add-farm
+- assertVisible: "Create farm and relationship"
+- assertVisible: "Farm identity"
+- assertVisible: "Farmer relationship"
+- assertVisible: "Save farm and relationship locally"
+- takeScreenshot: "03d-farm-registration"
+- tapOn:
+    id: farm-workspace-link-existing
+- assertVisible: "Link an existing farm"
+- takeScreenshot: "03e-link-existing-farm"
+- back
+- back
+- assertVisible:
+    id: screen-farmers
+
+# 4. Map — screen/control availability only; tile readiness and GPS quality are separate.
 - tapOn:
     id: tab-map
 - extendedWaitUntil:
     visible:
       id: screen-map
-    timeout: 20000
+    timeout: 30000
 - assertVisible: "New Plot Boundary"
 - assertVisible:
     id: field-boundary-gps-start
@@ -82,7 +140,7 @@ appId: com.africhain.agrifieldapp
 - extendedWaitUntil:
     visible:
       id: screen-profile
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Profile"
 - assertVisible: "Field Readiness"
 - takeScreenshot: "05-profile"
