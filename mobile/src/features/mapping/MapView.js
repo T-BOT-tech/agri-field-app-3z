@@ -6,8 +6,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Map,
   Camera,
@@ -36,6 +36,18 @@ function closeRing(coordinates) {
     : [...coordinates, first];
 }
 
+function normalizePolygonWinding(closedCoordinates) {
+  if (!Array.isArray(closedCoordinates) || closedCoordinates.length < 4) return closedCoordinates;
+  const vertices = closedCoordinates.slice(0, -1);
+  let signedArea = 0;
+  for (let i = 0; i < vertices.length; i += 1) {
+    const current = vertices[i], next = vertices[(i + 1) % vertices.length];
+    signedArea += current[0] * next[1] - next[0] * current[1];
+  }
+  const ordered = signedArea < 0 ? [...vertices].reverse() : vertices;
+  return [...ordered, ordered[0]];
+}
+
 function centerOf(coordinates) {
   if (!coordinates.length) return null;
   const points = coordinates.length > 1 &&
@@ -58,6 +70,7 @@ function getPressedLngLat(event) {
 
 export default function MapViewScreen({ route }) {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { farmerId, plotId } = route.params || {};
   const draftId = farmerId ? `${farmerId}:${plotId || 'new'}` : null;
 
@@ -200,7 +213,7 @@ export default function MapViewScreen({ route }) {
       });
   }, [draftReady, draftId, farmerId, plotId, coordinates, gpsTrace, gpsCaptureStatus, savedCaptureMetadata, isDrawing, selectedVertex, movingVertex]);
 
-  const requestCurrentLocation = async () => {
+  const requestCurrentLocation = async ({ addPoint = false, center = false } = {}) => {
     const permission = await Location.requestForegroundPermissionsAsync();
     if (permission.status !== 'granted') {
       setLocationError('Location permission is off. You can still move the map and add boundary points manually.');
@@ -211,7 +224,32 @@ export default function MapViewScreen({ route }) {
       timeInterval: 10000,
     });
     const { latitude, longitude } = location.coords;
+    const fix = normalizeGpsFix(location);
     setCurrentLocation({ latitude, longitude, accuracy: location.coords.accuracy ?? null });
+    if (addPoint) {
+      if (gpsCaptureStatus === 'RECORDING' || gpsTrace.length) {
+        setLocationError('Finish or clear the GPS perimeter trace before adding a separate GPS point.');
+        return;
+      }
+      if (coordinates.length >= 1999) {
+        setLocationError('Boundary reached the 1,999-vertex limit.');
+        return;
+      }
+      const proposed = [...coordinates, [longitude, latitude]];
+      if (proposed.length >= 3) {
+        const check = validatePolygon(closeRing(proposed));
+        if (check.errors.some(error => error.includes('self-intersects'))) {
+          setLocationError('The GPS point would make the boundary cross itself and was not added.');
+          return;
+        }
+      }
+      setCoordinates(proposed);
+      setIsDrawing(true);
+      setSavedCaptureMetadata({ mode: 'MIXED_GPS_MANUAL', lastGpsFix: fix, capturedAt: new Date().toISOString() });
+    }
+    if (center && cameraRef.current && mapStyleReady) {
+      cameraRef.current.easeTo({ center: [longitude, latitude], zoom: 17, duration: 500, easing: 'ease', padding: { top: 72, right: 24, bottom: 170, left: 24 } });
+    }
     setLocationError('');
   };
 
@@ -304,7 +342,7 @@ export default function MapViewScreen({ route }) {
 
     const savedCenter = centerOf(coordinates);
     if (savedCenter) {
-      cameraRef.current.easeTo({ center: savedCenter, zoom: 16, duration: 500, easing: 'ease' });
+      cameraRef.current.easeTo({ center: savedCenter, zoom: 16, duration: 500, easing: 'ease', padding: { top: 72, right: 24, bottom: 170, left: 24 } });
       return;
     }
     if (currentLocation) {
@@ -313,6 +351,7 @@ export default function MapViewScreen({ route }) {
         zoom: 15,
         duration: 500,
         easing: 'ease',
+        padding: { top: 72, right: 24, bottom: 170, left: 24 },
       });
     }
   }, [mapMounted, mapStyleReady, coordinates, currentLocation]);
@@ -335,7 +374,18 @@ export default function MapViewScreen({ route }) {
       return;
     }
     if (!isDrawing) return;
-    setCoordinates((previous) => [...previous, [longitude, latitude]]);
+    setCoordinates((previous) => {
+      const proposed = [...previous, [longitude, latitude]];
+      if (proposed.length >= 3) {
+        const check = validatePolygon(closeRing(proposed));
+        if (check.errors.some(error => error.includes('self-intersects'))) {
+          setLocationError('That point would make the boundary cross itself. Choose another location.');
+          return previous;
+        }
+      }
+      setLocationError('');
+      return proposed;
+    });
   };
 
   const removeSelectedVertex = () => {
@@ -384,7 +434,7 @@ export default function MapViewScreen({ route }) {
           savedAt: new Date().toISOString(),
         });
       }
-      const closedCoords = closeRing(coordinates);
+      const closedCoords = normalizePolygonWinding(closeRing(coordinates));
       const validation = validatePolygon(closedCoords);
       if (!validation.isValid) {
         Alert.alert('Invalid Polygon', validation.errors.join('\n'));
@@ -457,7 +507,7 @@ export default function MapViewScreen({ route }) {
         <Text testID="field-boundary-instruction" style={styles.headerSub}>
           {gpsCaptureStatus === 'RECORDING' ? `GPS perimeter recording · ${coordinates.length} fixes`
             : gpsCaptureStatus === 'PAUSED' ? `GPS trace paused · ${coordinates.length} fixes`
-              : isDrawing ? `Tap map to add points (${coordinates.length} vertices)` : 'Choose GPS perimeter or manual drawing'}
+              : isDrawing ? (coordinates.length >= 3 ? `Tap map to add points, or select a vertex to move (${coordinates.length})` : `Tap map to add points (${coordinates.length} vertices)`) : 'Choose GPS perimeter or manual drawing'}
         </Text>
       </View>
 
@@ -540,7 +590,7 @@ export default function MapViewScreen({ route }) {
         </View>
       ) : null}
 
-      <View style={styles.controls}>
+      <View style={[styles.controls, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
         {gpsCaptureStatus === 'IDLE' ? (
           <TouchableOpacity testID="field-boundary-gps-start" style={styles.gpsButton} onPress={() => startGpsCapture()}>
             <Text style={styles.buttonText}>◎ Start GPS perimeter</Text>
@@ -566,6 +616,12 @@ export default function MapViewScreen({ route }) {
             <Text style={styles.buttonText}>✓ Finish GPS trace</Text>
           </TouchableOpacity>
         ) : null}
+        <TouchableOpacity testID="field-boundary-center-me" style={styles.gpsButton} onPress={() => requestCurrentLocation({ center: true }).catch(() => setLocationError('Could not get GPS. You can still move the map manually.'))}>
+          <Text style={styles.buttonText}>◎ Center on me</Text>
+        </TouchableOpacity>
+        <TouchableOpacity testID="field-boundary-add-gps-point" style={styles.gpsButton} disabled={gpsCaptureStatus === 'RECORDING' || gpsTrace.length > 0} onPress={() => requestCurrentLocation({ addPoint: true }).catch(() => setLocationError('Could not get a GPS point. You can add a point manually.'))}>
+          <Text style={styles.buttonText}>＋ Add GPS point</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           testID="field-boundary-drawing-toggle"
           style={[styles.button, isDrawing ? styles.buttonActive : styles.buttonInactive]}
@@ -575,6 +631,11 @@ export default function MapViewScreen({ route }) {
           <Text style={styles.buttonText}>{isDrawing ? '🔴 Stop Adding Points' : '🟢 Start Drawing'}</Text>
         </TouchableOpacity>
 
+        {coordinates.length > 0 ? (
+          <TouchableOpacity testID="field-boundary-clear-all" style={styles.buttonCancel} onPress={() => Alert.alert('Clear boundary?', 'Remove all current vertices and GPS trace points?', [{ text: 'Keep boundary', style: 'cancel' }, { text: 'Clear all', style: 'destructive', onPress: () => { setCoordinates([]); setGpsTrace([]); gpsTraceRef.current = []; setSelectedVertex(null); setMovingVertex(false); setIsDrawing(true); setGpsCaptureStatus('IDLE'); setSavedCaptureMetadata(null); setLocationError(''); } }])}>
+            <Text style={styles.buttonText}>Clear all</Text>
+          </TouchableOpacity>
+        ) : null}
         {coordinates.length > 0 ? (
           <TouchableOpacity testID="field-boundary-undo" style={styles.buttonUndo} onPress={handleUndo}>
             <Text style={styles.buttonText}>↩️ Undo</Text>
@@ -632,13 +693,14 @@ export default function MapViewScreen({ route }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f5f5' },
+  gpsWarning: { color: '#ffe0a3', fontSize: 11, marginTop: 4, textAlign: 'center' },
   header: { padding: 16, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
   headerTitle: { fontSize: 20, fontWeight: '700', color: '#1e3a2f' },
   headerSub: { fontSize: 14, color: '#666', marginTop: 4 },
   map: { flex: 1 },
   controls: {
-    flexDirection: 'row', flexWrap: 'wrap', padding: 12, backgroundColor: '#fff',
-    borderTopWidth: 1, borderTopColor: '#eee', justifyContent: 'space-around', gap: 8,
+    flexDirection: 'row', flexWrap: 'wrap', padding: 12, paddingBottom: 24, backgroundColor: '#fff',
+    borderTopWidth: 1, borderTopColor: '#eee', justifyContent: 'space-around', gap: 8, paddingTop: 12,
   },
   button: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, minWidth: 100, alignItems: 'center' },
   buttonActive: { backgroundColor: '#d32f2f' },
@@ -654,7 +716,7 @@ const styles = StyleSheet.create({
   locationNoticeText: { color: '#725b1d', fontSize: 13 },
   locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
   areaBanner: {
-    position: 'absolute', bottom: 100, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
+    position: 'absolute', bottom: 150, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 12, borderRadius: 8, alignItems: 'center',
   },
   areaText: { color: '#fff', fontSize: 16, fontWeight: '600' },
