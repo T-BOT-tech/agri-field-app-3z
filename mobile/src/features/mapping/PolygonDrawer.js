@@ -4,6 +4,19 @@ import { EUDR_POLYGON_THRESHOLD_HA } from '@agri-field/shared';
 
 const MAX_POLYGON_POSITIONS = 2000;
 
+/** Normalize a closed exterior ring to GeoJSON's counter-clockwise winding. */
+export function normalizePolygonWinding(closedCoordinates) {
+  if (!Array.isArray(closedCoordinates) || closedCoordinates.length < 4) return closedCoordinates;
+  const vertices = closedCoordinates.slice(0, -1);
+  let signedArea = 0;
+  for (let i = 0; i < vertices.length; i += 1) {
+    const current = vertices[i], next = vertices[(i + 1) % vertices.length];
+    signedArea += current[0] * next[1] - next[0] * current[1];
+  }
+  const ordered = signedArea < 0 ? [...vertices].reverse() : vertices;
+  return [...ordered, ordered[0]];
+}
+
 /**
  * Validate one exterior GeoJSON ring. Coordinates are [longitude, latitude].
  * The server remains authoritative; this prevents common invalid drafts locally.
