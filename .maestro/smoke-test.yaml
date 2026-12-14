@@ -43,8 +43,9 @@ appId: com.africhain.agrifieldapp
 - takeScreenshot: "02b-work-in-progress"
 - tapOn:
     id: work-tab-team-review
+# Scroll to the final responsibility itself, not just the panel heading.
 - scrollUntilVisible:
-    element: "Supervisor workspace"
+    element: "Track corrections and resubmissions with history"
     direction: DOWN
     timeout: 15000
 - assertVisible: "Supervisor workspace"
