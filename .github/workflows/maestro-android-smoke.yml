@@ -116,7 +116,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2
+          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4
           script: bash .github/scripts/android-maestro-smoke.sh
 
       - name: Upload screenshots, JUnit report and Android logs
