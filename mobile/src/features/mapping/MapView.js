@@ -18,7 +18,7 @@ import {
 } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
-import { validatePolygon, calculateArea, checkEUDRArea } from './PolygonDrawer';
+import { validatePolygon, calculateArea, checkEUDRArea, normalizePolygonWinding } from './PolygonDrawer';
 import { db } from '../../core/database';
 import { parsePlotBoundaryGeoJSON } from './plot-geometry';
 import { appendGpsFix, normalizeGpsFix, summarizeGpsTrace, MAX_GPS_TRACE_FIXES } from './gps-trace';
@@ -35,18 +35,6 @@ function closeRing(coordinates) {
   return last && first[0] === last[0] && first[1] === last[1]
     ? coordinates
     : [...coordinates, first];
-}
-
-function normalizePolygonWinding(closedCoordinates) {
-  if (!Array.isArray(closedCoordinates) || closedCoordinates.length < 4) return closedCoordinates;
-  const vertices = closedCoordinates.slice(0, -1);
-  let signedArea = 0;
-  for (let i = 0; i < vertices.length; i += 1) {
-    const current = vertices[i], next = vertices[(i + 1) % vertices.length];
-    signedArea += current[0] * next[1] - next[0] * current[1];
-  }
-  const ordered = signedArea < 0 ? [...vertices].reverse() : vertices;
-  return [...ordered, ordered[0]];
 }
 
 function centerOf(coordinates) {
@@ -650,7 +638,7 @@ export default function MapViewScreen({ route }) {
         </TouchableOpacity>
 
         {coordinates.length > 0 ? (
-          <TouchableOpacity testID="field-boundary-clear-all" style={styles.buttonCancel} onPress={() => Alert.alert('Clear boundary?', 'Remove all current vertices and GPS trace points?', [{ text: 'Keep boundary', style: 'cancel' }, { text: 'Clear all', style: 'destructive', onPress: () => { setCoordinates([]); setGpsTrace([]); gpsTraceRef.current = []; setSelectedVertex(null); setMovingVertex(false); setIsDrawing(true); setGpsCaptureStatus('IDLE'); setSavedCaptureMetadata(null); setLocationError(''); } }])}>
+          <TouchableOpacity testID="field-boundary-clear-all" style={styles.buttonCancel} onPress={() => Alert.alert('Clear boundary?', 'Remove all current vertices and GPS trace points?', [{ text: 'Keep boundary', style: 'cancel' }, { text: 'Clear all', style: 'destructive', onPress: () => { stopGpsSubscription(); setCoordinates([]); setGpsTrace([]); gpsTraceRef.current = []; setSelectedVertex(null); setMovingVertex(false); setIsDrawing(true); setGpsCaptureStatus('IDLE'); setSavedCaptureMetadata(null); setLocationError(''); } }])}>
             <Text style={styles.buttonText}>Clear all</Text>
           </TouchableOpacity>
         ) : null}
