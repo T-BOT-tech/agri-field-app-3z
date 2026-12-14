@@ -684,12 +684,15 @@ export default function MapViewScreen({ route }) {
       </View>
 
       {coordinates.length >= 2 ? (
-        <View testID="field-boundary-area-summary" style={styles.areaBanner}>
+        <View testID="field-boundary-area-summary" style={[styles.areaBanner, { bottom: 150 + Math.max(insets.bottom, 0) }]}>
           <Text style={styles.areaText}>
             Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
           </Text>
           {currentLocation?.accuracy != null ? (
             <Text testID="field-boundary-gps-accuracy" style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
+          ) : null}
+          {currentLocation?.accuracy != null && currentLocation.accuracy > 20 ? (
+            <Text testID="field-boundary-gps-warning" style={styles.gpsWarning}>Weak GPS accuracy (±{Math.round(currentLocation.accuracy)} m). Wait for a clearer signal or use manual points.</Text>
           ) : null}
         </View>
       ) : null}
