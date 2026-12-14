@@ -47,6 +47,26 @@ jobs:
       - name: Checkout exact source revision
         uses: actions/checkout@v4
 
+      - name: Prepare persistent diagnostics directory
+        run: |
+          mkdir -p artifacts
+          {
+            echo "Runner: $RUNNER_OS"
+            echo "Kernel: $(uname -a)"
+            echo "Identity: $(id)"
+            echo "Groups: $(id -nG)"
+            if [[ -e /dev/kvm ]]; then
+              ls -l /dev/kvm
+              if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+                echo "KVM access: available"
+              else
+                echo "KVM access: device exists but is not readable/writable"
+              fi
+            else
+              echo "KVM access: /dev/kvm absent"
+            fi
+          } | tee artifacts/runner-emulator-preflight.txt
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -100,13 +120,11 @@ jobs:
 
       - name: Validate Maestro flow syntax
         run: |
-          mkdir -p artifacts
           maestro --version
           maestro check-syntax .maestro/smoke-test.yaml
 
-      # Keep the emulator CPU allocation aligned with the runner action's
-      # two-core AVD configuration. Over-allocating four emulated cores on
-      # an unaccelerated Linux runner caused boot timeout before Maestro ran.
+      # Do not force TCG/software CPU emulation. Let the runner action detect
+      # and use KVM when available; retain matching two-core AVD settings.
       - name: Run five-screen flow on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
