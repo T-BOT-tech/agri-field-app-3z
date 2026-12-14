@@ -93,7 +93,52 @@ appId: com.africhain.agrifieldapp
 - assertVisible:
     id: screen-farmers
 
-# 3b. Farmer profile — gallery's five primary tabs.
+# 3b. Successful farmer registration and duplicate review use the existing form/store.
+- tapOn:
+    id: farmers-add-button
+- tapOn: "Preferred name *"
+- inputText: "Smoke Test Farmer"
+- tapOn: "Locality / village (optional)"
+- inputText: "Smoke Test Kebele"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Review and save farmer"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Review and save farmer"
+- assertVisible: "Saved locally"
+- tapOn: "OK"
+- assertVisible:
+    id: screen-farmers
+
+# Re-enter the same name and locality; review the match without creating a duplicate.
+- tapOn:
+    id: farmers-add-button
+- tapOn: "Preferred name *"
+- inputText: "Smoke Test Farmer"
+- tapOn: "Locality / village (optional)"
+- inputText: "Smoke Test Kebele"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Review and save farmer"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Review and save farmer"
+- assertVisible: "Review possible matches"
+- assertVisible: "Smoke Test Farmer"
+- assertVisible: "Same name and locality"
+- tapOn: "Return to registration"
+- scrollUntilVisible:
+    element:
+      id: farmer-form-cancel
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: farmer-form-cancel
+- assertVisible:
+    id: screen-farmers
+
+# 3c. Farmer profile — gallery's five primary tabs.
 - tapOn:
     id: farmer-row-demo-farmer-001
 - extendedWaitUntil:
