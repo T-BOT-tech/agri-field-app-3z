@@ -104,19 +104,21 @@ jobs:
           maestro --version
           maestro check-syntax .maestro/smoke-test.yaml
 
-      # adb is provisioned by android-emulator-runner. Do not invoke it before
-      # that action has installed/configured the Android SDK tools.
+      # Keep the emulator CPU allocation aligned with the runner action's
+      # two-core AVD configuration. Over-allocating four emulated cores on
+      # an unaccelerated Linux runner caused boot timeout before Maestro ran.
       - name: Run five-screen flow on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          ANDROID_I_WANT_MY_TCG: 'yes'
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '120000'
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4
+          cores: 2
+          emulator-boot-timeout: 900
+          emulator-options: -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2
           script: bash .github/scripts/android-maestro-smoke.sh
 
       - name: Upload screenshots, JUnit report and Android logs
