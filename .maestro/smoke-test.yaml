@@ -142,6 +142,13 @@ appId: com.africhain.agrifieldapp
 - tapOn:
     id: farm-field-farm-name
 - inputText: "Demo Supplier Farm"
+# Dismiss the keyboard and bring the next field into the viewport before interacting with it.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: farm-field-local-reference
+    direction: DOWN
+    timeout: 15000
 - tapOn:
     id: farm-field-local-reference
 - inputText: "DEMO-FARM-001"
