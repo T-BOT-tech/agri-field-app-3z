@@ -153,6 +153,8 @@ appId: com.africhain.agrifieldapp
 - tapOn:
     id: farm-field-local-reference
 - inputText: "DEMO-FARM-001"
+# Close the keyboard before scrolling to the form's fixed bottom action.
+- hideKeyboard
 - scrollUntilVisible:
     element:
       id: farm-workspace-save-farm
