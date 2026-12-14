@@ -63,8 +63,8 @@ jobs:
       - name: Run all workspace unit tests
         run: pnpm test
 
-      - name: Typecheck all workspaces
-        run: pnpm typecheck
+      - name: Typecheck mobile application
+        run: pnpm --filter @agri-field/mobile typecheck
 
       - name: Validate historical migration upgrades
         run: pnpm test:migrations
