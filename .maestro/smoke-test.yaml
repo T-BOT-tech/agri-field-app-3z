@@ -43,6 +43,10 @@ appId: com.africhain.agrifieldapp
 - takeScreenshot: "02b-work-in-progress"
 - tapOn:
     id: work-tab-team-review
+- scrollUntilVisible:
+    element: "Supervisor workspace"
+    direction: DOWN
+    timeout: 15000
 - assertVisible: "Supervisor workspace"
 - assertVisible: "Team workload and assignment coverage"
 - assertVisible: "Create, allocate and reassign field work"
