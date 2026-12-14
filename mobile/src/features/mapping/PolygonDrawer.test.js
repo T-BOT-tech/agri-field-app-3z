@@ -20,6 +20,11 @@ describe('field polygon validation', () => {
     const normalized = normalizePolygonWinding(clockwise);
     expect(normalized).toHaveLength(square.length);
     expect(normalized[0]).toEqual(normalized[normalized.length - 1]);
+    const signedArea = normalized.slice(0, -1).reduce((sum, point, index, points) => {
+      const next = points[(index + 1) % points.length];
+      return sum + point[0] * next[1] - next[0] * point[1];
+    }, 0);
+    expect(signedArea).toBeGreaterThan(0);
     expect(validatePolygon(normalized).isValid).toBe(true);
     expect(calculateArea(normalized)).toBeGreaterThan(0);
   });
