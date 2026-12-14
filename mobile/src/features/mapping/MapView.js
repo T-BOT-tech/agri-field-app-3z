@@ -356,25 +356,32 @@ export default function MapViewScreen({ route }) {
       return;
     }
     if (movingVertex && selectedVertex != null) {
-      setCoordinates(previous => previous.map((point, index) =>
-        index === selectedVertex ? [longitude, latitude] : point));
+      const proposed = coordinates.map((point, index) =>
+        index === selectedVertex ? [longitude, latitude] : point);
+      if (proposed.length >= 3) {
+        const check = validatePolygon(closeRing(proposed));
+        if (!check.isValid) {
+          setLocationError(check.errors.join(' '));
+          return;
+        }
+      }
+      setCoordinates(proposed);
       setMovingVertex(false);
       setSelectedVertex(null);
+      setLocationError('');
       return;
     }
     if (!isDrawing) return;
-    setCoordinates((previous) => {
-      const proposed = [...previous, [longitude, latitude]];
-      if (proposed.length >= 3) {
-        const check = validatePolygon(closeRing(proposed));
-        if (check.errors.some(error => error.includes('self-intersects'))) {
-          setLocationError('That point would make the boundary cross itself. Choose another location.');
-          return previous;
-        }
+    const proposed = [...coordinates, [longitude, latitude]];
+    if (proposed.length >= 3) {
+      const check = validatePolygon(closeRing(proposed));
+      if (check.errors.some(error => error.includes('self-intersects'))) {
+        setLocationError('That point would make the boundary cross itself. Choose another location.');
+        return;
       }
-      setLocationError('');
-      return proposed;
-    });
+    }
+    setCoordinates(proposed);
+    setLocationError('');
   };
 
   const removeSelectedVertex = () => {
