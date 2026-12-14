@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateArea, validatePolygon } from './PolygonDrawer.js';
+import { calculateArea, validatePolygon, normalizePolygonWinding } from './PolygonDrawer.js';
 
 const square = [
   [38.7, 9.0],
@@ -13,6 +13,15 @@ describe('field polygon validation', () => {
   it('accepts a valid closed GeoJSON ring', () => {
     expect(validatePolygon(square)).toEqual({ isValid: true, errors: [] });
     expect(calculateArea(square)).toBeGreaterThan(0);
+  });
+
+  it('normalizes exterior winding to counter-clockwise without changing the shape', () => {
+    const clockwise = [...square].reverse();
+    const normalized = normalizePolygonWinding(clockwise);
+    expect(normalized).toHaveLength(square.length);
+    expect(normalized[0]).toEqual(normalized[normalized.length - 1]);
+    expect(validatePolygon(normalized).isValid).toBe(true);
+    expect(calculateArea(normalized)).toBeGreaterThan(0);
   });
 
   it('rejects an open ring', () => {
