@@ -1,0 +1,80 @@
+name: Field Validation
+
+on:
+  push:
+    branches:
+      - feature/work-operations-domain-assignee-picker-20261212
+    paths:
+      - 'mobile/**'
+      - 'worker/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/field-validation.yml'
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'mobile/**'
+      - 'worker/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/field-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: field-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Unit, type, migration and Expo validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact source revision
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run all workspace unit tests
+        run: pnpm test
+
+      - name: Typecheck all workspaces
+        run: pnpm typecheck
+
+      - name: Validate historical migration upgrades
+        run: pnpm test:migrations
+
+      - name: Validate local D1 migration behavior
+        run: pnpm test:d1:migrations
+
+      - name: Validate D1 runtime integrity
+        run: pnpm test:d1:runtime
+
+      - name: Validate Expo public configuration
+        working-directory: mobile
+        run: pnpm exec expo config --type public --json
