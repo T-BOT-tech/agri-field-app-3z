@@ -78,10 +78,7 @@ appId: com.africhain.agrifieldapp
 # 3a. Farmer registration
 - tapOn:
     id: farmers-add-button
-- extendedWaitUntil:
-    visible:
-      id: farmer-form-cancel
-    timeout: 30000
+# Registration form is taller than the emulator viewport. Scroll before asserting the bottom action.
 - scrollUntilVisible:
     element:
       id: farmer-form-cancel
