@@ -604,6 +604,13 @@ export default function MapViewScreen({ route }) {
       ) : null}
 
       <View style={[styles.controls, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
+        {coordinates.length >= 2 ? (
+          <View testID="field-boundary-area-summary" style={styles.areaBanner}>
+            <Text style={styles.areaText}>Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha</Text>
+            {currentLocation?.accuracy != null ? <Text testID="field-boundary-gps-accuracy" style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text> : null}
+            {currentLocation?.accuracy != null && currentLocation.accuracy > 20 ? <Text testID="field-boundary-gps-warning" style={styles.gpsWarning}>Weak GPS accuracy (±{Math.round(currentLocation.accuracy)} m). Wait for a clearer signal or use manual points.</Text> : null}
+          </View>
+        ) : null}
         {gpsCaptureStatus === 'IDLE' ? (
           <TouchableOpacity testID="field-boundary-gps-start" style={styles.gpsButton} onPress={() => startGpsCapture()}>
             <Text style={styles.buttonText}>◎ Start GPS perimeter</Text>
@@ -690,19 +697,7 @@ export default function MapViewScreen({ route }) {
         </TouchableOpacity>
       </View>
 
-      {coordinates.length >= 2 ? (
-        <View testID="field-boundary-area-summary" style={[styles.areaBanner, { bottom: 150 + Math.max(insets.bottom, 0) }]}>
-          <Text style={styles.areaText}>
-            Points: {coordinates.length} | Area: {areaHa.toFixed(4)} ha
-          </Text>
-          {currentLocation?.accuracy != null ? (
-            <Text testID="field-boundary-gps-accuracy" style={styles.areaAccuracy}>GPS accuracy: ±{Math.round(currentLocation.accuracy)} m</Text>
-          ) : null}
-          {currentLocation?.accuracy != null && currentLocation.accuracy > 20 ? (
-            <Text testID="field-boundary-gps-warning" style={styles.gpsWarning}>Weak GPS accuracy (±{Math.round(currentLocation.accuracy)} m). Wait for a clearer signal or use manual points.</Text>
-          ) : null}
-        </View>
-      ) : null}
+
     </SafeAreaView>
   );
 }
@@ -731,10 +726,7 @@ const styles = StyleSheet.create({
   locationNotice: { padding: 10, backgroundColor: '#fff3cd', borderTopWidth: 1, borderColor: '#ead9a4' },
   locationNoticeText: { color: '#725b1d', fontSize: 13 },
   locationRetry: { color: '#247a43', fontWeight: '700', marginTop: 6 },
-  areaBanner: {
-    position: 'absolute', bottom: 150, left: 20, right: 20, backgroundColor: 'rgba(0,0,0,0.7)',
-    padding: 12, borderRadius: 8, alignItems: 'center',
-  },
+  areaBanner: { width: '100%', backgroundColor: 'rgba(0,0,0,0.78)', padding: 10, borderRadius: 8, alignItems: 'center', marginBottom: 4 },
   areaText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   areaAccuracy: { color: '#fff', fontSize: 11, marginTop: 4 },
   currentLocationMarker: {
