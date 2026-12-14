@@ -55,6 +55,12 @@ appId: com.africhain.agrifieldapp
 - assertVisible: "Accept or return with a reason"
 - assertVisible: "Track corrections and resubmissions with history"
 - takeScreenshot: "02c-work-team-review"
+# The supervisor panel is below the Work view tabs. Return to the top before selecting My Work.
+- scrollUntilVisible:
+    element:
+      id: work-tab-my-work
+    direction: UP
+    timeout: 15000
 - tapOn:
     id: work-tab-my-work
 
