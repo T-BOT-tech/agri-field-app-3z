@@ -14,6 +14,7 @@ import {
   GeoJSONSource,
   Layer,
   Marker,
+  ViewAnnotation,
 } from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
@@ -515,6 +516,7 @@ export default function MapViewScreen({ route }) {
         testID="field-boundary-map"
         style={styles.map}
         mapStyle={DEVELOPMENT_MAP_STYLE}
+        contentInset={{ top: 72, right: 20, bottom: 180, left: 20 }}
         attribution={true}
         logo={true}
         onLayout={() => setMapMounted(true)}
@@ -549,19 +551,35 @@ export default function MapViewScreen({ route }) {
         </GeoJSONSource>
 
         {coordinates.map(([longitude, latitude], index) => (
-          <Marker
+          <ViewAnnotation
             key={`boundary-vertex-${index}`}
             id={`boundary-vertex-${index}`}
             lngLat={[longitude, latitude]}
+            draggable={!gpsTrace.length && gpsCaptureStatus !== 'RECORDING'}
             onPress={() => {
               if (!gpsTrace.length && !movingVertex) setSelectedVertex(index);
+            }}
+            onDragEnd={(event) => {
+              const nextPoint = getPressedLngLat(event);
+              if (!nextPoint || !nextPoint.every(Number.isFinite)) return;
+              const proposed = coordinates.map((point, pointIndex) => pointIndex === index ? nextPoint : point);
+              if (proposed.length >= 3) {
+                const check = validatePolygon(closeRing(proposed));
+                if (!check.isValid) {
+                  setLocationError(check.errors.join(' '));
+                  return;
+                }
+              }
+              setCoordinates(proposed);
+              setSelectedVertex(index);
+              setLocationError('');
             }}
           >
             <View style={[
               styles.vertexMarker,
               selectedVertex === index && styles.vertexMarkerSelected,
             ]} />
-          </Marker>
+          </ViewAnnotation>
         ))}
 
         {currentLocation ? (
