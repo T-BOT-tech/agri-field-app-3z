@@ -67,6 +67,21 @@ jobs:
             fi
           } | tee artifacts/runner-emulator-preflight.txt
 
+      - name: Grant the runner account access to KVM
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::This runner does not expose /dev/kvm; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          {
+            echo ""
+            echo "KVM permission check after correction:"
+            ls -l /dev/kvm
+            echo "KVM access: available to $(id -un)"
+          } | tee -a artifacts/runner-emulator-preflight.txt
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
