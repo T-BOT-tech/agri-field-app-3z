@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, SafeAreaView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { beginOidcLogin } from '../../core/oidc-client';
 import { isOidcConfigured } from '../../core/oidc-config';
 
@@ -23,6 +23,7 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
   }
   return (
     <SafeAreaView testID="screen-login" style={styles.container}>
+      <StatusBar backgroundColor="#F7F8F5" barStyle="dark-content" />
       <View style={styles.content}>
         <Text style={styles.brand}>AGRI FIELD</Text>
         <Text style={styles.title}>Field work, even offline.</Text>
@@ -39,7 +40,7 @@ export default function LoginScreen({ initialError = null, onLoginStart, onDemoS
   );
 }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f4f7f2', justifyContent: 'center', padding: 24 },
+  container: { flex: 1, backgroundColor: '#F7F8F5', justifyContent: 'center', padding: 24 },
   content: { width: '100%', maxWidth: 440, alignSelf: 'center' },
   brand: { color: '#247a43', fontSize: 13, fontWeight: '800', letterSpacing: 2, marginBottom: 18 },
   title: { color: '#17251b', fontSize: 30, lineHeight: 36, fontWeight: '800', marginBottom: 12 },
