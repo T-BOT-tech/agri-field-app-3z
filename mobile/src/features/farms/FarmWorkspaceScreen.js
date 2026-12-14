@@ -59,10 +59,11 @@ export default function FarmWorkspaceScreen({route,navigation}) {
  const farmerRelationshipsForFarm=relationships.filter(x=>x.farm_id===selectedFarmId);
  const linkedPlots=farmPlots.filter(x=>x.farm_id===selectedFarmId&&x.valid_to==null);
  const farmPlotHistory=farmPlots.filter(x=>x.farm_id===selectedFarmId&&x.valid_to!=null);
- const linkedPlotIds=new Set(linkedPlots.map(x=>x.plot_id));
+ const activePlotIds=new Set(farmPlots.filter(x=>x.valid_to==null).map(x=>x.plot_id));
  const selectedCycles=cycles.filter(x=>x.farm_id===selectedFarmId);
  const selectedProduction=production.filter(x=>x.farm_id===selectedFarmId);
- const availablePlots=plots.filter(x=>!linkedPlotIds.has(x.plot_id));
+ // Match the linkPlot guard: a plot with any active farm link is not available here.
+ const availablePlots=plots.filter(x=>!activePlotIds.has(x.plot_id));
 
  const resetFarmForm=()=>{setFarmName('');setLocalReference('');setLocality('');setAdminArea('');setCountryCode('ET');setArea('');setAreaSource('');setLatitude('');setLongitude('');setFarmNotes('');setRelationship('OPERATOR_MANAGER');setRelationshipSource('');setRelationshipFrom('');setRelationshipTo('');setRelationshipNotes('');};
  const startEditFarm=()=>{
