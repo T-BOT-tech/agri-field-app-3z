@@ -6,6 +6,7 @@ on:
       - feature/work-operations-domain-assignee-picker-20261212
     paths:
       - 'mobile/**'
+      - '.maestro/**'
       - 'worker/**'
       - 'shared/**'
       - 'scripts/**'
