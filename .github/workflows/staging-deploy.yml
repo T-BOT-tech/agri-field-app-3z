@@ -1,0 +1,50 @@
+name: Deploy Agri Field staging Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_deploy:
+        description: "Deploy candidate code to agri-field-app-zitadel-dev only"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agri-field-staging-worker-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: \${{ github.event_name == 'workflow_dispatch' && inputs.confirm_staging_deploy == true }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      STAGING_D1_DATABASE_ID: "11511118-98f3-402b-ac19-17a1fa707a0e"
+    steps:
+      - name: Checkout candidate source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Require the exact expected staging schema
+        run: node worker/scripts/assert-staging-migration.mjs verify
+
+      - name: Deploy only the isolated staging Worker
+        run: pnpm exec wrangler deploy --config worker/wrangler.staging.toml
