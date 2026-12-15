@@ -158,7 +158,10 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
   const pending = await db.query('evidence_queue').find({ status: 'PENDING' });
   let uploaded = 0;
   for (const item of pending) {
-    if (item.retry_count >= MAX_RETRIES) {\n      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'FAILED', last_error: item.last_error || 'evidence_retry_limit_reached', updated_at: new Date().toISOString() });\n      continue;\n    }
+    if (item.retry_count >= MAX_RETRIES) {
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'FAILED', last_error: item.last_error || 'evidence_retry_limit_reached', updated_at: new Date().toISOString() });
+      continue;
+    }
     const now = new Date().toISOString();
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
