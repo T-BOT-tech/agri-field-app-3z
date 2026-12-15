@@ -66,6 +66,7 @@ describe('evidence queue lifecycle', () => {
       entity_type: 'PLOT',
       entity_id: 'plot-1',
       content_hash: 'a'.repeat(64),
+      content_length: 3,
       uploaded_at: '2026-12-01T12:00:00.000Z',
       status: 'PENDING',
     }), { status: 200 }));
@@ -93,7 +94,11 @@ describe('evidence queue lifecycle', () => {
     const calls = [];
     global.fetch = vi.fn(async (url, options) => {
       calls.push({ url, options });
-      return new Response(JSON.stringify({ evidence_id: 'ev-test', status: 'PENDING' }), { status: 201 });
+      if (options.method === 'POST') return new Response(JSON.stringify({
+        evidence_id: 'ev-test', entity_type: 'PLOT', entity_id: 'plot-1',
+        content_hash: 'a'.repeat(64), status: 'PENDING',
+      }), { status: 201 });
+      return new Response(JSON.stringify({ evidence_id: 'ev-test', content_hash: 'a'.repeat(64) }), { status: 201 });
     });
     const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
     expect(result.uploaded).toBe(1);
