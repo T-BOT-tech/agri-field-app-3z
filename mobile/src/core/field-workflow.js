@@ -163,7 +163,7 @@ async function markEvidenceUploadedAndCleanup(db, item, cleanupFile) {
     if (!persisted || persisted.status !== 'UPLOADED') return false;
     const references = await db.query('evidence_queue').find({ local_uri: item.local_uri });
     if (!references.length || references.some(row => row.status !== 'UPLOADED')) return false;
-    return await cleanupFile(item.local_uri);
+    return await cleanupFile(item.local_uri, item.content_hash);
   } catch {
     // Never roll back server-confirmed upload because local cleanup failed.
     return false;
