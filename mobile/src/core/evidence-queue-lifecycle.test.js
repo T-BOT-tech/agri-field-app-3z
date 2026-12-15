@@ -39,6 +39,21 @@ describe('evidence queue lifecycle', () => {
     expect(first.status).toBe('PENDING');
   });
 
+  it('rejects the same evidence hash when it is already assigned to a different record', async () => {
+    const db = makeDb([queuedRow()]);
+    await expect(enqueueEvidence(db, {
+      entityType: 'FARMER',
+      entityId: 'farmer-2',
+      evidenceType: 'PHOTO',
+      localUri: 'file:///another.jpg',
+      contentHash: 'a'.repeat(64),
+      contentLength: 3,
+      contentType: 'image/jpeg',
+    })).rejects.toThrow('evidence_content_already_assigned_to_different_record');
+    expect(db.rows.size).toBe(1);
+    expect(db.rows.get('ev-test').entity_id).toBe('plot-1');
+  });
+
   it('returns a failed upload to PENDING with an incremented retry count', async () => {
     const db = makeDb([queuedRow()]);
     global.fetch = vi.fn(async () => new Response('temporary failure', { status: 503 }));
