@@ -6,7 +6,7 @@ vi.mock('./session', () => ({
   getDeviceId: vi.fn(async () => 'device-1'),
 }));
 
-import { enqueueEvidence, processEvidenceQueue } from './field-workflow';
+import { enqueueEvidence, processEvidenceQueue, retryEvidenceUpload } from './field-workflow';
 
 function makeDb(initialRows = []) {
   const rows = new Map(initialRows.map((row) => [row.evidence_id, { ...row }]));
@@ -50,7 +50,7 @@ describe('evidence queue lifecycle', () => {
     expect(row.last_error).toBe('evidence_metadata_failed_503');
   });
 
-  it('stops retrying once retry_count reaches the maximum', async () => {
+  it('marks an exhausted item FAILED instead of leaving it silently pending', async () => {
     const db = makeDb([queuedRow({ retry_count: 6 })]);
     global.fetch = vi.fn();
     const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
@@ -100,5 +100,26 @@ describe('evidence queue lifecycle', () => {
     expect(calls).toHaveLength(2);
     expect(db.rows.get('ev-test').status).toBe('UPLOADED');
     expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+});
+
+
+describe('manual evidence retry', () => {
+  it('returns a failed item to PENDING and clears its exhausted retry state', async () => {
+    const db = makeDb([queuedRow({ status: 'FAILED', retry_count: 6, last_error: 'network_unavailable' })]);
+    const result = await retryEvidenceUpload(db, 'ev-test');
+    expect(result).toEqual({ retried: true, evidence_id: 'ev-test', status: 'PENDING' });
+    expect(db.rows.get('ev-test').retry_count).toBe(0);
+    expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+
+  it('refuses to retry an item that is not failed', async () => {
+    const db = makeDb([queuedRow({ status: 'PENDING', retry_count: 1 })]);
+    await expect(retryEvidenceUpload(db, 'ev-test')).rejects.toThrow('evidence_retry_item_not_failed');
+  });
+
+  it('reports a missing evidence item clearly', async () => {
+    const db = makeDb();
+    await expect(retryEvidenceUpload(db, 'missing')).rejects.toThrow('evidence_retry_item_not_found');
   });
 });
