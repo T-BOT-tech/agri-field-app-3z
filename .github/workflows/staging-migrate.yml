@@ -47,10 +47,12 @@ jobs:
         run: node worker/scripts/assert-staging-migration.mjs preflight
 
       - name: Show pending migration plan
-        run: pnpm exec wrangler d1 migrations list agri-field-zitadel-dev --remote --config worker/wrangler.staging.toml
+        working-directory: worker
+        run: pnpm exec wrangler d1 migrations list agri-field-zitadel-dev --remote --config wrangler.staging.toml
 
       - name: Apply staging migration
-        run: pnpm exec wrangler d1 migrations apply agri-field-zitadel-dev --remote --config worker/wrangler.staging.toml
+        working-directory: worker
+        run: pnpm exec wrangler d1 migrations apply agri-field-zitadel-dev --remote --config wrangler.staging.toml
 
       - name: Verify migration 0007 is applied
         run: node worker/scripts/assert-staging-migration.mjs verify
