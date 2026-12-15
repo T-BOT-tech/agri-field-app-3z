@@ -22,7 +22,9 @@ const hash = 'a'.repeat(64);
 describe('persistEvidenceFile', () => {
   it('copies camera cache media into app-owned documents storage', async () => {
     const { fs, files } = fakeFileSystem({ 'file:///cache/camera.jpg': { size: 123 } });
-    const uri = await persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs });
+    const hashFile = vi.fn(async () => hash);
+    const uri = await persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs, hashFile });
+    expect(hashFile).toHaveBeenCalledWith(uri, fs);
     expect(uri).toBe(`file:///app/documents/evidence/evidence-${hash}.bin`);
     expect(files.get(uri)).toEqual({ size: 123 });
     expect(fs.copyAsync).toHaveBeenCalledOnce();
@@ -31,7 +33,9 @@ describe('persistEvidenceFile', () => {
   it('reuses an existing content-addressed copy with matching size', async () => {
     const uri = `file:///app/documents/evidence/evidence-${hash}.bin`;
     const { fs } = fakeFileSystem({ [uri]: { size: 123 } });
-    await expect(persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs })).resolves.toBe(uri);
+    const hashFile = vi.fn(async () => hash);
+    await expect(persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs, hashFile })).resolves.toBe(uri);
+    expect(hashFile).toHaveBeenCalledWith(uri, fs);
     expect(fs.copyAsync).not.toHaveBeenCalled();
   });
 
@@ -47,4 +51,25 @@ describe('persistEvidenceFile', () => {
     await expect(persistEvidenceFile({ sourceUri: 'file:///cache/a.jpg', contentHash: 'bad', contentLength: 2, fileSystem: fs })).rejects.toThrow('evidence_file_persistence_input_invalid');
     expect(fs.getInfoAsync).not.toHaveBeenCalled();
   });
+  it('replaces an existing same-size file when its bytes do not match the content hash', async () => {
+    const uri = `file:///app/documents/evidence/evidence-${hash}.bin`;
+    const { fs, files } = fakeFileSystem({
+      'file:///cache/camera.jpg': { size: 123 },
+      [uri]: { size: 123, corrupted: true },
+    });
+    const hashFile = vi.fn().mockResolvedValueOnce('b'.repeat(64)).mockResolvedValueOnce(hash);
+    await expect(persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs, hashFile })).resolves.toBe(uri);
+    expect(fs.deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
+    expect(fs.copyAsync).toHaveBeenCalledOnce();
+    expect(hashFile).toHaveBeenCalledTimes(2);
+    expect(files.get(uri)).toEqual({ size: 123 });
+  });
+
+  it('deletes a copied file whose bytes fail the expected content hash', async () => {
+    const { fs, files } = fakeFileSystem({ 'file:///cache/camera.jpg': { size: 123 } });
+    const hashFile = vi.fn(async () => 'b'.repeat(64));
+    await expect(persistEvidenceFile({ sourceUri: 'file:///cache/camera.jpg', contentHash: hash, contentLength: 123, fileSystem: fs, hashFile })).rejects.toThrow('evidence_persistent_copy_hash_mismatch');
+    expect(files.has(`file:///app/documents/evidence/evidence-${hash}.bin`)).toBe(false);
+  });
+
 });
