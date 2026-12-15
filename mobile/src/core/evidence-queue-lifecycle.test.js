@@ -14,7 +14,7 @@ function makeDb(initialRows = []) {
     if (table !== 'evidence_queue') throw new Error(`unexpected_table_${table}`);
     return {
       findOne: async ({ evidence_id }) => rows.get(evidence_id) || null,
-      find: async ({ status }) => [...rows.values()].filter((row) => row.status === status),
+      find: async (where = {}) => [...rows.values()].filter((row) => Object.entries(where).every(([key, value]) => row[key] === value)),
       insert: async (row) => rows.set(row.evidence_id, { ...row }),
       update: async ({ evidence_id }, patch) => rows.set(evidence_id, { ...rows.get(evidence_id), ...patch }),
     };
@@ -106,4 +106,65 @@ describe('evidence queue lifecycle', () => {
     expect(db.rows.get('ev-test').status).toBe('UPLOADED');
     expect(db.rows.get('ev-test').last_error).toBeNull();
   });
+
+  it('deletes an app-owned local file only after the queue row is durably UPLOADED', async () => {
+    const localUri = `file:///app/documents/evidence/evidence-${'a'.repeat(64)}.bin`;
+    const db = makeDb([queuedRow({ local_uri: localUri })]);
+    global.fetch = vi.fn(async (url, options) => {
+      if (options.method === 'POST') return new Response(JSON.stringify({
+        evidence_id: 'ev-test', entity_type: 'PLOT', entity_id: 'plot-1',
+        content_hash: 'a'.repeat(64), status: 'PENDING',
+      }), { status: 201 });
+      return new Response(JSON.stringify({ evidence_id: 'ev-test', content_hash: 'a'.repeat(64) }), { status: 201 });
+    });
+    const cleanupFile = vi.fn(async () => true);
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, {
+      readBytes: async () => new Uint8Array([1, 2, 3]), cleanupFile,
+    });
+    expect(result.uploaded).toBe(1);
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+    expect(cleanupFile).toHaveBeenCalledWith(localUri);
+  });
+
+  it('retains a shared local file while another queue row still depends on it', async () => {
+    const localUri = `file:///app/documents/evidence/evidence-${'a'.repeat(64)}.bin`;
+    const db = makeDb([
+      queuedRow({ local_uri: localUri }),
+      queuedRow({ evidence_id: 'ev-other', entity_id: 'plot-2', local_uri: localUri, status: 'FAILED' }),
+    ]);
+    global.fetch = vi.fn(async (url, options) => {
+      if (options.method === 'POST') return new Response(JSON.stringify({
+        evidence_id: 'ev-test', entity_type: 'PLOT', entity_id: 'plot-1',
+        content_hash: 'a'.repeat(64), status: 'PENDING',
+      }), { status: 201 });
+      return new Response(JSON.stringify({ evidence_id: 'ev-test', content_hash: 'a'.repeat(64) }), { status: 201 });
+    });
+    const cleanupFile = vi.fn(async () => true);
+    await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, {
+      readBytes: async () => new Uint8Array([1, 2, 3]), cleanupFile,
+    });
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+    expect(db.rows.get('ev-other').status).toBe('FAILED');
+    expect(cleanupFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps UPLOADED status when local cleanup itself fails', async () => {
+    const localUri = `file:///app/documents/evidence/evidence-${'a'.repeat(64)}.bin`;
+    const db = makeDb([queuedRow({ local_uri: localUri })]);
+    global.fetch = vi.fn(async (url, options) => {
+      if (options.method === 'POST') return new Response(JSON.stringify({
+        evidence_id: 'ev-test', entity_type: 'PLOT', entity_id: 'plot-1',
+        content_hash: 'a'.repeat(64), status: 'PENDING',
+      }), { status: 201 });
+      return new Response(JSON.stringify({ evidence_id: 'ev-test', content_hash: 'a'.repeat(64) }), { status: 201 });
+    });
+    const cleanupFile = vi.fn(async () => { throw new Error('filesystem_busy'); });
+    const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, {
+      readBytes: async () => new Uint8Array([1, 2, 3]), cleanupFile,
+    });
+    expect(result.uploaded).toBe(1);
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+    expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+
 });
