@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { db } from '../../core/database';
 import { enqueueEvidence } from '../../core/field-workflow';
 import { sha256Bytes } from '@agri-field/shared';
+import { persistEvidenceFile } from '../../core/evidence-file-storage';
 
 export default function EvidenceCaptureScreen({ demoMode = false }) {
   const navigation = useNavigation();
@@ -44,11 +45,12 @@ export default function EvidenceCaptureScreen({ demoMode = false }) {
       if (bytes.byteLength !== info.size) throw new Error('evidence_size_mismatch');
 
       const contentHash = await sha256Bytes(bytes);
+      const durableUri = await persistEvidenceFile({ sourceUri: uri, contentHash, contentLength: bytes.byteLength });
       await enqueueEvidence(db, {
         entityType,
         entityId,
         evidenceType,
-        localUri: uri,
+        localUri: durableUri,
         contentHash,
         contentLength: bytes.byteLength,
         contentType: result.assets[0].mimeType || 'image/jpeg',
