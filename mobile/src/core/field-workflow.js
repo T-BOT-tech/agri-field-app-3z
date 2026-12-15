@@ -137,6 +137,20 @@ export async function attachUploadedSurveyEvidence(db, item) {
   return { attached: true, count: byId.size, manifest };
 }
 
+function assertEvidenceServerProvenance(serverEvidence, item, { uploaded = false } = {}) {
+  if (!serverEvidence || serverEvidence.evidence_id !== item.evidence_id ||
+      String(serverEvidence.entity_type || '').toUpperCase() !== item.entity_type ||
+      String(serverEvidence.entity_id || '') !== String(item.entity_id) ||
+      String(serverEvidence.content_hash || '').toLowerCase() !== String(item.content_hash).toLowerCase()) {
+    throw new Error('evidence_server_provenance_mismatch');
+  }
+  if (uploaded && (!serverEvidence.uploaded_at ||
+      Number(serverEvidence.content_length) !== Number(item.content_length))) {
+    throw new Error('evidence_server_upload_confirmation_invalid');
+  }
+  return true;
+}
+
 export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes } = {}) {
   const token = await getAuthToken();
   const projectId = await getProjectId();
@@ -149,7 +163,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
       const metadata = await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
-      if (metadata.evidence_id !== item.evidence_id) throw new Error('evidence_id_mismatch');
+      assertEvidenceServerProvenance(metadata, item, { uploaded: Boolean(metadata.uploaded_at) });
       if (metadata.uploaded_at) {
         await attachUploadedSurveyEvidence(db, item);
         await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
@@ -158,7 +172,8 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
       }
       const bytes = await readBytes(item.local_uri);
       if (bytes.byteLength !== item.content_length) throw new Error('local_content_length_mismatch');
-      await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      const uploadResult = await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      if (!uploadResult || uploadResult.evidence_id !== item.evidence_id || String(uploadResult.content_hash || '').toLowerCase() !== String(item.content_hash).toLowerCase()) throw new Error('evidence_server_upload_confirmation_invalid');
       await attachUploadedSurveyEvidence(db, item);
       await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
       uploaded += 1;
