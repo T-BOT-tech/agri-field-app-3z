@@ -137,6 +137,20 @@ export async function attachUploadedSurveyEvidence(db, item) {
   return { attached: true, count: byId.size, manifest };
 }
 
+/** Explicit user-triggered recovery for an evidence item exhausted by automatic retries. */
+export async function retryEvidenceUpload(db, evidenceId) {
+  if (!evidenceId || typeof evidenceId !== 'string') throw new Error('evidence_retry_id_required');
+  const query = db.query('evidence_queue');
+  const item = await query.findOne({ evidence_id: evidenceId });
+  if (!item) throw new Error('evidence_retry_item_not_found');
+  if (item.status !== 'FAILED') throw new Error('evidence_retry_item_not_failed');
+  await query.update(
+    { evidence_id: evidenceId },
+    { status: 'PENDING', retry_count: 0, last_error: null, updated_at: new Date().toISOString() },
+  );
+  return { retried: true, evidence_id: evidenceId, status: 'PENDING' };
+}
+
 export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes } = {}) {
   const token = await getAuthToken();
   const projectId = await getProjectId();
@@ -144,7 +158,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
   const pending = await db.query('evidence_queue').find({ status: 'PENDING' });
   let uploaded = 0;
   for (const item of pending) {
-    if (item.retry_count >= MAX_RETRIES) continue;
+    if (item.retry_count >= MAX_RETRIES) {\n      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'FAILED', last_error: item.last_error || 'evidence_retry_limit_reached', updated_at: new Date().toISOString() });\n      continue;\n    }
     const now = new Date().toISOString();
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
@@ -164,7 +178,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
       uploaded += 1;
     } catch (error) {
       const retryCount = item.retry_count + 1;
-      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: retryCount >= MAX_RETRIES ? 'FAILED' : 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
     }
   }
   return { uploaded, deferred: false };
