@@ -123,7 +123,7 @@ describe('evidence queue lifecycle', () => {
     });
     expect(result.uploaded).toBe(1);
     expect(db.rows.get('ev-test').status).toBe('UPLOADED');
-    expect(cleanupFile).toHaveBeenCalledWith(localUri);
+    expect(cleanupFile).toHaveBeenCalledWith(localUri, 'a'.repeat(64));
   });
 
   it('retains a shared local file while another queue row still depends on it', async () => {
