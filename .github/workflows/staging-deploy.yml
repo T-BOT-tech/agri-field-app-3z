@@ -47,4 +47,5 @@ jobs:
         run: node worker/scripts/assert-staging-migration.mjs verify
 
       - name: Deploy only the isolated staging Worker
-        run: pnpm exec wrangler deploy --config worker/wrangler.staging.toml
+        working-directory: worker
+        run: pnpm exec wrangler deploy --config wrangler.staging.toml
