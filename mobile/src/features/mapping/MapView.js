@@ -511,6 +511,9 @@ export default function MapViewScreen({ route }) {
         testID="field-boundary-map"
         style={styles.map}
         mapStyle={DEVELOPMENT_MAP_STYLE}
+        // Diagnostic Android renderer fallback: MapLibre v11 defaults to GLSurfaceView.
+        // TextureView can avoid surface-composition conflicts with React Native overlays.
+        androidView="texture"
         contentInset={{ top: 72, right: 20, bottom: 180, left: 20 }}
         attribution={true}
         logo={true}
