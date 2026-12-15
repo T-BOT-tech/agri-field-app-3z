@@ -65,7 +65,7 @@ export async function removePersistedEvidenceFile(uri, expectedHash, fileSystem)
   const directory = `${fs.documentDirectory.replace(/\/$/, '')}/evidence/`;
   if (!uri.startsWith(directory)) return false;
   const fileName = uri.slice(directory.length);
-  if (!/^evidence-[a-f0-9]{64}\.bin$/i.test(fileName)) return false;
+  if (fileName !== `evidence-${expectedHash.toLowerCase()}.bin`) return false;
   const info = await fs.getInfoAsync(uri);
   if (!info.exists) return false;
   await fs.deleteAsync(uri, { idempotent: true });
