@@ -2,7 +2,7 @@ import React,{useCallback,useMemo,useState} from 'react';
 import {ActivityIndicator,FlatList,Pressable,SafeAreaView,StyleSheet,Text,View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {db} from '../../core/database';
-import {retryEvidenceUpload} from '../../core/field-workflow';
+import {processEvidenceQueue,retryEvidenceUpload} from '../../core/field-workflow';
 
 const ATTENTION=new Set(['CONFLICT','REJECTED','FAILED']);
 const LABELS={PENDING:'Waiting to sync',PROCESSING:'Syncing',RECEIVED:'Received by server',CONFLICT:'Conflict review required',REJECTED:'Rejected · correction required',FAILED:'Retry or support required',SYNCED:'Server confirmed',UPLOADING:'Uploading evidence',UPLOADED:'Evidence uploaded'};
@@ -13,7 +13,7 @@ function errorLabel(item){if(item.last_error==='server_version_restored')return 
 export default function LocalQueueScreen({navigation}){
  const [items,setItems]=useState([]),[evidence,setEvidence]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const load=useCallback(async()=>{try{setError('');const [a,b]=await Promise.all([db.query('sync_queue').find(),db.query('evidence_queue').find()]);setItems(a);setEvidence(b);}catch(e){setError(String(e?.message||e));}finally{setLoading(false);}},[]);
- const retryEvidence=useCallback(async evidenceId=>{try{await retryEvidenceUpload(db,evidenceId);await load();}catch(e){setError(String(e?.message||e));}},[load]);
+ const retryEvidence=useCallback(async evidenceId=>{try{await retryEvidenceUpload(db,evidenceId);await processEvidenceQueue(db);await load();}catch(e){setError(String(e?.message||e));}},[load]);
  useFocusEffect(useCallback(()=>{void load();},[load]));
  const counts=useMemo(()=>({pending:items.filter(x=>['PENDING','PROCESSING','RECEIVED'].includes(x.status)).length,attention:items.filter(isAttention).length,synced:items.filter(x=>x.status==='SYNCED').length,evidencePending:evidence.filter(x=>x.status!=='UPLOADED').length}),[items,evidence]);
  const rows=[...items.map(x=>({...x,kind:'Record'})),...evidence.map(x=>({...x,queue_id:x.evidence_id,entity_type:'EVIDENCE',entity_id:x.entity_id,kind:'Evidence'}))].sort((a,b)=>String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||'')));
