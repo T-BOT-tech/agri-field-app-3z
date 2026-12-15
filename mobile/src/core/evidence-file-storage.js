@@ -1,6 +1,16 @@
+import { sha256Bytes } from '@agri-field/shared';
+
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
-export async function persistEvidenceFile({ sourceUri, contentHash, contentLength, fileSystem }) {
+async function hashStoredFile(uri, fs) {
+  const encoded = await fs.readAsStringAsync(uri, { encoding: fs.EncodingType.Base64 });
+  const binary = globalThis.atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return sha256Bytes(bytes);
+}
+
+export async function persistEvidenceFile({ sourceUri, contentHash, contentLength, fileSystem, hashFile = hashStoredFile }) {
   if (!sourceUri || typeof sourceUri !== 'string' ||
       typeof contentHash !== 'string' || !SHA256_RE.test(contentHash) ||
       !Number.isSafeInteger(contentLength) || contentLength < 1) {
@@ -17,11 +27,15 @@ export async function persistEvidenceFile({ sourceUri, contentHash, contentLengt
   }
 
   // Content-addressed, app-owned storage makes queue references independent
-  // of the camera/cache URI returned by ImagePicker.
-  const destinationUri = `${directory}evidence-${contentHash.toLowerCase()}.bin`;
+  // of the camera/cache URI returned by ImagePicker. Verify bytes, not just
+  // file size, before reusing an existing object.
+  const expectedHash = contentHash.toLowerCase();
+  const destinationUri = `${directory}evidence-${expectedHash}.bin`;
   const existing = await fs.getInfoAsync(destinationUri, { size: true });
   if (existing.exists) {
-    if (existing.size === contentLength) return destinationUri;
+    if (existing.size === contentLength && String(await hashFile(destinationUri, fs)).toLowerCase() === expectedHash) {
+      return destinationUri;
+    }
     await fs.deleteAsync(destinationUri, { idempotent: true });
   }
 
@@ -30,6 +44,11 @@ export async function persistEvidenceFile({ sourceUri, contentHash, contentLengt
   if (!copied.exists || copied.size !== contentLength) {
     await fs.deleteAsync(destinationUri, { idempotent: true }).catch(() => {});
     throw new Error('evidence_persistent_copy_size_mismatch');
+  }
+  const copiedHash = String(await hashFile(destinationUri, fs)).toLowerCase();
+  if (copiedHash !== expectedHash) {
+    await fs.deleteAsync(destinationUri, { idempotent: true }).catch(() => {});
+    throw new Error('evidence_persistent_copy_hash_mismatch');
   }
   return destinationUri;
 }
