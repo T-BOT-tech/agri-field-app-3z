@@ -43,6 +43,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Validate D1 migration compatibility
         run: pnpm run test:migrations
+      - name: Validate isolated staging Wrangler configuration without deployment
+        working-directory: worker
+        run: pnpm exec wrangler deploy --dry-run --config wrangler.staging.toml
       - name: Validate Wrangler local D1 migration flow
         run: pnpm run test:d1:migrations
       - name: Validate isolated D1 runtime integrity
