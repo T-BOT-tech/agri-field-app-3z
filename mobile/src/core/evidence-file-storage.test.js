@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { persistEvidenceFile } from './evidence-file-storage';
+import { persistEvidenceFile, removePersistedEvidenceFile } from './evidence-file-storage';
 
 function fakeFileSystem(initial = {}) {
   const files = new Map(Object.entries(initial));
@@ -72,4 +72,23 @@ describe('persistEvidenceFile', () => {
     expect(files.has(`file:///app/documents/evidence/evidence-${hash}.bin`)).toBe(false);
   });
 
+});
+
+
+describe('removePersistedEvidenceFile', () => {
+  it('deletes only a content-addressed file inside the app evidence directory', async () => {
+    const uri = `file:///app/documents/evidence/evidence-${hash}.bin`;
+    const { fs, files } = fakeFileSystem({ [uri]: { size: 123 } });
+    await expect(removePersistedEvidenceFile(uri, fs)).resolves.toBe(true);
+    expect(files.has(uri)).toBe(false);
+    expect(fs.deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
+  });
+
+  it('refuses to delete picker cache files or arbitrary paths', async () => {
+    const { fs, files } = fakeFileSystem({ 'file:///cache/camera.jpg': { size: 123 } });
+    await expect(removePersistedEvidenceFile('file:///cache/camera.jpg', fs)).resolves.toBe(false);
+    await expect(removePersistedEvidenceFile('file:///app/documents/evidence/other-file.bin', fs)).resolves.toBe(false);
+    expect(files.has('file:///cache/camera.jpg')).toBe(true);
+    expect(fs.deleteAsync).not.toHaveBeenCalled();
+  });
 });
