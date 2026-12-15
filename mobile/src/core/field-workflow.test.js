@@ -47,8 +47,8 @@ describe('field evidence workflow', () => {
     const queued = await enqueueEvidence(db, { entityType: 'PLOT', entityId: 'plot-1', evidenceType: 'PHOTO', localUri: 'file:///plot.jpg', contentHash: 'a'.repeat(64), contentLength: 3, contentType: 'image/jpeg', fileName: 'plot.jpg' });
     expect(queued.status).toBe('PENDING');
     global.fetch = vi.fn(async (url) => {
-      if (String(url).endsWith('/api/v1/evidence')) return new Response(JSON.stringify({ evidence_id: queued.evidence_id, status: 'PENDING' }), { status: 201 });
-      return new Response(JSON.stringify({ evidence_id: queued.evidence_id }), { status: 201 });
+      if (String(url).endsWith('/api/v1/evidence')) return new Response(JSON.stringify({ evidence_id: queued.evidence_id, entity_type: 'PLOT', entity_id: 'plot-1', content_hash: 'a'.repeat(64), status: 'PENDING' }), { status: 201 });
+      return new Response(JSON.stringify({ evidence_id: queued.evidence_id, content_hash: 'a'.repeat(64) }), { status: 201 });
     });
     const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
     expect(result.uploaded).toBe(1);
@@ -140,7 +140,7 @@ describe('field evidence workflow', () => {
       },
     }) };
     global.fetch = vi.fn(async () => new Response(JSON.stringify({
-      evidence_id: item.evidence_id, uploaded_at: '2026-12-01T10:05:00.000Z', status: 'PENDING',
+      evidence_id: item.evidence_id, entity_type: 'SURVEY', entity_id: 'survey-recovered', content_hash: item.content_hash, content_length: item.content_length, uploaded_at: '2026-12-01T10:05:00.000Z', status: 'PENDING',
     }), { status: 200 }));
     const readBytes = vi.fn();
 
