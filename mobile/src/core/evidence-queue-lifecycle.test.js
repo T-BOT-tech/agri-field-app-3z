@@ -40,7 +40,7 @@ describe('evidence queue lifecycle', () => {
   });
 
   it('rejects the same evidence hash when it is already assigned to a different record', async () => {
-    const db = makeDb([queuedRow()]);
+    const db = makeDb([queuedRow({ evidence_id: `ev_${'a'.repeat(64)}` })]);
     await expect(enqueueEvidence(db, {
       entityType: 'FARMER',
       entityId: 'farmer-2',
@@ -51,7 +51,7 @@ describe('evidence queue lifecycle', () => {
       contentType: 'image/jpeg',
     })).rejects.toThrow('evidence_content_already_assigned_to_different_record');
     expect(db.rows.size).toBe(1);
-    expect(db.rows.get('ev-test').entity_id).toBe('plot-1');
+    expect(db.rows.get(`ev_${'a'.repeat(64)}`).entity_id).toBe('plot-1');
   });
 
   it('returns a failed upload to PENDING with an incremented retry count', async () => {
