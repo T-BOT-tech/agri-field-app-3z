@@ -639,9 +639,12 @@ Sources:
 
 ### 13.11.6 Development and institutional monitoring platforms
 
-AfDB's Ghana RASME announcement describes a remote appraisal, supervision, monitoring and evaluation platform that uses georeferenced field data, photos, videos, maps, smartphones/tablets, drones and satellite imagery across sectors including agriculture, transport, energy, water and social development. This is evidence that institutional monitoring platforms are an active investment area; it is not evidence that Agri Field has a procurement advantage or that the platform is a direct product competitor.
+AfDB's RASME (Remote Appraisal, Supervision, Monitoring and Evaluation) is an institutional project-supervision and M&E capability already used in Ethiopia. The AfDB Ethiopia Country Office reported refresher training in December 2025 for project implementation staff, including transport and agriculture projects, and described mobile/offline data collection, questionnaire design, field data and integration with internal and government M&E platforms. AfDB's Ghana 2 July 2026 announcement describes georeferenced field data, photos, videos and maps captured through smartphones, tablets, drones and satellite imagery. Importantly, an AfDB procurement document describes RASME as based on KoboToolbox, with a customized/private server, Kobo interface customization, structured digital data, GPS, timestamps, media and integration with corporate and external systems. Therefore, RASME is not simply an independent proprietary competitor: it demonstrates that an institution can assemble a governed monitoring solution around an existing field-data platform and specialist deployment/support. This strengthens the case for Agri Field to differentiate through complete operational workflows, domain-owned records, offline reliability, evidence/review lifecycle and integrations—not merely forms, geotags and dashboards.
 
-Source: African Development Bank, RASME announcement, 2 July 2026: https://www.afdb.org/en/news-and-events/press-releases/african-development-bank-launches-rasme-platform-strengthen-project-supervision-and-development-impact-85741 (verify exact canonical article URL and current platform status before external citation or sales use).
+Sources:
+- AfDB Ethiopia RASME refresher training, 16 December 2025: https://www.afdb.org/en/news-and-events/ethiopia-country-office-holds-rasme-refresher-training-improve-project-monitoring-89721
+- AfDB Ghana RASME launch, 2 July 2026: https://www.afdb.org/en/news-and-events/press-releases/ghana-african-development-bank-launches-digital-monitoring-platform-strengthen-project-supervision-95162
+- AfDB RASME website development/maintenance EOI and terms of reference, including the KoboToolbox-based architecture: https://www.afdb.org/sites/default/files/eoi_-_consulting_firms_-_development_and_maintenance_of_the_rasme_website.pdf
 
 ### 13.11.7 Competitive landscape interpretation
 
