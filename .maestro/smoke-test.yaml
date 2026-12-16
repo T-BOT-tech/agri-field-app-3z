@@ -98,6 +98,11 @@ appId: com.africhain.agrifieldapp
     id: farmers-add-button
 - tapOn: "Preferred name *"
 - inputText: "Smoke Test Farmer"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Locality / village (optional)"
+    direction: DOWN
+    timeout: 15000
 - tapOn: "Locality / village (optional)"
 - inputText: "Smoke Test Kebele"
 - hideKeyboard
@@ -116,6 +121,11 @@ appId: com.africhain.agrifieldapp
     id: farmers-add-button
 - tapOn: "Preferred name *"
 - inputText: "Smoke Test Farmer"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Locality / village (optional)"
+    direction: DOWN
+    timeout: 15000
 - tapOn: "Locality / village (optional)"
 - inputText: "Smoke Test Kebele"
 - hideKeyboard
