@@ -187,6 +187,7 @@ Introduce additional sectors and operating models, richer intelligence, advanced
 | P5 — Country expansion | Country packs, localization, units, data requirements, integrations and operational readiness | Ethiopia is the first commercial beachhead; assess selected African markets in parallel, but launch each only with validated demand, local operating capacity and compliance readiness |
 | P6 — Agricultural intelligence | Quality indicators, crop monitoring, advisory, model-assisted insights with human review | Depends on reliable, governed field data |
 | P7 — Integrations and ecosystem | Versioned APIs, webhooks, external system adapters and partner capabilities | Only with clear domain ownership and customer use cases |
+| P8 — Buyer Intelligence and Origin Evidence | Supplier-controlled Farm Passport, provenance-backed buyer disclosures, evidence room and controlled reports | Deferred until reliable farm/plot/evidence foundations, authorization, legal/residency review and buyer demand validation |
 
 Avoid premature full logistics, inventory/accounting, continuous GPS tracking, complex role matrices, multi-industry dashboards, elaborate billing and generalized analytics.
 
@@ -451,3 +452,20 @@ This section formalizes the platform direction while preserving the existing agr
 ### 14.9 Capability and domain architecture blueprint
 
 The repository-level actual-versus-target mapping, module ownership boundaries, conceptual execution/API contracts, delivery sequence and reuse acceptance tests are maintained in [`REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md`](./REUSABLE_FIELD_PLATFORM_CAPABILITY_AND_DOMAIN_ARCHITECTURE.md). That blueprint is subordinate to this master plan and must be refreshed against the active branch before implementation; it does not authorize schema or production changes.
+
+
+## 15. Buyer Intelligence and Origin Evidence — proposed, deferred capability
+
+Buyer Intelligence and Origin Evidence is a presentation, disclosure and workflow capability composed over existing Farm/Plot, Field Operations, Evidence and versioned Intelligence domains. **Farm Passport is a governed buyer-facing read model, not a second canonical farm database or evidence authority.**
+
+- Supplier organizations select and approve farms, facts, evidence, buyer, purpose, exact scope and disclosure validity.
+- Buyer organizations receive only the approved scope through a primarily web-based experience. Buyer membership never implies field-project access.
+- The Worker enforces buyer organization, supplier approval, exact farm/record/field scope, purpose, expiry, revocation and audit server-side.
+- Every disclosed fact retains source, responsible organization, timestamps, status, method/version where applicable, evidence references and limitations.
+- Public discovery, buyer-approved disclosure and restricted information remain separate visibility classes.
+- Original evidence and integrity references are preserved; watermarks, redactions and reports are derivatives linked to originals.
+- Data residency and cross-border disclosure are policy gates across the full processing chain.
+- Do not claim EUDR compliance, certification, carbon stocks, carbon-credit eligibility, land title, exportable supply or complete chain-of-custody from a Farm Passport alone.
+- Supplier disclosure and buyer portal surfaces remain outside the Release 1 field-agent mobile critical path.
+
+**Exit gate:** do not implement external buyer access until stable farm/plot identity, evidence provenance, scoped authorization, expiry/revocation, audit, legal/data-flow review and real buyer workflow validation pass. See [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md). This does not alter Release 1 acceptance criteria.
