@@ -53,6 +53,39 @@ describe('work operations API', () => {
     expect(await response.json()).toEqual({ error: 'project_id_required' });
   });
 
+  it('returns project-scoped Work capabilities for a manager', async () => {
+    const env = makeEnv({ projectRole: 'MANAGER' });
+    const target = url('/api/v1/work/capabilities?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      role: 'MANAGER', canManageAssignments: true,
+      canReviewSubmissions: true, canViewTeamAssignments: true,
+    });
+  });
+
+  it('keeps reviewer review access while withholding assignment management', async () => {
+    const env = makeEnv({ projectRole: 'REVIEWER' });
+    const target = url('/api/v1/work/capabilities?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      role: 'REVIEWER', canManageAssignments: false,
+      canReviewSubmissions: true, canViewTeamAssignments: true,
+    });
+  });
+
+  it('does not grant Work capabilities to a viewer beyond read-only own access', async () => {
+    const env = makeEnv({ projectRole: 'VIEWER' });
+    const target = url('/api/v1/work/capabilities?project_id=project-1');
+    const response = await handleWorkOperationsApi(request('GET', target.pathname + target.search), env, context, target);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      role: 'VIEWER', canManageAssignments: false,
+      canReviewSubmissions: false, canViewTeamAssignments: false,
+    });
+  });
+
   it('returns only active assignable project members and display-safe fields', async () => {
     const env = makeEnv({ teamMembers: [
       { user_id: 'agent-1', name: 'Aster Bekele', role: 'FIELD_AGENT' },
