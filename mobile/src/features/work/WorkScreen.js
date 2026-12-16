@@ -14,7 +14,7 @@ const statusLabel={ASSIGNED:'Assigned',IN_PROGRESS:'In progress',SUBMITTED:'Awai
 function Pill({children,tone='neutral'}){const palette=tone==='warning'?{c:colors.warning,b:colors.warningTint}:tone==='danger'?{c:colors.danger,b:colors.dangerTint}:tone==='brand'?{c:colors.brand,b:colors.brandTint}:{c:colors.inkMuted,b:colors.surfaceMuted};return <View style={[styles.pill,{backgroundColor:palette.b}]}><Text style={[styles.pillText,{color:palette.c}]}>{children}</Text></View>;}
 function AssignmentCard({item,onPress}){return <Pressable onPress={onPress} accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Text style={styles.id}>{item.assignment_id}</Text><Pill tone={item.priority==='HIGH'||item.priority==='URGENT'?'warning':'neutral'}>{item.priority||'NORMAL'}</Pill></View><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.customer}>{item.description||'Field assignment'}</Text><View style={styles.cardBottom}><Text style={styles.progress}>{statusLabel[item.status]||item.status}</Text><Pill tone={item.status==='RETURNED'?'danger':item.status==='SUBMITTED'?'brand':'neutral'}>{statusLabel[item.status]||item.status}</Pill></View></Pressable>;}
 
-function Detail({item,demoMode,onBack}){
+function Detail({item,demoMode,onBack,canReviewSubmissions=false}){
  const [records,setRecords]=useState({activities:[],submissions:[],outbox:[]});
  const [references,setReferences]=useState({farmers:[],farms:[],plots:[],surveys:[],evidence:[]});
  const [linked,setLinked]=useState({farmerId:item.related_farmer_id||'',farmId:item.related_farm_id||'',plotId:item.related_plot_id||'',surveyId:'',evidenceIds:[]});
@@ -88,7 +88,7 @@ function Detail({item,demoMode,onBack}){
    <Text style={styles.sectionTitle}>Submission lifecycle</Text>
    {records.submissions.map(s=><View key={s.submission_id} style={styles.activityRow}><Text style={styles.activityText}>Submission · {s.submission_id}</Text><Pill>{s.sync_status}</Pill></View>)}
    {['IN_PROGRESS','RETURNED'].includes(item.status)&&records.activities.length>0&&<View style={styles.editor}><TextInput value={summary} onChangeText={setSummary} placeholder="Submission summary (optional)" placeholderTextColor={colors.inkSoft} multiline style={[styles.input,styles.multiline]}/><Pressable disabled={busy} onPress={submit} style={[styles.primary,busy&&styles.disabled]}><Text style={styles.primaryText}>Review and submit work</Text></Pressable></View>}
-   {serverSubmissions.length>0&&<View style={styles.editor}><Text style={styles.sectionTitle}>Submission and review history</Text>{serverSubmissions.map(s=><View key={s.submission_id} style={styles.activityRow}><Text style={styles.activityText}>Submission · {s.submission_id}</Text><Pill tone={s.status==='ACCEPTED'?'brand':s.status==='RETURNED'?'danger':'warning'}>{s.status}</Pill>{(s.review_decisions||[]).map(d=><View key={d.decision_id} style={styles.linked}><Text style={styles.hint}>{d.decision} · {d.reviewer_id} · {d.decided_at}</Text>{!!d.reason&&<Text style={styles.hint}>Reason: {d.reason}</Text>}</View>)}</View>)}{serverSubmissions.some(s=>s.status==='SUBMITTED')&&<><Text style={styles.sectionTitle}>Supervisor review</Text><TextInput value={returnReason} onChangeText={setReturnReason} placeholder="Reason required when returning" placeholderTextColor={colors.inkSoft} style={styles.input}/><View style={styles.actionRow}><Pressable disabled={busy} onPress={()=>review('ACCEPT')} style={styles.primary}><Text style={styles.primaryText}>Accept</Text></Pressable><Pressable disabled={busy||!returnReason.trim()} onPress={()=>review('RETURN')} style={styles.secondary}><Text style={styles.secondaryText}>Return with reason</Text></Pressable></View></>}</View>}
+   {serverSubmissions.length>0&&<View style={styles.editor}><Text style={styles.sectionTitle}>Submission and review history</Text>{serverSubmissions.map(s=><View key={s.submission_id} style={styles.activityRow}><Text style={styles.activityText}>Submission · {s.submission_id}</Text><Pill tone={s.status==='ACCEPTED'?'brand':s.status==='RETURNED'?'danger':'warning'}>{s.status}</Pill>{(s.review_decisions||[]).map(d=><View key={d.decision_id} style={styles.linked}><Text style={styles.hint}>{d.decision} · {d.reviewer_id} · {d.decided_at}</Text>{!!d.reason&&<Text style={styles.hint}>Reason: {d.reason}</Text>}</View>)}</View>)}{serverSubmissions.some(s=>s.status==='SUBMITTED')&&canReviewSubmissions&&<><Text style={styles.sectionTitle}>Supervisor review</Text><TextInput value={returnReason} onChangeText={setReturnReason} placeholder="Reason required when returning" placeholderTextColor={colors.inkSoft} style={styles.input}/><View style={styles.actionRow}><Pressable disabled={busy} onPress={()=>review('ACCEPT')} style={styles.primary}><Text style={styles.primaryText}>Accept</Text></Pressable><Pressable disabled={busy||!returnReason.trim()} onPress={()=>review('RETURN')} style={styles.secondary}><Text style={styles.secondaryText}>Return with reason</Text></Pressable></View></>}</View>}
    <View style={styles.syncNote}><Text style={styles.hint}>{pending} Work {pending===1?'item':'items'} waiting for sync. Saved field activities remain on this device while offline.</Text></View>
    {!!message&&<Text style={styles.result}>{message}</Text>}
    {busy&&<ActivityIndicator color={colors.brand}/>}
@@ -117,16 +117,17 @@ export default function WorkScreen({demoMode=false}){
  },[demoMode]);
  useEffect(()=>{void load();const timer=setInterval(()=>{void syncWorkOutbox().then(load).catch(()=>{});},30000);return()=>clearInterval(timer);},[load]);
  useEffect(()=>{
-  if(demoMode||view!=='Team & Review')return;
-  let active=true;setTeamMembersLoading(true);
-  getWorkCapabilities().then(async value=>{
-   if(!active)return;
-   setCapabilities(value);
-   if(!value.canManageAssignments){setTeamMembers([]);return [];}
-   return listWorkTeamMembers();
-  }).then(rows=>{if(active&&Array.isArray(rows))setTeamMembers(rows);}).catch(e=>{if(active)setError(e.message||'Work permissions are unavailable.');}).finally(()=>{if(active)setTeamMembersLoading(false);});
+  if(demoMode)return;
+  let active=true;
+  getWorkCapabilities().then(value=>{if(active)setCapabilities(value);}).catch(e=>{if(active)setError(e.message||'Work permissions are unavailable.');});
   return()=>{active=false;};
- },[demoMode,view]);
+ },[demoMode]);
+ useEffect(()=>{
+  if(demoMode||view!=='Team & Review'||!capabilities.canManageAssignments){setTeamMembers([]);setTeamMembersLoading(false);return;}
+  let active=true;setTeamMembersLoading(true);
+  listWorkTeamMembers().then(rows=>{if(active)setTeamMembers(rows);}).catch(e=>{if(active)setError(e.message||'Team member directory is unavailable.');}).finally(()=>{if(active)setTeamMembersLoading(false);});
+  return()=>{active=false;};
+ },[demoMode,view,capabilities.canManageAssignments]);
  const createAssignment=useCallback(async()=>{
   if(!newAssignee.trim()||!newTitle.trim())return;
   setError('');
@@ -142,7 +143,7 @@ export default function WorkScreen({demoMode=false}){
   if(view==='Team & Review')return assignments;
   return assignments.filter(x=>['ASSIGNED','IN_PROGRESS','RETURNED'].includes(x.status));
  },[assignments,view]);
- if(selected)return <Detail item={selected} demoMode={demoMode} onBack={()=>{setSelected(null);void load();}}/>;
+ if(selected)return <Detail item={selected} demoMode={demoMode} canReviewSubmissions={capabilities.canReviewSubmissions} onBack={()=>{setSelected(null);void load();}}/>;
  return <ScrollView testID="screen-work" style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
   <View style={styles.heading}><View style={{flex:1}}><Text style={styles.eyebrow}>FIELD EXECUTION</Text><Text style={styles.title}>Work</Text><Text style={styles.subtitle}>Assignments, activities, progress and submissions in one operational flow.</Text></View><View style={styles.workIcon}><Text style={styles.workIconText}>▣</Text></View></View>
   {demoMode&&<View style={styles.notice}><Text style={styles.noticeTitle}>Experience preview · sample assignments</Text><Text style={styles.noticeText}>Sample assignments illustrate the workflow. Sign in to manage live assignments, field activities and submissions.</Text></View>}
