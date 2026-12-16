@@ -179,7 +179,7 @@ async function cleanupPreviouslyUploadedEvidenceFiles(db, cleanupFile) {
       visitedUris.add(item.local_uri);
       const references = await db.query('evidence_queue').find({ local_uri: item.local_uri });
       if (references.length && references.every(row => row.status === 'UPLOADED')) {
-        await cleanupFile(item.local_uri, item.content_hash).catch?.(() => false);
+        await Promise.resolve(cleanupFile(item.local_uri, item.content_hash)).catch(() => false);
       }
     }
   } catch {
