@@ -242,3 +242,135 @@ Build for independence and interoperability. Keep the architecture modular and p
 10. Reassess pricing only after real quotes, delivery costs, procurement feedback and payment evidence.
 
 **Decision rule:** invest next in the commercial workflow that has a named customer, budget owner, bounded use case and evidence of willingness to pay. Keep broader platform capabilities designed for reuse, but defer their implementation until a real deployment or partner requires them.
+
+## 12. Customer problem, deliverable and revenue validation blueprint
+
+This section converts the commercial thesis into testable offers. It is a validation and delivery contract, not a claim that demand, pricing or the listed capabilities have already been proven.
+
+### 12.1 Evidence labels
+
+Use these labels in sales notes, pilot reports and product decisions:
+
+- **Observed sector/system fact:** supported by a named public source or directly inspected system.
+- **Repository fact:** verified in the current code/schema at a stated commit or branch.
+- **Customer-reported:** stated by a named customer role; record date, organization type and exact workflow.
+- **Measured pilot result:** observed during a scoped delivery with method, sample and limitations.
+- **Hypothesis:** plausible problem, buyer, benefit, price basis or channel not yet validated.
+- **Decision:** explicitly adopted product or commercial choice.
+
+Never convert a policy requirement, public-sector programme, letter of interest, interview opinion, demo usage or free pilot into evidence of willingness to pay. Record separately: problem confirmation, budget ownership, procurement route, signed commitment, invoice, cash received, acceptance and repeat purchase.
+
+### 12.2 Evidence-led market position: complement, do not duplicate
+
+Public Ethiopian coffee-sector material describes ongoing national work on digital traceability, geospatial farm/plot information, data quality, interoperability and sustainable data management. ECTA's Coffee Marketing Information Management System (CMIMS) and the ECTMS public portal also describe official coffee marketing, warehouse, export and traceability workflows. This is a strong reason to map the existing system landscape before proposing another registry or compliance portal.
+
+Commercial implication: Agri Field should initially sell the operational work that organizations still need to commission, execute, verify and maintain around their own supplier networks—field campaigns, offline capture, profile/plot data readiness, evidence review, exception resolution and customer-specific reporting—then exchange authorized data with official or customer systems where technically and legally supported. Do not claim that these activities replace CMIMS, ECTMS, MIMS+, NRLAIS or any government authority. The exact deployed interfaces, authoritative fields, operating coverage and integration permissions must be confirmed with the relevant system owners.
+
+Sources to re-check during each implementation:
+- European Union Delegation to Ethiopia, “From Beans to Cups: Strengthening Coffee Value Chains for Ethiopian and EU Markets” (28 October 2026): https://www.eeas.europa.eu/delegations/ethiopia_en
+- Agricultural Transformation Institute (ATI), coffee traceability stakeholder consultation (13 June 2026): https://www.ati.gov.et/
+- Ethiopian Coffee and Tea Authority, CMIMS materials and user guidance: https://cmims.ecta.gov.et/
+- ECTMS public portal: https://ectms.ecta.gov.et/
+- UNIDO, Ethiopia Coffee Value Chain Analysis (2025): https://www.unido.org/
+
+These links are discovery references, not a substitute for system-owner confirmation. Before quoting a specific programme, system capability or regulatory deadline, verify the current official page and date. EUDR-related information support must not be marketed as legal compliance, certification or a substitute for an operator's due diligence.
+
+### 12.3 Offers expressed as customer problems and accepted outputs
+
+| Offer to validate | Customer problem to establish | Tangible deliverable | Minimum acceptance evidence | Current repository position |
+|---|---|---|---|---|
+| Farm & Plot Data Readiness | Supplier/farm/plot records are incomplete, inconsistent, duplicated, stale or difficult to use in an existing workflow | Agreed cohort register; farm/plot records; mapped geometry with source/accuracy status; geotagged evidence; missing-data and exception register; reviewed export | Agreed coverage denominator; required-field completeness; duplicate review disposition; geometry/evidence checks; customer sign-off on exceptions and export | Farmers/plots and geospatial operations exist in the Worker/schema; evidence API exists. A complete managed campaign, quality acceptance workflow and buyer-ready export are not established by those primitives alone. |
+| Managed Field Operations | Distributed field visits and programme activities are difficult to assign, monitor, evidence and review | Configured campaign; assignment and completion register; visit/survey records; evidence package; unresolved exceptions; supervisor-reviewed report | Assignment completion rules; required evidence; sync/restart checks; supervisor decisions; exception closure or explicit carry-forward; accepted report | Project-scoped operational and evidence APIs exist. End-to-end reliability and the complete commercial service must be verified in pilot. |
+| Origin Evidence Preparation | Supplier repeatedly assembles farm-origin facts and evidence for customers | Supplier-approved portfolio; provenance/completeness report; selected evidence package; field-level disclosure manifest | Supplier approval; every fact has source/status/date; every attachment has lineage; restricted fields excluded; recipient/purpose/expiry recorded | Evidence metadata/review foundation exists, but buyer-to-supplier relationship, disclosure grant and buyer authorization workflow are not evidenced in the current schema inspection. |
+| Buyer Sourcing Intelligence | Buyer needs comparable, permissioned origin information to shortlist suppliers or request clarifications | Scoped portfolio view; origin map; comparison; evidence gaps/freshness report; request/response history; authorized export | Buyer organization and purpose authorized; same definitions/periods used for comparison; unknowns visible; export matches disclosure scope; access expiry/revocation tested | No complete external buyer workspace or disclosure authorization model was found in the inspected schema/API. Deferred; do not expose project APIs as a shortcut. |
+| Production & Supply Intelligence | Sourcing teams cannot reconcile field production information with actual collection, grading, processing and available lots | Period-specific harvest/collection/weight/grade/processing records; reconciled lot relationships; discrepancy and availability report | Source and time period recorded; actual vs estimate separated; unit conversions controlled; lot/quantity reconciliation signed off by responsible operator | Existing survey fields include estimated yield and actual harvest, but this is not a complete collection/warehouse/grade/lot or exportable-supply ledger. Build only after a named customer validates the workflow. |
+| Programme Results & Field Verification | Implementers need evidence that contracted field activities occurred and exceptions were followed up | Georeferenced activity register; reviewed observations; evidence index; coverage and exception report; outcome measures only where a valid method exists | Sampling/coverage method; location/time provenance; supervisor review; limitations; distinction between activity evidence and outcome evidence | Assignments, surveys and evidence provide a starting foundation; programme-specific indicators, sampling and M&E acceptance must be configured and validated per contract. |
+
+A customer may buy a managed result without buying a new software subscription. Conversely, a subscription is justified only when the organization repeatedly uses the operational capability and receives continuing value. Quote each line as a defined deliverable/service; do not disguise fieldwork or data preparation as a generic SaaS fee.
+
+### 12.4 Pilot contract: define acceptance before fieldwork
+
+Every paid pilot must have a short statement of work with:
+
+1. **Sponsor and payer:** named organization, accountable budget owner, procurement contact and authorized signatory.
+2. **Problem baseline:** current workflow, tools, staff effort, time, error/rework, reporting delay and current expenditure where measurable.
+3. **Cohort and scope:** geography, commodity, supplier/farm cohort, projects, agents, visit types, period and exclusions.
+4. **Data rights and safeguards:** controller/processor roles to be assessed, purpose, lawful basis, notices/consent where required, permitted fields, retention, disclosure, hosting/transfer review and incident route.
+5. **Delivery method:** onboarding, field protocol, quality checks, supervisor review, exception handling and customer responsibilities.
+6. **Acceptance schedule:** denominators, mandatory fields, evidence requirements, geometry tolerance/source, duplicate handling, review states, export format and sign-off owner.
+7. **Commercial terms:** fixed or milestone-based fee, payment dates, taxes/expenses, change control and what is explicitly out of scope.
+8. **Measurement:** baseline and post-pilot time/cost/quality measures; distinguish observed data from estimates and customer-reported outcomes.
+9. **Closeout:** accepted outputs, rejected/exception records, handover, deletion/retention actions, lessons, renewal decision and permission for any case study.
+
+Do not charge solely per “accepted farm” until both parties define what counts as a farm, how duplicates/absent farmers/disputed boundaries are treated, who bears field revisit cost and whether acceptance is within Agri Field's control. Prefer a bounded campaign fee plus clearly defined milestones until unit economics are measured.
+
+### 12.5 Revenue and delivery economics
+
+For every pilot, calculate separately:
+
+- Revenue contracted, invoiced and cash received.
+- Field-agent days and travel/per diem.
+- Supervisor, onboarding, configuration and customer-support hours.
+- Mapping, data cleaning, duplicate resolution and re-visit effort.
+- Device/connectivity and evidence storage/transfer costs.
+- Integration, reporting and export effort.
+- Rework, rejected records, exceptions and customer-caused delay.
+- Gross contribution and gross margin by offer; recurring revenue and renewal are separate measures.
+
+A pilot is commercially promising only if the customer accepts the defined output, payment is received according to terms, delivery economics are understood, and the customer has a credible repeat requirement. A technically successful but loss-making pilot is learning, not yet a scalable business.
+
+### 12.6 Customer discovery sequence and pass/fail gates
+
+Run discovery against actual named organizations; record evidence rather than filling this table with assumed answers.
+
+| Test | Required question/evidence | Pass condition | If it fails |
+|---|---|---|---|
+| Problem | Show the current register, field process, report or workaround (with permission). What fails and how often? | A recurring, costly or consequential problem is evidenced | Do not build the proposed workflow; test another problem |
+| User and buyer | Who performs the work, who owns the result, who approves purchase and who pays? | Roles and decision path are named | Do not infer the field user is the buyer |
+| Existing alternatives | Which national system, ERP, spreadsheet, service provider or internal team is used? What remains unresolved? | A specific complementary gap is identified | Integrate, partner or stop; do not duplicate |
+| Budget | Which budget line can pay, who controls it, and what procurement steps apply? | Budget owner confirms a feasible paid route | Treat interest as unqualified |
+| Deliverable | What output will the customer accept, in what format and by what date? | Measurable acceptance criteria signed before work | Do not start an open-ended pilot |
+| Payment | Will the customer sign and pay for the scoped pilot? | Contract/PO and payment evidence | No willingness-to-pay claim |
+| Delivery | Can the team meet acceptance with reliable field, sync, evidence and review workflows? | Accepted delivery with measured cost and exceptions | Fix reliability/process before scaling |
+| Repeatability | Will the same customer renew or another organization buy the same bounded offer? | Repeat paid use without a bespoke fork | Reassess segment, packaging and platform leverage |
+
+Recommended initial discovery targets are one Ethiopian coffee exporter/processor or aggregator with a real supplier portfolio, one field programme/implementer with a funded monitoring scope, and—only for the deferred buyer offer—one supplier plus one actual international buyer. These are target profiles, not claims that such customers have agreed to participate.
+
+### 12.7 Product capability gates and implementation boundaries
+
+Before converting an offer into implementation tickets, map each required workflow to an authoritative domain, API, schema, UI, offline behavior, authorization rule, evidence lineage and test. The current repository inspection found:
+
+- Worker operational resources for farmers, plots and surveys are project-scoped and require project access.
+- Evidence API supports evidence metadata and project-scoped read/write/review operations.
+- Existing schema includes organizations, projects, memberships, farmers, plots and surveys.
+- The inspected schema/API did not establish an external buyer organization relationship, supplier approval, field-level disclosure grant, purpose/expiry/revocation model, buyer request workflow or production/lot reconciliation domain.
+- The web plots view contains EUDR risk labels (PASS, WARNING, FAIL, UNKNOWN) presented as compliance-oriented statuses. These must not be interpreted or marketed as an official EUDR determination. Product wording and logic require a separately reviewed correction before external commercial use.
+- The farmers web page was observed to use mock data in the inspected version; do not sell it as a production-ready farmer portfolio until the data path is verified.
+
+Repository references for review:
+- Worker operational API: https://github.com/T-BOT-tech/agri-field-app-3z/blob/main/worker/operational-api.js
+- Worker evidence API: https://github.com/T-BOT-tech/agri-field-app-3z/blob/main/worker/evidence-api.js
+- Worker schema: https://github.com/T-BOT-tech/agri-field-app-3z/blob/main/worker/schema.sql
+- Web plots view: https://github.com/T-BOT-tech/agri-field-app-3z/blob/main/web/src/app/plots/page.tsx
+- Web farmers view: https://github.com/T-BOT-tech/agri-field-app-3z/blob/main/web/src/app/farmers/page.tsx
+
+These are point-in-time observations from the inspected repository version, not proof of current production behavior. Re-fetch the target branch and inspect tests before implementation. No buyer API, disclosure schema, supply ledger or new sector module is authorized by this commercial blueprint.
+
+### 12.8 First revenue focus and platform leverage
+
+Prioritize offers in this order, subject to customer evidence:
+
+1. **Paid field operations and data-readiness campaign:** strongest fit with the current farmer/plot, assignment, survey, evidence and offline foundation. Sell a bounded operational result, not a speculative intelligence dashboard.
+2. **Recurring organization operations:** offer only after the customer repeats assignments, field capture, review and reporting.
+3. **Supplier origin-evidence preparation:** begin as a managed, supplier-controlled service using existing records and a manually reviewed disclosure pack; automate only after a real supplier/buyer workflow and legal basis are validated.
+4. **Buyer workspace and sourcing intelligence:** implement only after named supplier and buyer validate the exact task, permission scope, budget owner and repeat use.
+5. **Production/supply reconciliation:** wait for a customer that controls or can lawfully access collection, grading, processing and lot records.
+6. **Horizontal Field Platform reuse:** validate a second commodity by configuration first; pursue a non-agricultural specialization only with a funded sponsor and distinct domain requirements.
+
+The leverage is not “one generic app for every industry.” It is reuse of proven execution capabilities—organization authorization, assignments, versioned forms, offline capture/sync, evidence, review, audit and result delivery—while keeping farm, plot, crop, inspection, asset and other sector entities separate. Reuse is proven only when a second deployment succeeds with lower configuration/delivery effort and without leaking one domain's rules into another.
+
+### 12.9 Commercial status register
+
+At the date of this revision, the following remain **unvalidated** unless supported by separately recorded customer evidence: willingness to pay for each offer; exact budget owner; acceptable price and pricing unit; demand for buyer-funded evidence campaigns; buyer repeat use; integration availability/permissions for national systems; cost per accepted record; gross margin; renewal and cross-sector reuse. Public programmes and sector needs establish context, not Agri Field customer demand.
+
+**Next decision:** select one named target organization and one bounded field/data-readiness problem; obtain the current workflow and budget owner; draft the pilot acceptance schedule and cost model; seek a paid commitment before expanding implementation scope.
