@@ -374,3 +374,106 @@ The leverage is not “one generic app for every industry.” It is reuse of pro
 At the date of this revision, the following remain **unvalidated** unless supported by separately recorded customer evidence: willingness to pay for each offer; exact budget owner; acceptable price and pricing unit; demand for buyer-funded evidence campaigns; buyer repeat use; integration availability/permissions for national systems; cost per accepted record; gross margin; renewal and cross-sector reuse. Public programmes and sector needs establish context, not Agri Field customer demand.
 
 **Next decision:** select one named target organization and one bounded field/data-readiness problem; obtain the current workflow and budget owner; draft the pilot acceptance schedule and cost model; seek a paid commitment before expanding implementation scope.
+
+
+## 13. Market and opportunity intelligence operating model
+
+This section governs how external market evidence is collected and translated into decisions. It supplements, and does not narrow or replace, the product vision, reusable platform architecture or agriculture-first commercial strategy.
+
+### 13.1 Strategic independence
+
+Agri Field is not dependent on any single commodity, customer, tender, donor, government programme, country or technology partner. Sunflower, coffee and horticulture are examples of agricultural operating contexts. A procurement notice is a signal about a funded problem, not a product definition or a guaranteed revenue source.
+
+The long-term direction remains a reusable Field Operations and Intelligence Platform with agriculture as its first commercial specialization. Opportunity selection must preserve this direction and avoid creating a customer-specific product fork.
+
+### 13.2 Desk-research-first method
+
+Use independent desk research as the default first step. Do not make customer interviews a prerequisite for market mapping, problem analysis, competitor/system mapping, opportunity discovery or product hypotheses.
+
+Research sources should include:
+- Official procurement portals, EOIs, RFPs, contract awards and procurement plans.
+- Government strategies, implementation dashboards, public digital systems and data standards.
+- Development-bank, UN, donor and implementing-partner project documents.
+- Corporate supplier requirements, sustainability programmes and operational disclosures.
+- Industry associations, research institutions, value-chain studies and credible sector reports.
+- Existing software, service providers, public infrastructure and competing approaches.
+- Public evidence of actual spending, repeated procurement, contract awards, renewals and programme implementation.
+
+For each material claim, record the source, publication date, geography, buyer/problem, evidence type, confidence and limitations. Prefer primary sources. Aggregator notices may help discovery but must be checked against the issuing buyer's official source before any bid or deadline decision.
+
+Interviews, buyer conversations and field observation are optional later validation tools. Use them when they materially resolve a question desk research cannot answer, such as who controls a budget, what acceptance means in a specific organization, or whether a particular buyer will pay. Do not invent customer confirmation where it does not exist.
+
+### 13.3 Evidence hierarchy and commercial proof
+
+Classify evidence separately:
+1. **Policy or strategy signal:** a government or institution identifies a priority.
+2. **Operational problem evidence:** documented fragmentation, process gaps, data-quality issues or field constraints.
+3. **Procurement evidence:** a buyer has issued a funded or potentially funded request.
+4. **Award/spending evidence:** a contract, grant, purchase order or expenditure is documented.
+5. **Customer-specific demand:** a named organization confirms its problem and buying process.
+6. **Commitment:** signed agreement, purchase order or equivalent authorized commitment.
+7. **Cash and acceptance:** payment received and deliverables accepted.
+8. **Repeatability:** repeat purchase, renewal or adoption by another organization with lower delivery effort.
+
+A policy, EOI, tender, meeting, interview, demonstration or letter of interest is not equivalent to cash received. Never promote evidence to a stronger category without new proof.
+
+### 13.4 Opportunity scoring and portfolio balance
+
+Score each opportunity on a 1–5 scale, with a short evidence-based rationale:
+- Problem severity and recurrence.
+- Evidence that organizations spend money on the problem.
+- Reuse of existing platform capabilities.
+- Strategic fit with the reusable platform.
+- Delivery feasibility and capability/credential fit.
+- Data access, legal and governance feasibility.
+- Likely delivery economics and repeatability.
+- Concentration and dependency risk.
+
+Keep three separate views:
+- **Core market:** recurring field operations, evidence, data quality and operational intelligence across agricultural and other field-intensive organizations.
+- **Adjacent markets:** environment, natural resources, development programmes, infrastructure, utilities, livestock/fisheries and industrial/supply-chain operations.
+- **Opportunity pipeline:** individual procurements, funded pilots, partnerships and customer-specific projects.
+
+Do not rank a market solely by the largest tender value. A smaller repeatable service that strengthens the core platform may be more strategically valuable than a large one-off contract requiring capabilities, credentials or working capital we do not have.
+
+### 13.5 Opportunity register — initial evidence snapshot (16 December 2026)
+
+The following are research observations, not a bid commitment or a claim that Agri Field is eligible, shortlisted or contracted.
+
+| Signal / source | What it evidences | Platform learning | Current treatment |
+|---|---|---|---|
+| RTI / USDA Food for Progress Ethiopia SunGold digital platform EOI, issued 21 Nov 2026; deadline 20 Dec 2026. Official notice: https://www.rti.org/sites/default/files/documents/2026-11/EOI_Digtal_PlatformS.pdf | A market-sounding request for offline-first farmer/plot identity, production monitoring/forecasting, aggregation/delivery, traceability and interoperability. It expressly is not an RFP and gives no award guarantee. | Demonstrates one buyer's need for coordinated field records and supply visibility. It is a useful requirements case, not a reason to specialize the product in sunflower. | Monitor and learn. Pursue only if legal eligibility, team experience, realistic scope, integration readiness and delivery capacity are evidenced. |
+| World Bank PSNP 6 Temsalet Pilot baseline survey, procurement 0002024871; published 14 Dec 2026; EOI deadline 22 Dec 2026. https://wbgeprocure-rfxnow.worldbank.org/rfxnow/public/advertisement/7611/view.html | Survey firm sought for about 5,000 women across Somali, Amhara, Central Ethiopia, Dire Dawa and Afar, using electronic data collection, field logistics, QA, data processing and documented datasets. Shortlisting asks for large-scale rural survey, impact-evaluation, local-language, security and management capability. | Demand extends beyond agriculture to programme monitoring and verified data delivery. The field execution, offline capture, QA and evidence capabilities are reusable. | Strong adjacent-market signal; do not bid alone without demonstrated survey-firm credentials, nationwide deployment capacity and references. Consider qualified consortium/service partners only if the commercial case is sound. |
+| Safaricom Ethiopia tree geotagging, registration, monitoring and environmental impact tracking EOI; deadline 27 Nov 2026 (closed). Official notice: https://www.safaricom.et/en/work-with-us/tenders-and-eoi/closed-tenders/d0291eed-69c4-430e-9761-f391c929bd8c | Buyer sought GIS/GPS tree registration, environmental monitoring, digital data management, field verification and evidence; requested specialist personnel, credentials and client references. | Demonstrates a non-agricultural application of location, field capture, evidence, monitoring and reporting. It also shows domain expertise and delivery references matter. | Closed market signal; use to shape a future environment specialization only with ecological/GIS partners and a funded sponsor. |
+| Ethiopia Digital Agriculture Roadmap 2025–2032, Ministry of Agriculture. https://www.moa.gov.et/digital-agricultural-roadmap-progress/ | National programme identifies 22 use cases and 32 enabling initiatives across agricultural intelligence, supply chain, finance, pricing/marketing, extension, interoperable datasets and enabling infrastructure. | Agriculture is itself multi-domain. Agri Field must integrate with the national ecosystem and serve operational gaps, not duplicate national registries or claim national platform authority. | Strategic context; map relevant systems and ownership before proposing integrations or new data stores. |
+| Ethiopia OpenAgriNet, ATI announcement 3 Feb 2026. https://ati.gov.et/the-ati-in-partnership-with-coss-and-protean-egov-launch-ethiopia-openagrinet/ | National interoperable, consent-based agricultural data-sharing initiative spanning farmers, extension, markets, climate intelligence, financial services and programmes. | Reinforces interoperability, consent and ecosystem collaboration as core design requirements. | Integration/ecosystem context; no assumption of API access, partnership or customer demand. |
+| Ethiopia Agri-DataHub, Ministry of Agriculture. https://datahub.moa.gov.et/ | Publicly described hub for integrating agricultural datasets from government agencies and controlled data acquisition/curation. | Existing shared infrastructure should be treated as a potential data exchange/authority, not something Agri Field competes with by default. | Map authority, interfaces, licensing and access conditions; do not infer that interfaces are open or production-ready for our use. |
+| JICA Ethiopia digital agriculture and credit PoC, 9 Dec 2026. https://www.jica.go.jp/english/about/dx/publication/2026/1588041_72542.html | A proof of concept connected Fayda ID, ATI Farmer Profile and NRLAIS with farmer consent; JICA reports faster processing and notes data-quality and interoperability challenges. | Trusted identity linkage, provenance, data quality and governed exchange can create value across agriculture and finance. | Strategic evidence only. Finance and lending remain separate regulated services; Agri Field should not become a lender or credit authority. |
+| RTI / SunGold digital working-capital lending EOI, deadline 20 Dec 2026. https://www.rti.org/sites/default/files/documents/2026-11/EOI_Digital_Working_Capital_Lending_SunflowerSHFS.pdf | The requested respondent is a legally authorized lending institution with a digital lending platform, credit-risk controls and capital commitment. | Confirms that finance is a separate specialist ecosystem requiring licensing, capital and risk management; operational data may support partners without making Agri Field a financial institution. | Do not pursue as Agri Field's own lending product. Consider only future integrations with qualified licensed partners and explicit data permissions. |
+
+### 13.6 Cross-sector capability map
+
+Treat these as research domains and possible future specializations, not a commitment to launch every vertical.
+
+| Domain | Recurring field-operating problem to investigate | Shared capabilities likely to transfer | Domain-specific requirements that must remain separate |
+|---|---|---|---|
+| Agriculture and food | Supplier/farm records, visits, crop monitoring, collection, quality and origin evidence | Assignments, offline forms, location, evidence, review, reporting, integration | Farmer/farm/plot/crop/harvest/lot models, agronomy, commodity rules |
+| Environment and natural resources | Site inventories, tree/asset registration, restoration monitoring, ecological observations | Geospatial capture, repeat visits, media evidence, offline sync, audit | Species/ecology, sampling methods, carbon accounting, environmental standards |
+| Development and humanitarian programmes | Beneficiary/site activity, service delivery, baseline/endline, monitoring and verification | Project/agent operations, forms, evidence, QA, exception tracking, reporting | Beneficiary safeguards, sampling, indicator methodology, ethics and programme rules |
+| Infrastructure and utilities | Asset inventories, inspections, faults, maintenance and completion evidence | Work assignment, maps, inspections, photos, offline capture, approvals | Asset lifecycle, engineering standards, safety, work-order/maintenance systems |
+| Livestock and fisheries | Herd/site records, animal health, movement, production and inspections | Identity references, field visits, location, evidence, synchronization | Species, herd/flock, animal health, movement permits, biosecurity and fisheries rules |
+| Supply chain and industry | Supplier/site quality, collection, processing, batches, delivery and reconciliation | Field inspections, evidence, workflow, partner APIs, reporting | Inventory, weights/units, batch/lot, custody, accounting and logistics authority |
+
+The shared layer must not erase sector meaning. A generic Site or Observation primitive may be reusable, but a farm, protected habitat, transformer, water point and processing facility are not interchangeable domain entities.
+
+### 13.7 Research cadence and decisions
+
+- Maintain a rolling 90-day opportunity horizon and a longer 12–24 month market map.
+- Scan official procurement sources and public programme announcements weekly; refresh strategic/system evidence monthly or when a material change occurs.
+- Maintain an evidence log with source URL, publication date, last-checked date, geography, buyer, problem, procurement stage, deadline, eligibility, required credentials, likely platform fit, gaps, confidence and next action.
+- Record closed and unsuccessful opportunities too; they teach us about qualification thresholds, budgets, acceptance criteria and market structure.
+- Review the opportunity portfolio monthly. Do not allow a single opportunity to consume core roadmap capacity unless it is independently approved as a bounded commercial exception.
+- Reassess the portfolio if evidence shows a repeatable problem, multiple independent buyers, actual spending and platform reuse—not merely because one opportunity is large or urgent.
+
+**Standing decision rule:** pursue opportunities that strengthen the reusable platform and can be delivered responsibly; partner where specialist credentials or regulated capabilities are required; decline work that requires misrepresenting experience, selling data without authority, building a one-customer fork, or compromising the core roadmap.
+
