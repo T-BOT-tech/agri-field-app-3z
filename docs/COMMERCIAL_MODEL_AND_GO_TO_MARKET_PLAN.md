@@ -764,3 +764,154 @@ The following remain unverified and must not be presented as settled facts:
 
 **Decision rule:** compete only where Agri Field can demonstrate a meaningful workflow or delivery advantage; integrate where a mature system already owns the capability; partner where specialist authority or delivery credentials are required; and defer where no sponsor, budget, lawful data access or repeatable use case exists.
 
+## 13.14 Workflow-level competitive assessment — 16 December 2026
+
+### Evidence standard
+
+This section is a desk review of vendor documentation, public case studies and product pages. No live tenant, device build, offline scenario, API credential or vendor quotation was available for hands-on testing. Therefore:
+- **Documented** means the vendor's public source explicitly describes the capability.
+- **Partially evidenced** means the source describes a related capability but not the exact lifecycle or edge case.
+- **Not established** means the reviewed sources do not settle the question; it does not mean the product lacks the feature.
+- Vendor case-study outcomes and performance claims are not independently audited here.
+
+### 13.14.1 Closest agricultural product comparison
+
+| Workflow / capability | Farmforce Origin | SourceTrace DATAGREEN | AgUnity (Ethiopia case evidence) | Implication for Agri Field |
+|---|---|---|---|---|
+| Farmer and family registration | Documented farmer and family records, farmer photo and unique ID | Documented farmer/family/farm/crop profiles | Cooperative/member and farmer transaction use described in case studies | Registration is table stakes; focus on duplicate resolution, source authority, consent and project-scoped operational context. |
+| Farm/plot geometry | GPS-mapped field polygons | GPS geo-plotting, farm/pond perimeter and area | Public Ethiopia case materials reviewed do not establish equivalent polygon editing detail | Geometry capture is not unique. Test accuracy, geometry validation, offline basemap behavior, edit history and authority distinction. |
+| Field agent activities | Growing activities, surveys, compliance workflows | Field visits, crop monitoring, photos and notes | Cooperative and field-facing workflows described | The opportunity is the complete assignment and exception lifecycle, not merely a visit form. |
+| Offline operation | Farmforce says its solutions run offline | DATAGREEN says mobile apps work online and offline | Jimma case describes mobile transaction recording; detailed sync semantics not published in reviewed page | Require hands-on tests for app termination, long offline periods, duplicate retries, stale assignments and conflicts. |
+| Crop/production and yield | Growing activities and yield forecasting described | Crop monitoring, harvest planning, crop stages and procurement | Coffee transaction recording described | These vendors already reach beyond farmer registration. Agri Field must scope its production and supply ledger carefully and distinguish estimates from actual receipts. |
+| Traceability | Bag-level traceability, barcodes, lots and containers described | Traceability and procurement/processing/shipment described | Digital cooperative transaction records and traceability positioning | Do not claim traceability as a differentiator without proving the exact chain-of-custody and reconciliation boundary. |
+| Certification / sustainability | Compliance surveys and certification support described | Certification/ICS templates and sustainability monitoring described | Sustainability/ethical trade positioning described | Capture source evidence and workflow status; do not become a certifier or imply official approval. |
+| APIs / integration | Exact API contract, pricing tier and customer export terms not established in this review | Exact API contract and relevant plan entitlements not established | Exact current integration contract not established | Request technical documentation and a test tenant before claiming interoperability. |
+| Implementation / support | Vendor describes tailored implementation, training and ongoing support | Vendor describes configurable SaaS modules; local delivery details not established | Ethiopia cooperative partnership and training described | Implementation capability is part of the competitive offer. Agri Field must cost and scope training, migration, support and local operations. |
+| Public price | Not established | Not established | Historical case includes a farmer-facing subscription/device payment example; not a current organization SaaS quote | No competitor price should be used as a proxy for Agri Field's price or local willingness to pay. |
+
+Primary sources:
+- Farmforce Origin: https://farmforce.com/products/information-management-system-ims/
+- Farmforce Connect: https://farmforce.com/products/farmer-app/
+- SourceTrace farm management: https://sourcetrace.com/farm-management/
+- SourceTrace agriculture solution modules: https://sourcetrace.com/agriculture-solutions/
+- SourceTrace mobile application listing: https://play.google.com/store/apps/details?id=com.sts.datagreen.firmint
+- AgUnity / OCFCU partnership announcement, 11 May 2023: https://agunity.com/blog/agunity-partners-with-oromia-coffee-farmers-cooperative-union-ocfcu-to-support-digital-transformation-journey
+- AgUnity Jimma coffee project: https://agunity.com/projects/jimma-ethiopia
+
+### 13.14.2 Field-data and case-management alternatives
+
+| Workflow / capability | KoboToolbox / KoboCollect | ODK Central / Collect | CommCare | Agri Field target and gap to prove |
+|---|---|---|---|---|
+| Offline data capture | Documented in KoboCollect; offline web forms require prior loading/caching | Documented mobile drafts and queued/finalized submissions | Documented offline case access and updates | Must survive app process death, device restart, prolonged offline use and low storage; demonstrate atomic persistence. |
+| Assignment and team coordination | Project/user/form permissions; assignment lifecycle beyond form distribution not established in reviewed sources | Project roles and form distribution; full work assignment lifecycle not established in reviewed sources | Cases can be assigned to users, shared by group/location and escalated | A unified assignment lifecycle across domain tasks, reassignments, due dates, exceptions and supervisor queues may be useful, but must be validated against CommCare's case workflows. |
+| Record continuity | Submission-centric; edit methods depend on collection mode | Entities/Datasets support multi-step workflows and shared data; submissions have versions | Case is a persistent record updated across multiple forms | Agri Field needs explicit domain aggregates and history, not a generic submission database. ODK Entities and CommCare cases are important comparators. |
+| Duplicate detection | Project and data-quality controls; exact automated deduplication workflow not established in reviewed source | Entity-based workflows; exact generalized duplicate-resolution capability not established in reviewed source | Configurable case deduplication rules documented | Build domain-aware duplicate candidates and human review; do not claim automated identity resolution or merge without safe rules and audit. |
+| Corrections and review | Role-separated edit/validate/delete; post-submission KoboCollect correction requires web platform | Submission review states, comments, edits, versions and audit endpoints documented | Case and data management with role permissions; exact audit/version semantics need separate technical inspection | Separate correction requests, review decisions, immutable history and current accepted values. |
+| Audit / provenance | Metadata and editing guidance; some edit history limitations require external logging | Server audit logs, submission audit endpoints, versioning and activity feed documented | Case history exists; exact event completeness and export semantics not established here | Preserve event history for business actions and evidence, not only form submissions. |
+| APIs / export | API documentation and exports | OpenRosa, REST, OData, Entities and audit APIs | API access and exports depend on product plan and configuration | Use adapters and stable versioned contracts; customers should retain data portability. |
+| Offline conflict behavior | Detailed multi-user conflict guarantees not established in reviewed source | Exact conflict-resolution semantics for concurrent entity changes require testing | Exact multi-user offline conflict semantics require testing | Test simultaneous updates, stale records, replay, retries, server validation and conflict resolution rather than assuming last-write-wins. |
+
+Sources:
+- KoboCollect offline workflow: https://support.kobotoolbox.org/data_collection_kobocollect.html
+- Kobo offline collection methods: https://support.kobotoolbox.org/data-collection-tools.html
+- Kobo post-submission editing and permission controls: https://support.kobotoolbox.org/editing_deleting_data.html
+- ODK Collect draft/finalized/sent/edit lifecycle: https://docs.getodk.org/collect-forms/
+- ODK Central submission management, audit and review: https://docs.getodk.org/central-submissions/ ; https://docs.getodk.org/central-api-submission-management/ ; https://docs.getodk.org/central-server-audits/
+- ODK API and Entities: https://docs.getodk.org/central-api/
+- CommCare case management: https://commcare.dimagi.com/case-management/
+- CommCare deduplication: https://dimagi.atlassian.net/wiki/spaces/commcarepublic/pages/2154922056/Case+Deduplication
+
+### 13.14.3 GIS and offline synchronization comparator
+
+ArcGIS Field Maps is a mature comparator for map-centric field execution. Its documentation describes downloadable offline map areas, offline forms and feature edits, task workflows, and synchronization when connectivity returns. However, the behavior of simultaneous edits depends on the underlying data service: the documentation states that last-synced edit is preserved for hosted feature layers and archive-enabled nonversioned services, while versioned enterprise services use database-administered reconcile/post workflows. This illustrates why "offline sync" is not one generic feature and why conflict semantics must be explicit.
+
+Sources:
+- Field Maps overview: https://doc.esri.com/en/arcgis-field-maps/latest/get-started/get-started.html
+- Offline configuration: https://doc.esri.com/en/arcgis-field-maps/latest/prepare-maps/configure-the-map.html
+- Downloaded offline maps: https://doc.esri.com/en/arcgis-field-maps/latest/use-maps/download-maps.html
+- Sync and concurrent edits: https://doc.esri.com/en/arcgis-field-maps/latest/use-maps/sync.html
+
+Agri Field should not try to reproduce a full enterprise GIS. It should own operational records and field execution while using a suitable GIS renderer/provider and interoperable spatial formats. Its own sync contract must define idempotency, immutable client operation IDs, server acknowledgements, stale-version detection, merge policy, conflict queues and recovery after app termination.
+
+### 13.14.4 Important competitive conclusion
+
+The strongest competitors are not weak form apps. Farmforce and SourceTrace already advertise substantial first-mile agricultural capabilities; CommCare has offline cases, team assignment and deduplication; ODK has review, audit, editing and versioning; ArcGIS has mature offline maps and field sync.
+
+Therefore, the differentiation claim must be narrower and testable:
+
+> Agri Field aims to deliver one coherent, domain-aware operating lifecycle across organizational work assignment, field execution, offline recovery, evidence provenance, supervisor review, backend acknowledgement and controlled integration—while preserving external authority and customer data portability.
+
+The phrase "one coherent lifecycle" is a product hypothesis, not proof that no competitor can do it. Competitor demos and buyer workflow comparisons are required before asserting superiority.
+
+## 13.15 Practical competitive test protocol and acceptance criteria
+
+### 13.15.1 Fixed benchmark scenario
+
+Use the same scenario for Agri Field and any shortlisted incumbent where a trial is available:
+
+1. An organization creates a project and a field-agent account with least-privilege access.
+2. A supervisor assigns a farmer/farm visit (or, for a non-agricultural comparison, an asset inspection) to the agent.
+3. The agent downloads/receives the assignment and required form/template while online.
+4. The device goes offline before arrival.
+5. The agent finds an existing record, registers a new record, and encounters a possible duplicate.
+6. The agent captures GPS position/geometry, observations, photographs and a reason for any missing data.
+7. The agent saves a draft, force-closes the app, restarts the device, and resumes the work offline.
+8. The agent completes and submits locally; the UI must clearly say locally saved/queued, not server accepted.
+9. Connectivity returns; the same operation is retried to test idempotency and duplicate prevention.
+10. A supervisor reviews the record, requests correction, and the agent resubmits a correction.
+11. Two authorized devices edit the same record from stale copies; the system must surface and resolve the conflict without silent loss of critical information.
+12. An administrator exports the record and evidence with provenance, history and stable identifiers.
+13. A user from another organization attempts to access the record and evidence by changing IDs or replaying requests; access must be denied and auditable.
+14. The organization revokes the agent's access; future sync and data access must respect the revocation policy without silently deleting already captured work.
+
+Run the benchmark on a low-end Android device representative of the target deployment, not only a desktop browser or high-end phone. Record app version, OS, available storage, connectivity, file sizes, test data, server configuration and timestamps. Repeat with airplane mode, intermittent connectivity, app termination, device restart and server/API outage.
+
+### 13.15.2 Acceptance criteria for Agri Field
+
+| Test area | Minimum pass condition |
+|---|---|
+| Assignment integrity | Only authorized agents receive the correct project/task scope; reassignment and cancellation states are explicit. |
+| Local durability | Every confirmed local save survives app force-stop and device restart; no silent loss or duplicate record creation. |
+| Offline completeness | Assigned work can be opened, captured, reviewed locally and queued without network; all required dependencies are available offline or clearly identified. |
+| Evidence integrity | Original media and metadata are preserved; capture source/time/method and later transformations are distinguishable. |
+| State truthfulness | Local save, queued, upload attempted, server acknowledged, supervisor reviewed and accepted are separate states. |
+| Idempotency | Repeated sync requests and retries do not create duplicate business records, evidence or workflow transitions. |
+| Conflict handling | Concurrent or stale updates produce a visible conflict with both versions preserved where required; critical fields are never silently overwritten. |
+| Correction lifecycle | Review request, correction, resubmission and final decision are linked and auditable. |
+| Authorization | Cross-tenant and out-of-scope access is denied server-side for records, media, exports and API endpoints. |
+| Revocation | Revoked users cannot obtain new assignments or sync/access restricted server data; offline captured data follows a documented retention and reconciliation rule. |
+| Portability | Organization can export structured records, original evidence references, stable IDs, status and audit/provenance data in documented formats. |
+| Performance | Define measurable target-device thresholds for startup, task opening, map rendering, save latency, sync retry and memory/storage before pilot; do not invent pass values after testing. |
+
+### 13.15.3 Comparative scorecard
+
+Score each tested platform from 0–3 for each dimension:
+- 0 = not supported in tested configuration;
+- 1 = possible only through manual workaround or external tooling;
+- 2 = supported with material limitations or configuration burden;
+- 3 = supported end-to-end and passed the same test scenario.
+
+Dimensions: offline durability; assignment lifecycle; domain records; duplicate review; GPS/geometry; evidence provenance; supervisor correction; sync idempotency; conflict handling; audit/export; tenant isolation; integration; local deployment/support; total cost of ownership.
+
+Record separately:
+- source type (vendor claim, documentation, live test, customer reference, procurement evidence);
+- date and product/version tested;
+- required subscription tier and add-ons;
+- configuration/implementation hours;
+- data migration and integration effort;
+- limitations and failed test cases;
+- confidence level.
+
+Do not collapse these into a single score without displaying the underlying dimensions and evidence quality.
+
+### 13.15.4 Immediate Agri Field product implications
+
+1. **Preserve the current Release 1 focus.** The benchmark reinforces the need for reliable offline execution, farmer/plot operations, evidence and supervisor review. It does not justify adding advanced traceability, buyer portals, certification or new sector packs to the first release.
+2. **Make duplicate review a domain workflow.** Potential farmer duplicates need candidate matching, human adjudication, source/authority references and an auditable decision; do not auto-merge on name, phone or fuzzy score alone.
+3. **Define a first-class correction lifecycle.** A supervisor's correction request must not overwrite the original observation or erase evidence. Preserve submitted version, review note, corrected version and decision.
+4. **Keep sync semantics explicit.** Every local operation needs a stable ID, retry-safe server handling and acknowledgement state. Critical conflicts must not be resolved by silent last-write-wins.
+5. **Treat exportability as a product feature.** Customers should be able to retrieve their structured records, media references, provenance, history and identifiers without being locked into Agri Field.
+6. **Build the integration boundary before duplicating specialist tools.** ODK/Kobo, GIS systems and national agricultural systems may remain part of a customer's stack. Agri Field should orchestrate and exchange records only where the customer has an authorized, valuable use case.
+7. **Do not assert competitive superiority yet.** First complete the benchmark internally, then test two or three incumbent products in the exact target workflow and validate with a real buyer.
+
+**Decision:** the competitor landscape supports continuing Agri Field's reusable field-operations direction, but it raises the bar for proof. The next product review should compare actual app behavior and operational cost, not add features based on a competitor checklist.
