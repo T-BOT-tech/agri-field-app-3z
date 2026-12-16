@@ -13,13 +13,15 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   const projectId = url.searchParams.get('project_id') || request.headers.get('X-Project-ID');
   if (!projectId) return json({ error: 'project_id_required' }, 400);
 
+  const capabilitiesCollection = path === '/api/v1/work/capabilities';
   const teamMembersCollection = path === '/api/v1/work/team-members';
   const assignmentCollection = path === '/api/v1/work/assignments';
   const assignmentMatch = path.match(/^\/api\/v1\/work\/assignments\/([^/]+)(?:\/(activities|submissions))?$/);
   const reviewMatch = path.match(/^\/api\/v1\/work\/submissions\/([^/]+)\/review$/);
-  if (!teamMembersCollection && !assignmentCollection && !assignmentMatch && !reviewMatch) return json({ error: 'not_found' }, 404);
+  if (!capabilitiesCollection && !teamMembersCollection && !assignmentCollection && !assignmentMatch && !reviewMatch) return json({ error: 'not_found' }, 404);
 
-  const permission = teamMembersCollection ? 'manage'
+  const permission = capabilitiesCollection ? 'read'
+    : teamMembersCollection ? 'manage'
     : request.method === 'GET' ? 'read'
     : reviewMatch ? 'review'
     : assignmentCollection && request.method === 'POST' ? 'manage'
@@ -28,6 +30,7 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   const access = await requireProjectAccess(context, projectId, env, permission);
   if (!access.ok) return withCors(access.response);
 
+  if (capabilitiesCollection && request.method === 'GET') return getWorkCapabilities(env, context, projectId);
   if (teamMembersCollection && request.method === 'GET') return listAssignableTeamMembers(env, context, projectId);
   if (assignmentCollection && request.method === 'GET') return listAssignments(env, context, url, projectId);
   if (assignmentCollection && request.method === 'POST') return createAssignment(request, env, context, projectId);
@@ -42,6 +45,20 @@ export async function handleWorkOperationsApi(request, env, context, url) {
   }
   if (reviewMatch && request.method === 'POST') return reviewSubmission(request, env, context, projectId, decodeURIComponent(reviewMatch[1]));
   return json({ error: 'method_not_allowed' }, 405);
+}
+
+async function getWorkCapabilities(env, context, projectId) {
+  const membership = ['OWNER', 'ADMIN'].includes(context.role)
+    ? { role: context.role }
+    : await findProjectMember(env, projectId, context.userId);
+  if (!membership) return json({ error: 'forbidden' }, 403);
+  const role = membership.role;
+  return json({
+    role,
+    canManageAssignments: ['OWNER', 'ADMIN', 'MANAGER'].includes(role),
+    canReviewSubmissions: ['OWNER', 'ADMIN', 'MANAGER', 'REVIEWER'].includes(role),
+    canViewTeamAssignments: ['OWNER', 'ADMIN', 'MANAGER', 'REVIEWER'].includes(role),
+  });
 }
 
 async function listAssignableTeamMembers(env, context, projectId) {
