@@ -3,6 +3,14 @@ name: Android Maestro Smoke Test
 # Android emulator validation is intentionally manual. Run after a coherent
 # implementation batch has passed unit, type, config, and native-build checks.
 on:
+  push:
+    branches:
+      - feature/work-operations-domain-assignee-picker-20261212
+    paths:
+      - 'mobile/**'
+      - '.maestro/**'
+      - '.github/scripts/android-maestro-smoke.sh'
+      - '.github/workflows/maestro-android-smoke.yml'
   workflow_dispatch:
 
 permissions:
