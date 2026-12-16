@@ -83,8 +83,12 @@ export async function recoverInterruptedEvidenceQueue(db) {
 
 /** Persist evidence before any network call. A deterministic evidence ID prevents duplicate records on retry. */
 export async function enqueueEvidence(db, input) {
-  const evidenceId = input.evidenceId || `ev_${input.contentHash}`;
-  if (!input.localUri || !input.contentHash || !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) throw new Error('evidence_queue_required');
+  const contentHash = String(input.contentHash || '').toLowerCase();
+  if (!input.localUri || !/^[a-f0-9]{64}$/.test(contentHash) ||
+      !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) {
+    throw new Error('evidence_queue_required');
+  }
+  const evidenceId = input.evidenceId || `ev_${contentHash}`;
   const now = new Date().toISOString();
   const existing = await db.query('evidence_queue').findOne({ evidence_id: evidenceId });
   if (existing) {
@@ -92,14 +96,14 @@ export async function enqueueEvidence(db, input) {
       existing.entity_type === input.entityType &&
       existing.entity_id === input.entityId &&
       existing.evidence_type === input.evidenceType &&
-      String(existing.content_hash).toLowerCase() === String(input.contentHash).toLowerCase() &&
+      String(existing.content_hash).toLowerCase() === contentHash &&
       existing.content_length === input.contentLength;
     if (!sameProvenance) throw new Error('evidence_content_already_assigned_to_different_record');
     return existing;
   }
   const row = {
     evidence_id: evidenceId, entity_type: input.entityType, entity_id: input.entityId, evidence_type: input.evidenceType,
-    local_uri: input.localUri, content_hash: input.contentHash.toLowerCase(), content_length: input.contentLength,
+    local_uri: input.localUri, content_hash: contentHash, content_length: input.contentLength,
     content_type: input.contentType || 'application/octet-stream', captured_at: input.capturedAt || now,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null, accuracy_meters: input.accuracyMeters ?? null,
     metadata_json: JSON.stringify(input.metadata || {}), file_name: input.fileName || 'evidence.bin', status: 'PENDING',
