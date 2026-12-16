@@ -148,6 +148,7 @@ Mapping is a core field workflow and must not depend on GPS being available mere
 | Analytics | Personal/team field summaries | Advanced reporting and cross-project analysis |
 | Administration | Account and device settings | Organization, project and policy administration |
 | Marketplace | Discover/use relevant resources | Catalog and provider administration |
+| Farm Passport / Buyer Intelligence | Capture and attach approved field facts/evidence in their source context; no buyer portal in the agent app | Supplier disclosure console, buyer portfolio, authorized Farm Passport, evidence review and controlled reports |
 
 ## 10. Delivery roadmap and gates
 
@@ -382,3 +383,15 @@ Both modes must support reviewing and editing a saved boundary. A plot can have 
 7. Remove `react-native-maps` and `react-native-maps-directions` only after a repository-wide import/reference scan proves no other mobile feature depends on them.
 
 **Status:** Direction accepted; migration not yet implemented or runtime-validated. The current `MapView.js` still imports `react-native-maps` and forces `PROVIDER_GOOGLE`. The previous Google provider configuration gap therefore remains until the MapLibre implementation replaces that path. This decision does not prove the earlier Android force-close root cause.
+
+
+## 16. Future Buyer Intelligence boundary
+
+Buyer Intelligence and Origin Evidence is a proposed, deferred capability governed by the [master product plan](./MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md) and [specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md). It does not add a Release 1 mobile dependency or change the field-agent information architecture.
+
+- The mobile app remains the field execution and evidence-capture tool. Agents create source records in farmer/farm/plot/task context and see their true local/sync/review states.
+- Supplier portfolio management, disclosure selection/approval and buyer access are primarily web workflows.
+- Buyers are not field agents by default and do not inherit project membership or access to the agent app.
+- Mobile must not create a second Farm Passport data store. Buyer views compose authorized records from canonical backend domains.
+- No external buyer disclosure should be exposed from a mobile cache unless the Worker has issued a valid, scoped authorization and the offline policy explicitly permits it.
+- This future capability must not delay Phase 0/1 mobile reliability or weaken offline persistence, evidence integrity, synchronization or server authority.
