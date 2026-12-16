@@ -170,7 +170,25 @@ async function markEvidenceUploadedAndCleanup(db, item, cleanupFile) {
   }
 }
 
+async function cleanupPreviouslyUploadedEvidenceFiles(db, cleanupFile) {
+  try {
+    const uploadedRows = await db.query('evidence_queue').find({ status: 'UPLOADED' });
+    const visitedUris = new Set();
+    for (const item of uploadedRows) {
+      if (!item.local_uri || visitedUris.has(item.local_uri)) continue;
+      visitedUris.add(item.local_uri);
+      const references = await db.query('evidence_queue').find({ local_uri: item.local_uri });
+      if (references.length && references.every(row => row.status === 'UPLOADED')) {
+        await cleanupFile(item.local_uri, item.content_hash).catch?.(() => false);
+      }
+    }
+  } catch {
+    // A cleanup sweep is best-effort; upload queue processing remains independent.
+  }
+}
+
 export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes, cleanupFile = removePersistedEvidenceFile } = {}) {
+  await cleanupPreviouslyUploadedEvidenceFiles(db, cleanupFile);
   const token = await getAuthToken();
   const projectId = await getProjectId();
   if (!token || !projectId) return { uploaded: 0, deferred: true };
