@@ -52,3 +52,22 @@ export async function persistEvidenceFile({ sourceUri, contentHash, contentLengt
   }
   return destinationUri;
 }
+
+
+/**
+ * Remove only a content-addressed file inside this app's evidence directory.
+ * Arbitrary picker/cache URIs are never eligible for deletion.
+ */
+export async function removePersistedEvidenceFile(uri, expectedHash, fileSystem) {
+  if (typeof uri !== 'string' || !uri || typeof expectedHash !== 'string' || !SHA256_RE.test(expectedHash)) return false;
+  const fs = fileSystem || await import('expo-file-system/legacy');
+  if (!fs.documentDirectory) return false;
+  const directory = `${fs.documentDirectory.replace(/\/$/, '')}/evidence/`;
+  if (!uri.startsWith(directory)) return false;
+  const fileName = uri.slice(directory.length);
+  if (fileName !== `evidence-${expectedHash.toLowerCase()}.bin`) return false;
+  const info = await fs.getInfoAsync(uri);
+  if (!info.exists) return false;
+  await fs.deleteAsync(uri, { idempotent: true });
+  return true;
+}

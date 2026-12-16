@@ -5,6 +5,7 @@
 import { generateSurveyProofV2, parseSurveyEvidenceManifest, serializeSurveyEvidenceManifest } from '@agri-field/shared';
 import { getAuthToken, getDeviceId, getProjectId } from './session';
 import { getApiBaseUrl } from './api-config';
+import { removePersistedEvidenceFile } from './evidence-file-storage';
 
 const MAX_RETRIES = 6;
 
@@ -82,14 +83,27 @@ export async function recoverInterruptedEvidenceQueue(db) {
 
 /** Persist evidence before any network call. A deterministic evidence ID prevents duplicate records on retry. */
 export async function enqueueEvidence(db, input) {
-  const evidenceId = input.evidenceId || `ev_${input.contentHash}`;
-  if (!input.localUri || !input.contentHash || !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) throw new Error('evidence_queue_required');
+  const contentHash = String(input.contentHash || '').toLowerCase();
+  if (!input.localUri || !/^[a-f0-9]{64}$/.test(contentHash) ||
+      !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) {
+    throw new Error('evidence_queue_required');
+  }
+  const evidenceId = input.evidenceId || `ev_${contentHash}`;
   const now = new Date().toISOString();
   const existing = await db.query('evidence_queue').findOne({ evidence_id: evidenceId });
-  if (existing) return existing;
+  if (existing) {
+    const sameProvenance =
+      existing.entity_type === input.entityType &&
+      existing.entity_id === input.entityId &&
+      existing.evidence_type === input.evidenceType &&
+      String(existing.content_hash).toLowerCase() === contentHash &&
+      existing.content_length === input.contentLength;
+    if (!sameProvenance) throw new Error('evidence_content_already_assigned_to_different_record');
+    return existing;
+  }
   const row = {
     evidence_id: evidenceId, entity_type: input.entityType, entity_id: input.entityId, evidence_type: input.evidenceType,
-    local_uri: input.localUri, content_hash: input.contentHash.toLowerCase(), content_length: input.contentLength,
+    local_uri: input.localUri, content_hash: contentHash, content_length: input.contentLength,
     content_type: input.contentType || 'application/octet-stream', captured_at: input.capturedAt || now,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null, accuracy_meters: input.accuracyMeters ?? null,
     metadata_json: JSON.stringify(input.metadata || {}), file_name: input.fileName || 'evidence.bin', status: 'PENDING',
@@ -97,6 +111,19 @@ export async function enqueueEvidence(db, input) {
   };
   await db.query('evidence_queue').insert(row);
   return row;
+}
+
+export async function retryEvidenceUpload(db, evidenceId) {
+  if (!evidenceId || typeof evidenceId !== 'string') throw new Error('evidence_retry_id_required');
+  const query = db.query('evidence_queue');
+  const item = await query.findOne({ evidence_id: evidenceId });
+  if (!item) throw new Error('evidence_retry_item_not_found');
+  if (item.status !== 'FAILED') throw new Error('evidence_retry_item_not_failed');
+  await query.update(
+    { evidence_id: evidenceId },
+    { status: 'PENDING', retry_count: 0, last_error: null, updated_at: new Date().toISOString() },
+  );
+  return { retried: true, evidence_id: evidenceId, status: 'PENDING' };
 }
 
 /**
@@ -137,34 +164,88 @@ export async function attachUploadedSurveyEvidence(db, item) {
   return { attached: true, count: byId.size, manifest };
 }
 
-export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes } = {}) {
+function assertEvidenceServerProvenance(serverEvidence, item, { uploaded = false } = {}) {
+  if (!serverEvidence || serverEvidence.evidence_id !== item.evidence_id ||
+      String(serverEvidence.entity_type || '').toUpperCase() !== item.entity_type ||
+      String(serverEvidence.entity_id || '') !== String(item.entity_id) ||
+      String(serverEvidence.content_hash || '').toLowerCase() !== String(item.content_hash).toLowerCase()) {
+    throw new Error('evidence_server_provenance_mismatch');
+  }
+  if (uploaded && (!serverEvidence.uploaded_at ||
+      Number(serverEvidence.content_length) !== Number(item.content_length))) {
+    throw new Error('evidence_server_upload_confirmation_invalid');
+  }
+  return true;
+}
+
+async function markEvidenceUploadedAndCleanup(db, item, cleanupFile) {
+  await db.query('evidence_queue').update(
+    { evidence_id: item.evidence_id },
+    { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() },
+  );
+  // Cleanup is best-effort and only follows a durable UPLOADED read-back.
+  try {
+    const persisted = await db.query('evidence_queue').findOne({ evidence_id: item.evidence_id });
+    if (!persisted || persisted.status !== 'UPLOADED') return false;
+    const references = await db.query('evidence_queue').find({ local_uri: item.local_uri });
+    if (!references.length || references.some(row => row.status !== 'UPLOADED')) return false;
+    return await cleanupFile(item.local_uri, item.content_hash);
+  } catch {
+    // Never roll back server-confirmed upload because local cleanup failed.
+    return false;
+  }
+}
+
+async function cleanupPreviouslyUploadedEvidenceFiles(db, cleanupFile) {
+  try {
+    const uploadedRows = await db.query('evidence_queue').find({ status: 'UPLOADED' });
+    const visitedUris = new Set();
+    for (const item of uploadedRows) {
+      if (!item.local_uri || visitedUris.has(item.local_uri)) continue;
+      visitedUris.add(item.local_uri);
+      const references = await db.query('evidence_queue').find({ local_uri: item.local_uri });
+      if (references.length && references.every(row => row.status === 'UPLOADED')) {
+        await Promise.resolve(cleanupFile(item.local_uri, item.content_hash)).catch(() => false);
+      }
+    }
+  } catch {
+    // A cleanup sweep is best-effort; upload queue processing remains independent.
+  }
+}
+
+export async function processEvidenceQueue(db, env = process.env, { readBytes = readLocalBytes, cleanupFile = removePersistedEvidenceFile } = {}) {
+  await cleanupPreviouslyUploadedEvidenceFiles(db, cleanupFile);
   const token = await getAuthToken();
   const projectId = await getProjectId();
   if (!token || !projectId) return { uploaded: 0, deferred: true };
   const pending = await db.query('evidence_queue').find({ status: 'PENDING' });
   let uploaded = 0;
   for (const item of pending) {
-    if (item.retry_count >= MAX_RETRIES) continue;
+    if (item.retry_count >= MAX_RETRIES) {
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'FAILED', last_error: item.last_error || 'evidence_retry_limit_reached', updated_at: new Date().toISOString() });
+      continue;
+    }
     const now = new Date().toISOString();
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
       const metadata = await createEvidenceMetadata({ entityType: item.entity_type, entityId: item.entity_id, evidenceType: item.evidence_type, evidenceId: item.evidence_id, contentHash: item.content_hash, capturedAt: item.captured_at, latitude: item.latitude, longitude: item.longitude, accuracyMeters: item.accuracy_meters, metadata: JSON.parse(item.metadata_json || '{}'), fileName: item.file_name }, env);
-      if (metadata.evidence_id !== item.evidence_id) throw new Error('evidence_id_mismatch');
+      assertEvidenceServerProvenance(metadata, item, { uploaded: Boolean(metadata.uploaded_at) });
       if (metadata.uploaded_at) {
         await attachUploadedSurveyEvidence(db, item);
-        await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
+        await markEvidenceUploadedAndCleanup(db, item, cleanupFile);
         uploaded += 1;
         continue;
       }
       const bytes = await readBytes(item.local_uri);
       if (bytes.byteLength !== item.content_length) throw new Error('local_content_length_mismatch');
-      await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      const uploadResult = await uploadEvidenceBytes(item.evidence_id, bytes, item.content_hash, item.content_type, env);
+      if (!uploadResult || uploadResult.evidence_id !== item.evidence_id || String(uploadResult.content_hash || '').toLowerCase() !== String(item.content_hash).toLowerCase()) throw new Error('evidence_server_upload_confirmation_invalid');
       await attachUploadedSurveyEvidence(db, item);
-      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADED', last_error: null, updated_at: new Date().toISOString() });
+      await markEvidenceUploadedAndCleanup(db, item, cleanupFile);
       uploaded += 1;
     } catch (error) {
       const retryCount = item.retry_count + 1;
-      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: retryCount >= MAX_RETRIES ? 'FAILED' : 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
     }
   }
   return { uploaded, deferred: false };
