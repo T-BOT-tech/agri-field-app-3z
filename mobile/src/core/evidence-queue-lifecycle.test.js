@@ -61,13 +61,14 @@ describe('evidence queue lifecycle', () => {
     expect(row.last_error).toBe('evidence_metadata_failed_503');
   });
 
-  it('stops retrying once retry_count reaches the maximum', async () => {
+  it('marks an exhausted retry budget as FAILED rather than leaving it pending', async () => {
     const db = makeDb([queuedRow({ retry_count: 6 })]);
     global.fetch = vi.fn();
     const result = await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' }, { readBytes: async () => new Uint8Array([1, 2, 3]) });
     expect(result.uploaded).toBe(0);
     expect(global.fetch).not.toHaveBeenCalled();
-    expect(db.rows.get('ev-test').status).toBe('PENDING');
+    expect(db.rows.get('ev-test').status).toBe('FAILED');
+    expect(db.rows.get('ev-test').last_error).toBe('evidence_retry_limit_reached');
   });
 
   it('reconciles a server-confirmed uploaded object without uploading it twice', async () => {
