@@ -6,7 +6,7 @@ vi.mock('./session', () => ({
   getDeviceId: vi.fn(async () => 'device-1'),
 }));
 
-import { enqueueEvidence, processEvidenceQueue } from './field-workflow';
+import { enqueueEvidence, processEvidenceQueue, retryEvidenceUpload } from './field-workflow';
 
 function makeDb(initialRows = []) {
   const rows = new Map(initialRows.map((row) => [row.evidence_id, { ...row }]));
@@ -27,6 +27,17 @@ function queuedRow(overrides = {}) {
 
 describe('evidence queue lifecycle', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('rejects the same evidence hash when it is already assigned to a different record', async () => {
+    const hash = 'a'.repeat(64);
+    const db = makeDb([queuedRow({ evidence_id: `ev_${hash}` })]);
+    await expect(enqueueEvidence(db, {
+      entityType: 'FARMER', entityId: 'farmer-2', evidenceType: 'PHOTO',
+      localUri: 'file:///another.jpg', contentHash: hash, contentLength: 3,
+    })).rejects.toThrow('evidence_content_already_assigned_to_different_record');
+    expect(db.rows.size).toBe(1);
+    expect(db.rows.get(`ev_${hash}`).entity_id).toBe('plot-1');
+  });
 
   it('persists a deterministic pending record and returns the same record on duplicate enqueue', async () => {
     const db = makeDb();
@@ -177,6 +188,30 @@ describe('evidence queue lifecycle', () => {
     expect(result.uploaded).toBe(1);
     expect(db.rows.get('ev-test').status).toBe('UPLOADED');
     expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+
+
+  it('marks an exhausted upload FAILED rather than leaving it pending', async () => {
+    const db = makeDb([queuedRow({ retry_count: 6, last_error: 'temporary_failure' })]);
+    global.fetch = vi.fn();
+    await processEvidenceQueue(db, { EXPO_PUBLIC_API_URL: 'https://api.example' });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(db.rows.get('ev-test').status).toBe('FAILED');
+    expect(db.rows.get('ev-test').last_error).toBe('temporary_failure');
+  });
+
+  it('allows a failed upload to be manually requeued with a fresh retry budget', async () => {
+    const db = makeDb([queuedRow({ status: 'FAILED', retry_count: 6, last_error: 'network_unavailable' })]);
+    await expect(retryEvidenceUpload(db, 'ev-test')).resolves.toEqual({
+      retried: true, evidence_id: 'ev-test', status: 'PENDING',
+    });
+    expect(db.rows.get('ev-test').retry_count).toBe(0);
+    expect(db.rows.get('ev-test').last_error).toBeNull();
+  });
+
+  it('refuses manual retry for an item that is not failed', async () => {
+    const db = makeDb([queuedRow()]);
+    await expect(retryEvidenceUpload(db, 'ev-test')).rejects.toThrow('evidence_retry_item_not_failed');
   });
 
 });
