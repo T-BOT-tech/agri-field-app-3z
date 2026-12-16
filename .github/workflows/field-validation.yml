@@ -15,7 +15,7 @@ on:
       - 'pnpm-workspace.yaml'
       - '.github/workflows/field-validation.yml'
   pull_request:
-    branches: [main, master]
+    branches: [main, master, feature/work-operations-domain-assignee-picker-20261212]
     paths:
       - 'mobile/**'
       - '.maestro/**'
