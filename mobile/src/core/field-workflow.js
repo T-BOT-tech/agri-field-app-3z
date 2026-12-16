@@ -87,7 +87,16 @@ export async function enqueueEvidence(db, input) {
   if (!input.localUri || !input.contentHash || !Number.isSafeInteger(input.contentLength) || input.contentLength < 1) throw new Error('evidence_queue_required');
   const now = new Date().toISOString();
   const existing = await db.query('evidence_queue').findOne({ evidence_id: evidenceId });
-  if (existing) return existing;
+  if (existing) {
+    const sameProvenance =
+      existing.entity_type === input.entityType &&
+      existing.entity_id === input.entityId &&
+      existing.evidence_type === input.evidenceType &&
+      String(existing.content_hash).toLowerCase() === String(input.contentHash).toLowerCase() &&
+      existing.content_length === input.contentLength;
+    if (!sameProvenance) throw new Error('evidence_content_already_assigned_to_different_record');
+    return existing;
+  }
   const row = {
     evidence_id: evidenceId, entity_type: input.entityType, entity_id: input.entityId, evidence_type: input.evidenceType,
     local_uri: input.localUri, content_hash: input.contentHash.toLowerCase(), content_length: input.contentLength,
@@ -98,6 +107,19 @@ export async function enqueueEvidence(db, input) {
   };
   await db.query('evidence_queue').insert(row);
   return row;
+}
+
+export async function retryEvidenceUpload(db, evidenceId) {
+  if (!evidenceId || typeof evidenceId !== 'string') throw new Error('evidence_retry_id_required');
+  const query = db.query('evidence_queue');
+  const item = await query.findOne({ evidence_id: evidenceId });
+  if (!item) throw new Error('evidence_retry_item_not_found');
+  if (item.status !== 'FAILED') throw new Error('evidence_retry_item_not_failed');
+  await query.update(
+    { evidence_id: evidenceId },
+    { status: 'PENDING', retry_count: 0, last_error: null, updated_at: new Date().toISOString() },
+  );
+  return { retried: true, evidence_id: evidenceId, status: 'PENDING' };
 }
 
 /**
@@ -195,7 +217,10 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
   const pending = await db.query('evidence_queue').find({ status: 'PENDING' });
   let uploaded = 0;
   for (const item of pending) {
-    if (item.retry_count >= MAX_RETRIES) continue;
+    if (item.retry_count >= MAX_RETRIES) {
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'FAILED', last_error: item.last_error || 'evidence_retry_limit_reached', updated_at: new Date().toISOString() });
+      continue;
+    }
     const now = new Date().toISOString();
     await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'UPLOADING', updated_at: now });
     try {
@@ -216,7 +241,7 @@ export async function processEvidenceQueue(db, env = process.env, { readBytes = 
       uploaded += 1;
     } catch (error) {
       const retryCount = item.retry_count + 1;
-      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
+      await db.query('evidence_queue').update({ evidence_id: item.evidence_id }, { status: retryCount >= MAX_RETRIES ? 'FAILED' : 'PENDING', retry_count: retryCount, last_error: String(error?.message || error), updated_at: new Date().toISOString() });
     }
   }
   return { uploaded, deferred: false };
