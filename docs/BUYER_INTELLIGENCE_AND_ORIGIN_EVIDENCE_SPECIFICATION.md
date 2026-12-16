@@ -152,3 +152,8 @@ Acceptance requires tests for cross-organization isolation, exact-field scope, p
 4. Obtain Ethiopian legal advice on field/farmer/plot data, cross-border disclosure, processors, backups and buyer access.
 5. Verify current Logto/Worker buyer-account onboarding and authorization design before implementation.
 6. Map the actual repository domains, schemas, evidence storage and API boundaries before creating implementation tickets.
+
+
+## 13. Commercial alignment
+
+The detailed organization-paid packaging, supplier and buyer value propositions, buyer-funded sourcing programme hypothesis, channel strategy, three-paying-customer milestone and validation metrics are maintained in [Commercial Model, Buyer Opportunity & Go-to-Market Plan](./COMMERCIAL_MODEL_AND_GO_TO_MARKET_PLAN.md). Buyer Intelligence pricing and budget ownership remain hypotheses until validated with an Ethiopian supplier and a real international buyer. This specification does not authorize charging farmers for profile creation or selling identifiable farmer data.
