@@ -107,6 +107,18 @@ describe('evidence queue lifecycle', () => {
     expect(db.rows.get('ev-test').last_error).toBeNull();
   });
 
+  it('retries cleanup of previously uploaded files after an interrupted cleanup', async () => {
+    const localUri = `file:///app/documents/evidence/evidence-${'a'.repeat(64)}.bin`;
+    const db = makeDb([queuedRow({ local_uri: localUri, status: 'UPLOADED' })]);
+    const session = await import('./session');
+    session.getAuthToken.mockResolvedValueOnce(null);
+    const cleanupFile = vi.fn(async () => true);
+    const result = await processEvidenceQueue(db, {}, { cleanupFile });
+    expect(result.deferred).toBe(true);
+    expect(cleanupFile).toHaveBeenCalledWith(localUri, 'a'.repeat(64));
+    expect(db.rows.get('ev-test').status).toBe('UPLOADED');
+  });
+
   it('deletes an app-owned local file only after the queue row is durably UPLOADED', async () => {
     const localUri = `file:///app/documents/evidence/evidence-${'a'.repeat(64)}.bin`;
     const db = makeDb([queuedRow({ local_uri: localUri })]);
