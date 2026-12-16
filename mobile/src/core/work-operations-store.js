@@ -98,6 +98,16 @@ async function request(path, { method = 'GET', body, idempotencyKey } = {}) {
   return data;
 }
 
+export async function getWorkCapabilities() {
+  const data = await request('/api/v1/work/capabilities');
+  return {
+    role: data?.role || null,
+    canManageAssignments: data?.canManageAssignments === true,
+    canReviewSubmissions: data?.canReviewSubmissions === true,
+    canViewTeamAssignments: data?.canViewTeamAssignments === true,
+  };
+}
+
 export async function listWorkTeamMembers() {
   const data = await request('/api/v1/work/team-members');
   return Array.isArray(data?.data) ? data.data : [];
