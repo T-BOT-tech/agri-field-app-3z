@@ -513,3 +513,251 @@ The evidence currently supports the following portfolio hypotheses, not definiti
 5. **Institutional platform procurement:** large software/hardware procurements can have substantial integration, procurement and support requirements. Review scope before interpreting them as demand for our product.
 
 The next market research cycle should map buyers and incumbent systems by problem family, not merely collect tender titles. For each family, estimate the number of independent buyer types, recurrence of the workflow, procurement route, specialist requirements, platform reuse and the smallest responsible service Agri Field could deliver. Keep market-size estimates clearly labelled as estimates until supported by transparent source data.
+
+## 13.11 Competitor and adjacent-system landscape — 16 December 2026
+
+### Purpose and method
+
+This is a desk-research landscape, not a complete vendor census, technical benchmark, procurement evaluation or proof of customer preference. It distinguishes direct product overlap from complementary tools, national digital public infrastructure (DPI), specialist systems and institutional platforms. Vendor capability statements are treated as vendor-published claims unless independently evidenced. Public pricing is recorded only where a vendor publishes it; otherwise price is **not established from the reviewed public sources**.
+
+The landscape is organized around six problem families:
+
+1. Agriculture and food systems.
+2. Environment and natural resources.
+3. Development and humanitarian programmes.
+4. Infrastructure and utilities.
+5. Livestock, fisheries and other production.
+6. Industrial and supply-chain operations.
+
+### 13.11.1 Ethiopia's agricultural digital infrastructure — integrate, do not replace
+
+| System / initiative | Publicly described role | Strategic classification | Agri Field implication |
+|---|---|---|---|
+| Ethiopia OpenAgriNet | National interoperable agricultural DPI intended to connect farmers, extension, markets, climate intelligence, financial services and government programmes; designed around open standards and consent-based data governance | National ecosystem infrastructure / future integration counterpart | Design for consent-aware interoperability and stable identifiers. Do not position Agri Field as another national agricultural backbone or farmer registry. |
+| Ministry of Agriculture Agri-DataHub | Integrates agricultural data and systems across government agencies; includes data acquisition and curation processes | National data integration and analytics infrastructure | Exchange authorized operational data through agreed contracts; do not duplicate national aggregation and curation functions. |
+| NRLAIS | Rural land administration information system for holdings, parcels and land-related transactions; uses unique holding and parcel identifiers and geospatial services | Authoritative land-administration system | A captured farm/plot geometry or farmer assertion is not a land-right record. Integrate only through authorized services and retain authority boundaries. |
+| Fayda | National digital identity infrastructure referenced in Ethiopia's agricultural data ecosystem | Foundational identity infrastructure | Use approved identity verification or references where lawful and necessary; do not create a competing national identity authority or treat email/phone as a universal identity key. |
+| Farmer Profiling / ATI initiatives | Farmer profiling is described as a foundational registry and targeting capability within the national digital agriculture roadmap | National farmer data capability | Agri Field may capture project-specific operational data and link to authorized farmer references; avoid building a competing national farmer registry. |
+| IMISET, AGMIS, Ethio-Seed and related Ministry e-services | Specialized national systems for irrigation information, agricultural management and seed exchange | Domain-specific public systems | Treat as potential data sources or integration destinations after interface, ownership, data quality and access are confirmed. |
+
+Sources and limitations:
+- ATI, “The ATI, in partnership with COSS and Protean eGov Launch Ethiopia OpenAgriNet,” 3 February 2026: https://ati.gov.et/the-ati-in-partnership-with-coss-and-protean-egov-launch-ethiopia-openagrinet/
+- ATI, OpenAgriNet socialization workshop, 27 January 2026: https://ati.gov.et/the-ati-conducts-open-agrinet-socialization-workshop/
+- Ministry of Agriculture Agri-DataHub: https://datahub.moa.gov.et/
+- Ministry of Agriculture e-services directory: https://www.moa.gov.et/e-services/
+- NRLAIS description in the Ministry's ESIF: https://www.moa.gov.et/wp-content/uploads/2026/03/ESIF-Corrected-1.pdf
+- JICA, “Connecting Data, Finance, and Farmers: Lessons from Ethiopia’s Digital Agriculture Transformation,” 9 December 2026: https://www.jica.go.jp/english/about/dx/publication/2026/1588041_72542.html
+- NRLAIS technical description (World Bank Land and Poverty Conference paper, 2019): https://www.oicrf.org/-/the-innovative-national-rural-land-administration-information-system-of-ethiopia
+
+The OpenAgriNet launch materials describe intended architecture and objectives; they do not establish the current production status, availability of APIs, onboarding process, service levels or permission for third-party access. Those require direct technical and governance verification before any integration commitment.
+
+### 13.11.2 Agricultural software and first-mile traceability
+
+| Platform | Publicly described capabilities | Overlap with Agri Field | Initial assessment |
+|---|---|---|---|
+| Farmforce | Farmer/farm/field network management, staff activity visibility, sustainability assessments, training, barcode-based traceability, audits and enterprise permissions | High in farmer/field operations, evidence, traceability and supplier network management | Direct agricultural competitor for some target customer workflows; assess customer segment, country coverage, integrations, implementation model and actual offline behavior before positioning. |
+| SourceTrace DATAGREEN | Farmer enrollment, GPS farm registration, crop-area mapping, crop monitoring, field-staff management, harvest planning, procurement, traceability and analytics | High across much of the agriculture roadmap | Direct competitor / potential partner depending on buyer and workflow. A broad feature list means basic farmer/plot/visit functionality is not a defensible differentiator. |
+| AgUnity / Co-op Manager | Cooperative member and farmer/fisher records, organizational and transaction data, certification records, reporting, mobile field apps and traceability partnerships | High in cooperative member operations and first-mile agricultural records | Particularly relevant Ethiopian comparator: AgUnity reports work with OCFCU and publishes an Ethiopia seed-oil implementation involving offline cooperative transactions and local reporting. Treat vendor-reported outcomes as case-study claims, not independent performance verification. |
+| Cropin | Enterprise food/agriculture data platform with field and satellite data, domain models, configurable enterprise workflows, traceability, program management and APIs | High at enterprise data, field operations, traceability and intelligence layers | Large international enterprise comparator. Agri Field should not compete on breadth of AI/model catalogue; focus on practical field execution, local deployment and governed operational evidence. |
+| KoboToolbox / KoboCollect | Offline mobile and browser form collection, enumerator workflows, project data and API-based export/integration | Medium to high for survey and data-readiness campaigns | Strong substitute where the buyer only needs structured data collection. Potential integration or delivery tool where the customer already uses it. |
+| ODK Central / ODK Collect | Projects, roles, forms, submissions, attachments, APIs, audit logs and mobile collection workflows | Medium to high for form-centric field capture | Strong open-source/composable alternative. Its project/form/submission model does not by itself establish the full Agri Field agriculture or cross-sector domain model. |
+| CommCare | Offline case management, mobile applications, multilingual support, role collaboration, case sharing/deduplication and reporting/API tiers | Medium to high for beneficiary/programme case workflows | Strong alternative in development and service-delivery programmes; also demonstrates that case management and offline operations are mature product categories. |
+
+Sources:
+- Farmforce product overview: https://farmforce.com/
+- SourceTrace agriculture solutions: https://sourcetrace.com/agriculture-solutions/
+- SourceTrace features: https://sourcetrace.com/features/
+- SourceTrace company overview: https://sourcetrace.com/about-us/
+- AgUnity: https://agunity.com/
+- AgUnity Ethiopia seed-oil case: https://agunity.com/projects/seed-oil
+- AgUnity Co-op Manager overview: https://doc.agunity.com/self-onboarding
+- Cropin platform: https://www.cropin.com/platform/
+- KoboToolbox offline collection documentation: https://support.kobotoolbox.org/data_collection_kobocollect.html
+- KoboToolbox data collection methods: https://support.kobotoolbox.org/data-collection-tools.html
+- KoboToolbox API: https://support.kobotoolbox.org/api.html
+- ODK Central: https://docs.getodk.org/central-intro/
+- ODK audit logs: https://docs.getodk.org/central-server-audits/
+- CommCare public pricing and feature matrix: https://commcare.dimagi.com/pricing/
+
+### 13.11.3 Survey, case-management and field-data collection tools
+
+These tools are not all direct competitors. They are often the incumbent tool a programme, NGO, research firm or implementer already knows and has configured.
+
+| Tool | Strength evidenced in public documentation | Important boundary / question |
+|---|---|---|
+| KoboToolbox | Android KoboCollect and web forms support offline collection; API supports JSON/CSV/XLSX exports, record submission/editing and project/user management | Determine whether a customer needs a survey tool or the wider assignment-to-review-to-operational-record lifecycle. |
+| ODK | Central manages projects, users/permissions, forms, submissions and attachments; REST, OpenRosa and OData APIs; server audit logs | Evaluate form lifecycle, submission review, API integration and conflict/record semantics against actual workflows. |
+| CommCare | Offline case management, multilingual apps, case sharing, child cases, deduplication and role-based plan capabilities | Strong case-centric model; assess whether the buyer's core work is beneficiary case management or multi-domain field execution. |
+| SurveyCTO | Offline case management, API/field plug-in access at higher tiers, encryption and enterprise features | Strong managed data-collection alternative, particularly for research and regulated data programmes. |
+
+Published pricing snapshots (vendor pages reviewed 16 December 2026; currency and billing terms as shown by vendors):
+- CommCare: Standard $100/month billed annually, 50 users included; Pro $500/month billed annually, 250 users; Advanced $1,000/month billed annually, 500 users; Enterprise starts at $4,000/month. Extra mobile users are listed at $2/user/month. These are public vendor list prices, not Ethiopia-specific quotations.
+- SurveyCTO: Basic $257/month, Pro $378/month, Advanced $765/month, FieldApp Builder from $1,080/month; Enterprise custom. The page also describes differences in storage, forms, submissions, offline case management, API access and support by tier.
+- KoboToolbox and ODK public documentation reviewed here did not establish a comparable current commercial price for the specific deployment and support model relevant to an Ethiopian organization. Do not infer total cost from an open-source license or a free tier.
+
+Sources:
+- KoboToolbox: https://support.kobotoolbox.org/data_collection_kobocollect.html ; https://support.kobotoolbox.org/api.html
+- ODK: https://docs.getodk.org/central-intro/ ; https://docs.getodk.org/central-server-audits/
+- CommCare: https://commcare.dimagi.com/pricing/
+- SurveyCTO: https://www.surveycto.com/plans/
+
+### 13.11.4 Geospatial, environmental and natural-resource systems
+
+| Platform | Publicly described role | Agri Field relationship |
+|---|---|---|
+| ArcGIS Field Maps | GIS-centred mobile work: maps, forms, tasks, geofences, location sharing and offline map areas | Strong adjacent competitor in mapping and field data collection; possible GIS integration. |
+| QField / QFieldCloud | QGIS project-based field data collection/editing, offline project packages and team synchronization | Complementary/open GIS ecosystem and possible integration; not a replacement for organizational/domain workflows. |
+| Open Foris Collect / Collect Earth | Specialist forest, land-use and land-cover inventories, satellite-image interpretation and spatially explicit surveys | Specialist environment/natural-resource tools; partner or exchange data rather than recreate remote-sensing interpretation. |
+| Cropin Earth / platform layers | Field and satellite records, models for agriculture/forest/water and enterprise workflows | Enterprise comparator for agriculture and environment intelligence; model outputs must remain distinct from field observations. |
+
+Sources:
+- ArcGIS Field Maps overview: https://doc.esri.com/en/arcgis-field-maps/latest/get-started/get-started.html
+- ArcGIS offline configuration: https://doc.esri.com/en/arcgis-field-maps/latest/prepare-maps/configure-the-map.html
+- ArcGIS offline map download options: https://doc.esri.com/en/arcgis-field-maps/latest/prepare-maps/prepare-maps-for-download.html
+- QField ecosystem: https://docs.qfield.org/
+- QField project setup: https://docs.qfield.org/get-started/
+- QField offline/synchronization guidance: https://docs.qfield.org/get-started/tutorials/advanced-setup-qfc/
+- Open Foris Collect Earth: https://www.openforis.org/collect-earth/
+- Open Foris Collect: https://www.openforis.org/collect/
+- Cropin platform: https://www.cropin.com/platform/
+
+### 13.11.5 Infrastructure, utilities and industrial field operations
+
+| Platform / category | Publicly described role | Agri Field relationship |
+|---|---|---|
+| Trimble Unity Field | Offline field work, GIS-centric asset/location activities, configurable smart forms, inspections, work orders and service requests | Strong horizontal comparator for a future infrastructure/utility domain. |
+| Trimble Unity Maintain | Enterprise asset inventory, condition, history, GIS and performance analysis for infrastructure owners | Specialist enterprise asset-management system; integrate with rather than replace asset and maintenance authorities. |
+| ArcGIS Field Maps | Field collection and task workflows over ArcGIS maps and services | Strong geospatial incumbent; possible integration in asset inspection and environmental work. |
+| National or enterprise asset systems | Asset registers, work orders, maintenance, inventory and engineering systems | Usually retain authority for asset identity, maintenance status, engineering approval and costs. Agri Field may capture observations, inspections and evidence under contract. |
+
+Sources:
+- Trimble Unity Field: https://www.trimble.com/en/products/trimble-unity-field
+- Trimble Unity Field help: https://help.unity.trimble.com/Field/Maintain/Content/GetStarted/NavigatingTrimbleUnityField.htm
+- Trimble inspections: https://help.unity.trimble.com/Field/Maintain/Content/WorkActivities/ActivityTypes/Inspections/Inspections.htm
+- Trimble Unity Maintain: https://www.trimble.com/en/products/trimble-unity-maintain
+- ArcGIS Field Maps: https://doc.esri.com/en/arcgis-field-maps/latest/get-started/get-started.html
+
+### 13.11.6 Development and institutional monitoring platforms
+
+AfDB's Ghana RASME announcement describes a remote appraisal, supervision, monitoring and evaluation platform that uses georeferenced field data, photos, videos, maps, smartphones/tablets, drones and satellite imagery across sectors including agriculture, transport, energy, water and social development. This is evidence that institutional monitoring platforms are an active investment area; it is not evidence that Agri Field has a procurement advantage or that the platform is a direct product competitor.
+
+Source: African Development Bank, RASME announcement, 2 July 2026: https://www.afdb.org/en/news-and-events/press-releases/african-development-bank-launches-rasme-platform-strengthen-project-supervision-and-development-impact-85741 (verify exact canonical article URL and current platform status before external citation or sales use).
+
+### 13.11.7 Competitive landscape interpretation
+
+The reviewed products cluster into distinct layers:
+
+1. **National DPI and authoritative systems:** Fayda, NRLAIS, OpenAgriNet, Agri-DataHub and other national systems. Their role is identity, public records, interoperability, national aggregation or domain authority.
+2. **Data collection and case tools:** KoboToolbox, ODK, SurveyCTO and CommCare. Their strength is forms, submissions, cases and structured collection.
+3. **Agriculture value-chain platforms:** Farmforce, SourceTrace, AgUnity and Cropin. Their scope overlaps farmer networks, farm data, traceability, supplier operations, production and enterprise intelligence.
+4. **GIS and environmental specialist tools:** ArcGIS Field Maps, QField and Open Foris. Their strength is spatial data, map-centric field editing, imagery interpretation and specialist inventories.
+5. **Asset/work-management platforms:** Trimble Unity and similar enterprise systems. Their strength is asset inventories, inspections, work orders and maintenance workflows.
+6. **Institutional programme-monitoring platforms:** systems such as AfDB RASME, plus specialist M&E and survey implementations. Their value is programme supervision, reporting and results management.
+
+Do not label every product in these categories a direct competitor. The buyer's workflow, budget, authority model and procurement scope determine whether a system is a substitute, incumbent, integration target, channel partner or specialist provider.
+
+## 13.12 Capability comparison and Agri Field differentiation hypothesis
+
+### 13.12.1 Qualitative capability map
+
+This table summarizes publicly documented emphasis, not a tested benchmark. A blank or qualified cell means the reviewed sources do not establish the capability; it does not prove that the vendor lacks it.
+
+| Capability dimension | Survey / form tools (Kobo, ODK, SurveyCTO) | Case/programme tools (CommCare) | Agriculture platforms (Farmforce, SourceTrace, AgUnity, Cropin) | GIS / environment (ArcGIS, QField, Open Foris) | Asset/work platforms (Trimble) | Agri Field target |
+|---|---|---|---|---|---|---|
+| Offline capture | Core capability in mobile workflows; varies by tool and mode | Explicit core capability | Varies by product and deployment; AgUnity Ethiopia case documents offline transactions | Explicit in ArcGIS/QField; specialist workflows differ | Explicit in Trimble Unity Field | Essential, restart-safe and testable |
+| Forms and structured observations | Strong | Strong | Strong in agriculture workflows | Strong for map-linked capture/surveys | Configurable smart forms | Shared runtime with version-pinned domain templates |
+| Case / beneficiary management | Varies | Strong | Farmer/member records | Not usually primary | Asset records | Separate reusable people references and sector-owned entities |
+| Farm / plot / crop lifecycle | Usually form-configured | May be modeled as cases | Strong | Spatial layers can represent geometry, not necessarily agricultural lifecycle | Not agricultural domain | Agriculture-owned domain capability |
+| Assignment and work coordination | Project/user/form distribution | Case/team workflows | Field staff management in some platforms | Tasks/work assignments in some GIS products | Work activities, inspections and work orders | Unified organization/project/assignment lifecycle |
+| Geospatial capture and mapping | GPS/geopoint support varies | Location capabilities | Strong in several ag platforms | Core strength | GIS-centric asset workflows | Shared geospatial primitives with explicit domain semantics |
+| Evidence and provenance | Attachments and metadata vary | Attachments and case history | Photos, GPS, traceability and audit claims vary | Spatial/imagery provenance | Inspection attachments and activity records | Explicit source, capture time, method, integrity, status and review |
+| Supervisor review | Submission review varies | Role/case workflow capabilities | Varies by product | Project/feature editing controls | Work/inspection workflows | Explicit review, correction, rejection and resubmission lifecycle |
+| Offline synchronization and conflict handling | Product-specific | Product-specific | Product-specific | QField documents sync precautions; GIS data model matters | Vendor-managed sync | Backend-authoritative acknowledgement, idempotency, conflict resolution and recovery |
+| Auditability | ODK documents server audit logs; others vary | Compliance/security tiers | Vendor-specific | Project/data controls vary | Activity/work records | End-to-end auditable actions, versions and evidence |
+| Multi-organization tenancy | Product/project permissions | Project spaces and roles | Enterprise permissions vary | Organization/project sharing | Enterprise organization model | Tenant isolation and project-scoped authorization |
+| APIs / integration | Strong documented APIs in Kobo/ODK/SurveyCTO tiers | Tier-dependent APIs | Varies by vendor and contract | GIS service/data ecosystem | Enterprise integration claims | Versioned API/event/export contracts and adapters |
+| Cross-sector reuse | Form reuse, not necessarily domain reuse | Programme/case reuse | Primarily food/agriculture focus | GIS tools span sectors | Asset/utility specialization | Shared field foundation plus sector-owned domain modules |
+| Local implementation and support | Must be verified per provider/partner | Global vendor support; local delivery must be checked | Country/project-specific | Partner ecosystem varies | Enterprise implementation model | Local delivery capability to be proven, not assumed |
+
+### 13.12.2 Where Agri Field should not compete
+
+Agri Field should not claim differentiation based solely on:
+- offline forms or mobile data collection;
+- farmer registration or farmer profile databases;
+- GPS coordinates, polygon drawing or digital maps;
+- QR codes or traceability labels;
+- generic dashboards or reporting;
+- configurable forms or task lists;
+- generic AI, satellite imagery or crop forecasts;
+- being an “all-in-one” replacement for national and enterprise systems.
+
+These capabilities already exist in established products, public infrastructure or specialist systems.
+
+### 13.12.3 Differentiation hypothesis to test
+
+The defensible hypothesis is the combined operational lifecycle:
+
+**Organization-authorized work → assignment → domain-specific field execution → offline persistence and recovery → evidence/provenance → supervisor review and correction → server acknowledgement → controlled reporting/export/integration.**
+
+The potential differentiation is not that every individual step is new. It is that the steps are deliberately connected in a reliable, domain-aware and governed workflow that can be reused across sectors without flattening their meaning.
+
+Agri Field should prove this through:
+1. **Operational continuity:** a field agent can complete assigned work, capture evidence and resume after app closure or network loss without silent data loss.
+2. **Trustworthy state:** locally saved, queued, uploaded, server-acknowledged, reviewed and accepted states remain distinct.
+3. **Domain ownership:** agriculture records are not confused with land-title records, payment records or regulatory determinations; future infrastructure inspections do not become farm/plot records.
+4. **Evidence quality:** each observation has source, capture method/time, responsible actor, provenance, integrity and review status.
+5. **Organizational control:** project membership, assignment, data access, disclosure and revocation are scoped and auditable.
+6. **Interoperability:** customers can retain existing registries, GIS, survey, finance, logistics, procurement and national systems while exchanging authorized data.
+7. **Implementation practicality:** deployment, configuration, training, data migration, support and reporting can be delivered by a small team with transparent scope and cost.
+
+This is a hypothesis, not a proven competitive advantage. It must be tested against the customer's current stack and actual willingness to pay.
+
+### 13.12.4 Own, integrate, partner or defer
+
+| Capability | Strategic treatment | Rationale |
+|---|---|---|
+| Organization/project/work assignment and field execution | **Own** | Core shared platform capability and primary product boundary. |
+| Offline mobile persistence, sync, idempotency, conflict handling and recovery | **Own** | Core reliability requirement; must remain under platform control. |
+| Evidence capture, provenance, review and controlled access | **Own** | Core trust and operational accountability capability. |
+| Agriculture farmer/farm/plot/crop-cycle/visit/harvest/collection models | **Own as agriculture domain** | Core first specialization; do not put these entities into the generic platform foundation. |
+| National identity and land administration | **Integrate** | External authorities own identity and legal land records. |
+| OpenAgriNet and Agri-DataHub | **Integrate / participate in ecosystem** | National agricultural interoperability and aggregation should not be duplicated. |
+| Survey forms and specialist research methods | **Integrate or partner** | Use Kobo/ODK/SurveyCTO where they already solve a buyer's survey requirement; provide operational orchestration and governed exchange where useful. |
+| Advanced GIS, remote sensing and satellite interpretation | **Integrate / partner** | Use ArcGIS, QGIS/QField, Open Foris and qualified geospatial providers as appropriate. |
+| Certification, EUDR legal determinations, ecological/carbon assessment | **Partner / external authority** | Requires recognized schemes, specialist methodology, evidence and legal authority. Agri Field may organize and preserve source evidence but must not certify. |
+| Accounting, procurement, inventory, logistics, payments and lending | **Integrate / partner** | These remain external systems and regulated providers' authority. |
+| Infrastructure asset register and maintenance authority | **Integrate** | A future inspection domain may own field observations and evidence, not the customer's authoritative asset or maintenance ledger. |
+| Horizontal sector-specific entities and workflows | **Defer until sponsored pilot** | Build a domain extension only when a real sponsor and workflow justify it. |
+| Buyer Intelligence and external execution services | **Defer behind validation gates** | Requires validated payer/partner, authorization, legal review and operational reliability. |
+
+### 13.12.5 Commercial implications
+
+- In agriculture, a buyer may already use Farmforce, SourceTrace, AgUnity, Cropin, Kobo, ODK or spreadsheets. The sales question is not “do you need an app?” It is “which operational gap remains, what does it cost, and will the buyer fund a service or integration to close it?”
+- For survey and programme buyers, a field-data collection platform may already be procured. Agri Field should pursue only the additional field operations, evidence, review, delivery or local implementation scope that is clearly missing and contractually permitted.
+- For environment and infrastructure, a GIS or asset-management incumbent may already be authoritative. A bounded inspection/monitoring workflow can be complementary, but only with a qualified domain partner where specialist determinations are involved.
+- For national digital infrastructure, interoperability is more credible than displacement. A successful integration could create opportunity; an announced national platform alone is not a customer lead or purchase commitment.
+- Public SaaS list prices are useful reference points for software category economics, not a substitute for Ethiopian willingness-to-pay research, local support costs, implementation effort, procurement terms, taxes, currency exposure or hosting requirements.
+
+## 13.13 Competitor research gaps and next validation work
+
+The following remain unverified and must not be presented as settled facts:
+
+1. Current Ethiopian deployments, customer references, renewal status and actual usage of Farmforce, SourceTrace, AgUnity, Cropin, Kobo, ODK, CommCare and SurveyCTO.
+2. Country-specific implementation partners, local-language support, local hosting options, data residency and support response times.
+3. Actual offline behavior under low-end Android devices, long periods without connectivity, app termination, concurrent editing, large evidence files and schema changes.
+4. Whether vendor APIs expose the required objects, provenance, review history, deletion/correction controls and export rights at the relevant subscription tier.
+5. Pricing and total cost of ownership for Ethiopian customers, including implementation, customization, support, data migration, devices, hosting, connectivity and training.
+6. The real procurement buyer and budget owner for each use case: exporter, processor, cooperative union, implementer, donor programme, government agency, utility or asset owner.
+7. Whether a buyer prefers one incumbent system, an integration, a specialist provider or a new field-operations layer.
+8. Whether cross-sector reuse can be demonstrated without domain leakage, excessive configuration or a customer-specific fork.
+
+### Research plan
+
+- **First:** build a buyer/workflow comparison for two agricultural segments (exporter/processor and cooperative/aggregator), using current systems, manual workarounds, data ownership, evidence requirements and operational costs.
+- **Second:** inspect product documentation and trial environments for the three closest agricultural competitors and two open field-data alternatives. Use a fixed test script: assignment, offline capture, app restart, evidence, review, correction, sync conflict, export and API.
+- **Third:** map one non-agricultural workflow (infrastructure inspection or programme verification) and identify the authoritative asset/programme system and specialist partner requirements.
+- **Fourth:** obtain local implementation and pricing evidence through public procurement awards, partner listings, vendor quotations only when authorized, and customer discovery.
+- **Fifth:** update the opportunity scorecard with substitute systems and integration cost. Do not count a vendor's presence in Ethiopia as proof of active demand for Agri Field.
+
+**Decision rule:** compete only where Agri Field can demonstrate a meaningful workflow or delivery advantage; integrate where a mature system already owns the capability; partner where specialist authority or delivery credentials are required; and defer where no sponsor, budget, lawful data access or repeatable use case exists.
+
