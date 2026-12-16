@@ -346,3 +346,22 @@ Confidence: **High** = strong rationale and adequate evidence for current scope;
 - **Validation required:** Package peer/version audit; New Architecture check; Expo config-plugin resolution; clean prebuild; Android native build; online style and attribution; geometry rendering/editing; GPS-denied/manual capture; save/reopen/restart; then licensed offline pack completeness with network disabled.
 - **Risks / revisit triggers:** Native build incompatibility, unacceptable memory/performance on target devices, poor offline provider coverage/terms, or a customer requirement for Google-specific functionality.
 - **Related:** [Mobile mapping specification, section 15](./MOBILE_PRODUCT_SPECIFICATION_AND_ROADMAP.md#1510-mobile-renderer-decision--maplibre-primary-google-optional).
+
+
+## 11. Buyer Intelligence and Origin Evidence — proposed decision
+
+### AF-022 — Farm Passport as a governed buyer read model (deferred)
+
+- **Proposed direction:** Add Buyer Intelligence and Origin Evidence as a presentation, disclosure and workflow capability composed over existing Farm/Plot, Field Operations, Evidence and versioned Intelligence records. Farm Passport is a governed read model, not a second farm database or a new authority for identity, production, evidence or certification.
+- **Authority boundaries:** Farm/plot, field observations, evidence originals and indicators retain their canonical domain owners. Buyer access is a separate business authorization relationship; it is not inferred from authentication, shared farm identity, field-project membership or identity-provider organization claims.
+- **Authorization contract:** Worker evaluates buyer organization, supplier approval, farm/record scope, exact disclosed fields, purpose, validity and revocation. Expiry, revocation and viewed/exported scope are auditable. Cached views must not silently extend permission.
+- **Provenance contract:** Every disclosed fact carries source, responsible organization, recorded/observed/updated dates, status, evidence references, method/version where applicable, confidence/data quality and limitations.
+- **Visibility:** Keep public discovery, buyer-approved disclosure and restricted data separate. Personal/contact data, sensitive exact coordinates, private project data, commercial terms and disputes remain restricted absent separate lawful authorization.
+- **Evidence:** Preserve originals and integrity references. Buyer reports, redactions, watermarks and resized files are derivatives linked to originals.
+- **Regional governance:** International buyer access does not authorize offshore processing or transfer. Require field-by-field and service-by-service data-flow review and qualified Ethiopia legal advice before production cross-border processing.
+- **Claims boundary:** Farm Passport is not proof of EUDR compliance, certification, carbon stocks, carbon-credit eligibility, land title, committed supply or complete chain-of-custody. External authorities retain their own determinations.
+- **Status / confidence:** Deferred / Low. Proposed capability only; not approved for Release 1 and not implemented. Commercial willingness to pay, buyer workflow, legal basis, residency and repository contracts remain unvalidated.
+- **Validation required:** Supplier/buyer interviews and paid-pilot evidence; exact repository domain/schema/API inspection; authorization negative tests; expiry/revocation/cache tests; evidence lineage tests; legal and residency review.
+- **Revisit when:** Release 1 field foundation is reliable and a supplier plus real buyer validate the workflow and budget owner.
+- **Accountable:** Product, backend/security, evidence/privacy and commercial leads.
+- **Related:** [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md); [master product plan](./MASTER_PRODUCT_CAPABILITY_REPOSITORY_IMPLEMENTATION_PLAN.md).
