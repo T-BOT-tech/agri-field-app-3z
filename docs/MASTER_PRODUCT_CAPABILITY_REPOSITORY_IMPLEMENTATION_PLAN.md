@@ -180,8 +180,25 @@ Introduce additional sectors and operating models, richer intelligence, advanced
 | P5 — Country expansion | Country packs, localization, units, data requirements, integrations and operational readiness | Ethiopia first; expand only with demand and compliance evidence |
 | P6 — Agricultural intelligence | Quality indicators, crop monitoring, advisory, model-assisted insights with human review | Depends on reliable, governed field data |
 | P7 — Integrations and ecosystem | Versioned APIs, webhooks, external system adapters and partner capabilities | Only with clear domain ownership and customer use cases |
+| P8 — Buyer Intelligence and Origin Evidence | Supplier-controlled Farm Passport, provenance-backed buyer disclosures, evidence room and controlled reports | Deferred; depends on stable farm/plot/evidence records, disclosure authorization, legal/residency review and validated buyer demand |
 
 Avoid premature full logistics, inventory/accounting, continuous GPS tracking, complex role matrices, multi-industry dashboards, elaborate billing and generalized analytics.
+
+### P8 — Buyer Intelligence and Origin Evidence (proposed; deferred)
+
+Add a supplier-controlled capability that composes authorized farm, plot, field-observation, evidence and versioned-indicator records into a buyer-facing Farm Passport. The Passport is a governed read model, not a new canonical farm database or evidence authority.
+
+- Supplier organizations select and approve farms, fields, evidence, buyer, purpose and disclosure validity.
+- Buyer organizations receive only the approved scope through a web experience; buyer membership does not imply field-project access.
+- The Worker enforces buyer authorization, purpose, exact record/field scope, expiry, revocation and audit server-side.
+- Every buyer-visible fact carries source, responsible organization, timestamps, status, method/version where applicable, evidence references and limitations.
+- Public discovery, buyer-approved disclosure and restricted information remain separate visibility classes.
+- Original evidence and integrity references are preserved; reports/watermarks/redactions are derivatives linked to originals.
+- Data residency and cross-border disclosure are policy gates covering the full processing chain, not UI settings.
+- Do not claim EUDR compliance, certification, carbon stocks, carbon-credit eligibility, land title, exportable supply or complete chain-of-custody from a Farm Passport alone.
+- Keep the supplier disclosure console and buyer portal out of the Release 1 field-agent mobile critical path.
+
+**Dependency and exit gate:** do not implement external buyer access until farm/plot identity, evidence provenance, disclosure authorization, expiry/revocation, audit, legal/data-flow review and buyer workflow validation pass. See [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md).
 
 ## 8. Repository implementation traceability
 
@@ -262,6 +279,7 @@ Batch compatible implementation changes and run integrated validation before cre
 - ARCHITECTURE_DECISION_AND_VALIDATION_REGISTER.md remains the decision authority. Add or update decisions there when an architecture choice changes; do not duplicate the register here.
 - Existing P0 implementation documents remain historical/detail references until their status and unique requirements have been reconciled. Do not mass-delete or rename them.
 - Keep business targets and customer validation separate from engineering completion.
+- [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md) defines a proposed deferred capability; it does not change Horizon 1 or Release 1 acceptance gates.
 - Update implementation status only after inspecting the current branch, tests, CI, runtime evidence and release records. Include commit SHA and date for every material status change.
 - Review this plan after each integrated milestone, not after every small commit.
 
