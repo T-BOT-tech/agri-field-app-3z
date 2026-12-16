@@ -139,6 +139,7 @@ Mapping is a core field workflow and must not depend on GPS being available mere
 ## 9. Mobile versus web boundary
 
 | Capability | Mobile emphasis | Web emphasis |
+| Farm Passport / Buyer Intelligence | Capture source facts/evidence in field context; no buyer portal in agent app | Supplier disclosure console, buyer portfolio, authorized Farm Passport, evidence review and controlled reports |
 |---|---|---|
 | Farmer and plot records | Capture, lookup, field updates | Bulk management and review |
 | Mapping | GPS capture and practical boundary edits | Detailed GIS review and analysis |
@@ -418,3 +419,16 @@ Once an authorized task is assigned and made available to an agent, offline exec
 No cross-sector mobile product, partner request API, white-label mode or generic workflow designer is required for the current agricultural release. The current P0/P1 acceptance gates remain controlling: map and GPS reliability, durable offline capture, restart recovery, safe synchronization, evidence recovery, assignment/review workflow and physical Android validation.
 
 **Authority:** The master product/capability implementation plan defines the platform reuse sequence; the architecture decision register defines domain, partner and security boundaries. This mobile specification defines the field-client behavior within those boundaries.
+
+
+## 17. Future Buyer Intelligence boundary
+
+Buyer Intelligence and Origin Evidence is proposed and deferred. It does not add a Release 1 mobile dependency or change the field-agent information architecture.
+
+- Mobile remains the field execution and evidence-capture tool. Agents create source records in farmer/farm/plot/task context and see accurate local, sync and review states.
+- Supplier portfolio management, disclosure selection/approval and buyer access are primarily web workflows.
+- Buyers are not field agents by default and do not inherit project membership or access to the agent app.
+- Mobile must not create a second Farm Passport data store. Buyer views compose authorized records from canonical backend domains.
+- External buyer disclosure must not be exposed from a mobile cache unless a valid scoped authorization and explicit offline policy permit it.
+- This capability must not delay current P0/P1 mobile reliability or weaken offline persistence, evidence integrity, synchronization or server authority.
+- See the [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md).
