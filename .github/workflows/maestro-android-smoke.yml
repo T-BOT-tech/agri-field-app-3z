@@ -146,5 +146,6 @@ jobs:
           name: agri-field-android-smoke-${{ github.run_number }}
           path: |
             artifacts/**
-          if-no-files-found: warn
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           retention-days: 14
