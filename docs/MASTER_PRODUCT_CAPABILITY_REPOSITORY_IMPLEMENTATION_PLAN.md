@@ -469,3 +469,8 @@ Buyer Intelligence and Origin Evidence is a presentation, disclosure and workflo
 - Supplier disclosure and buyer portal surfaces remain outside the Release 1 field-agent mobile critical path.
 
 **Exit gate:** do not implement external buyer access until stable farm/plot identity, evidence provenance, scoped authorization, expiry/revocation, audit, legal/data-flow review and real buyer workflow validation pass. See [Buyer Intelligence and Origin Evidence specification](./BUYER_INTELLIGENCE_AND_ORIGIN_EVIDENCE_SPECIFICATION.md). This does not alter Release 1 acceptance criteria.
+
+
+## Commercial model and buyer opportunity plan
+
+The commercial packaging, revenue hypotheses, three-paying-organization milestone, go-to-market channels, Buyer Intelligence monetization paths, platform leverage map, metrics and validation gates are maintained in [Commercial Model, Buyer Opportunity & Go-to-Market Plan](./COMMERCIAL_MODEL_AND_GO_TO_MARKET_PLAN.md). Treat that document as a working commercial strategy; pricing and willingness to pay remain unvalidated. This does not authorize implementation of deferred Buyer Intelligence, marketplace, payments or external execution capabilities.
