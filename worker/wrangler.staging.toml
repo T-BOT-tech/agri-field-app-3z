@@ -1,0 +1,25 @@
+# Isolated development/staging deployment for the Zitadel PoC.
+# This file must never be used for production deployments.
+name = "agri-field-app-zitadel-dev"
+main = "index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "agri-field-zitadel-dev"
+database_id = "11511118-98f3-402b-ac19-17a1fa707a0e"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "EVIDENCE"
+bucket_name = "agri-field-evidence-zitadel-dev"
+
+[[r2_buckets]]
+binding = "MODELS"
+bucket_name = "agri-field-models-zitadel-dev"
+
+[vars]
+JWT_ISSUER = "https://field-c8jcrm.eu1.zitadel.cloud"
+JWT_AUDIENCE = "402932719681540708"
+OIDC_JWKS_URL = "https://field-c8jcrm.eu1.zitadel.cloud/oauth/v2/keys"
