@@ -43,8 +43,8 @@ describe('evidence queue lifecycle', () => {
     const db = makeDb();
     const input = { entityType: 'PLOT', entityId: 'plot-1', evidenceType: 'PHOTO', localUri: 'file:///plot.jpg', contentHash: 'A'.repeat(64), contentLength: 3, contentType: 'image/jpeg' };
     const first = await enqueueEvidence(db, input);
-    const second = await enqueueEvidence(db, input);
-    expect(first.evidence_id).toBe(`ev_${input.contentHash}`);
+    const second = await enqueueEvidence(db, { ...input, contentHash: input.contentHash.toLowerCase() });
+    expect(first.evidence_id).toBe(`ev_${input.contentHash.toLowerCase()}`);
     expect(second.evidence_id).toBe(first.evidence_id);
     expect(db.rows.size).toBe(1);
     expect(first.status).toBe('PENDING');
