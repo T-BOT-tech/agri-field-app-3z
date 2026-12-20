@@ -25,7 +25,9 @@ const SYNC_META = {
 };
 
 function initials(first = '', last = '') {
-  return `${(first[0] || '').toUpperCase()}${(last[0] || '').toUpperCase()}` || '?';
+  const safeFirst = String(first ?? '').trim();
+  const safeLast = String(last ?? '').trim();
+  return `${(safeFirst[0] || '').toUpperCase()}${(safeLast[0] || '').toUpperCase()}` || '?';
 }
 
 function SyncBadge({ status }) {
@@ -39,21 +41,23 @@ function SyncBadge({ status }) {
 }
 
 function FarmerRow({ item, onPress }) {
+  const farmer = item && typeof item === 'object' ? item : {};
+  const farmerId = String(farmer.farmer_id ?? 'unknown');
   return (
-    <TouchableOpacity testID={`farmer-row-${item.farmer_id}`} style={styles.card} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity testID={`farmer-row-${farmerId}`} style={styles.card} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{initials(item.first_name, item.last_name)}</Text>
+        <Text style={styles.avatarText}>{initials(farmer.first_name, farmer.last_name)}</Text>
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.cardName} numberOfLines={1}>
-          {item.first_name} {item.last_name}
+          {String(farmer.first_name ?? '')} {String(farmer.last_name ?? '')}
         </Text>
         <Text style={styles.cardMeta} numberOfLines={1}>
-          {item.village_name || 'No village'}
-          {item.phone_number ? ` · ${item.phone_number}` : ''}
+          {farmer.village_name || 'No village'}
+          {farmer.phone_number ? ` · ${farmer.phone_number}` : ''}
         </Text>
       </View>
-      <SyncBadge status={item.sync_status} />
+      <SyncBadge status={farmer.sync_status} />
     </TouchableOpacity>
   );
 }
@@ -67,7 +71,7 @@ export default function FarmerList({ navigation, demoMode = false }) {
   const load = useCallback(async () => {
     try {
       const result = await db.query('farmers').find({ deleted_at: null });
-      setFarmers(Array.isArray(result) ? result : []);
+      setFarmers(Array.isArray(result) ? result.filter((row) => row && typeof row === 'object' && row.farmer_id != null) : []);
     } catch (err) {
       console.error('[v0] Failed to load farmers:', err);
       setFarmers([]);
@@ -166,11 +170,11 @@ export default function FarmerList({ navigation, demoMode = false }) {
       ) : (
         <FlatList
           data={filtered}
-          keyExtractor={(item) => item.farmer_id}
+          keyExtractor={(item, index) => String(item?.farmer_id ?? `farmer-row-${index}`)}
           renderItem={({ item }) => (
             <FarmerRow
               item={item}
-              onPress={() => navigation.navigate('FarmerProfile', { farmerId: item.farmer_id })}
+              onPress={() => navigation.navigate('FarmerProfile', { farmerId: item?.farmer_id })}
             />
           )}
           contentContainerStyle={
