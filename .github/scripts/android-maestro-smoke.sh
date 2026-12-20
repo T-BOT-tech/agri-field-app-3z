@@ -3,6 +3,16 @@ set -euo pipefail
 
 mkdir -p artifacts
 
+# Preserve the exact release APK alongside emulator diagnostics so a passing
+# or failing UI run still produces an installable local-demo build artifact.
+apk_path="mobile/android/app/build/outputs/apk/release/app-release.apk"
+if [[ -f "$apk_path" ]]; then
+  cp "$apk_path" artifacts/agri-field-local-demo.apk
+else
+  echo "::error::Expected release APK not found at $apk_path"
+  exit 1
+fi
+
 # Re-establish ADB after emulator launch; retain daemon diagnostics on failure.
 adb_device=""
 for attempt in $(seq 1 45); do
